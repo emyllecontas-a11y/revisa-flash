@@ -8,7 +8,6 @@
 //  * Só se publica pela Comunidade. O calendário apenas lê os check-ins.
 //  * Fotos ficam no bucket privado 'study-rats' e são lidas por URL assinada.
 
-import * as imageCompression from 'browser-image-compression';
 import { getSupabaseWithToken } from '@/lib/supabaseClient';
 import { STUDY_RATS } from '@/constants';
 import { uid } from '@/utils/helpers';
@@ -517,6 +516,8 @@ async function compressForUpload(file: File): Promise<PreparedPhoto> {
   };
 
   let out: Blob;
+  // Biblioteca carregada só agora, quando é realmente usada (fica fora do bundle de entrada)
+  const imageCompression = await import('browser-image-compression');
   try {
     out = await imageCompression.default(file, options);
   } catch (error) {

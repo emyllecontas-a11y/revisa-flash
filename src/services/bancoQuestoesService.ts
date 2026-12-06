@@ -1,6 +1,7 @@
 // src/services/bancoQuestoesService.ts
 import { getDb } from '@/lib/db';
-import { enqueueOperation } from '@/services/queueService';
+import { enqueueOperation, enqueueCreatesEmLote } from '@/services/queueService';
+import { hashesExistentesNoServidor, invalidarFacetasBanco } from '@/services/bancoQuestoesRemoto';
 import type { QuestaoParsed } from '@/services/pdfBancoParser';
 
 export interface QuestaoBanco {
@@ -53,103 +54,104 @@ export async function importarQuestoesNoBanco(
   if (!userId) return { success: false, novas: 0, jaExistentes: 0, erros: 0, idsInseridos: [], error: 'Usuário não autenticado.' };
   if (questoes.length === 0) return { success: true, novas: 0, jaExistentes: 0, erros: 0, idsInseridos: [] };
 
-  let novas = 0;
   let jaExistentes = 0;
-  let erros = 0;
   const idsInseridos: string[] = [];
 
   try {
-    const db = await getDb();
     const agora = nowIso();
 
+    // 1) Duplicatas: conferidas NO SERVIDOR (pelo índice de hash), em lotes.
+    //    O banco é global, então o hash vale para todas as usuárias.
+    //    Importar exige internet — é o único jeito de saber o que já existe.
+    const hashesLote = Array.from(new Set(questoes.map((q) => q.hash_dedup)));
+    const conf = await hashesExistentesNoServidor(hashesLote);
+    if (!conf.success) {
+      return { success: false, novas: 0, jaExistentes: 0, erros: 0, idsInseridos: [], error: conf.error };
+    }
+    const hashesVistos = conf.existentes;
+
+    // 2) Separa o que é novo (também descarta duplicatas dentro do próprio lote)
+    const paraEnviar: QuestaoBanco[] = [];
     for (const q of questoes) {
-      try {
-        // Verifica hash global (sem filtro de user_id) para não duplicar
-        const existente = await db.banco_questoes.findOne({
-          selector: { hash_dedup: q.hash_dedup, isdeleted: false },
-        }).exec();
-
-        if (existente) {
-          jaExistentes++;
-          continue;
-        }
-
-        const nova: QuestaoBanco = {
-          id: crypto.randomUUID(),
-          user_id: userId,
-          banca: q.banca,
-          ano: q.ano,
-          concurso: q.concurso,
-          cargo: q.cargo,
-          disciplina: q.disciplina,
-          assunto: q.assunto,
-          subassunto: q.subassunto,
-          tipo_questao: q.tipo_questao,
-          enunciado: q.enunciado,
-          alternativas: q.alternativas,
-          gabarito_letra: q.gabarito_letra,
-          gabarito_ce: q.gabarito_ce,
-          comentario: q.comentario,
-          imagem_url: q.imagem_url,
-          hash_dedup: q.hash_dedup,
-          url_origem: q.url_origem,
-          arquivo_origem: q.arquivo_origem,
-          importado_em: agora,
-          created_at: agora,
-          updated_at: agora,
-          isdeleted: false,
-        };
-
-        await db.banco_questoes.insert(nova);
-        await enqueueOperation('create', 'banco_questoes', nova);
-        idsInseridos.push(nova.id);
-        novas++;
-      } catch (e) {
-        console.warn('[bancoQuestoes] Erro ao inserir questão:', e);
-        erros++;
+      if (hashesVistos.has(q.hash_dedup)) {
+        jaExistentes++;
+        continue;
       }
+      hashesVistos.add(q.hash_dedup);
+      paraEnviar.push({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        banca: q.banca,
+        ano: q.ano,
+        concurso: q.concurso,
+        cargo: q.cargo,
+        disciplina: q.disciplina,
+        assunto: q.assunto,
+        subassunto: q.subassunto,
+        tipo_questao: q.tipo_questao,
+        enunciado: q.enunciado,
+        alternativas: q.alternativas,
+        gabarito_letra: q.gabarito_letra,
+        gabarito_ce: q.gabarito_ce,
+        comentario: q.comentario,
+        imagem_url: q.imagem_url,
+        hash_dedup: q.hash_dedup,
+        url_origem: q.url_origem,
+        arquivo_origem: q.arquivo_origem,
+        importado_em: agora,
+        created_at: agora,
+        updated_at: agora,
+        isdeleted: false,
+      });
     }
 
-    // PUSH PÓS-IMPORTAÇÃO: garante que as questões estão na nuvem imediatamente
-    if (novas > 0 && idsInseridos.length > 0) {
+    // 3) Envia à nuvem em lotes. Não guarda cópia local: o banco agora é
+    //    consultado no servidor, e a questão vai para o aparelho só quando for
+    //    usada (caderno, prática). O que falhar vai para a fila de sync, que
+    //    guarda o conteúdo e tenta de novo depois.
+    const falhas: QuestaoBanco[] = [];
+    if (paraEnviar.length > 0) {
       try {
         const { getSupabaseWithToken } = await import('@/lib/supabaseClient');
         const supabaseClient = await getSupabaseWithToken();
 
-        const novasQuestoes: any[] = [];
-        const BATCH_BUSCA = 100;
-        for (let i = 0; i < idsInseridos.length; i += BATCH_BUSCA) {
-          const chunk = idsInseridos.slice(i, i + BATCH_BUSCA);
-          const docs = await db.banco_questoes.find({ selector: { id: { $in: chunk } } }).exec();
-          docs.forEach((d: any) => novasQuestoes.push(d.toJSON()));
-        }
-
-        const BATCH_UPSERT = 200;
-        let upsertOk = 0;
-        let upsertErr = 0;
-        for (let i = 0; i < novasQuestoes.length; i += BATCH_UPSERT) {
-          const chunk = novasQuestoes.slice(i, i + BATCH_UPSERT);
+        const LOTE_NUVEM = 200;
+        for (let i = 0; i < paraEnviar.length; i += LOTE_NUVEM) {
+          const chunk = paraEnviar.slice(i, i + LOTE_NUVEM);
           const { error: upsertError } = await supabaseClient
             .from('banco_questoes')
             .upsert(chunk, { onConflict: 'id' });
 
           if (upsertError) {
-            console.error(`[bancoQuestoes] Erro no push pós-import (lote ${Math.floor(i / BATCH_UPSERT) + 1}):`, upsertError);
-            upsertErr += chunk.length;
+            console.error(`[bancoQuestoes] Erro no envio do lote ${Math.floor(i / LOTE_NUVEM) + 1}:`, upsertError);
+            falhas.push(...chunk);
           } else {
-            upsertOk += chunk.length;
+            for (const q of chunk) idsInseridos.push(q.id);
           }
         }
-        console.log(`[bancoQuestoes] Push pós-import: ${upsertOk} enviadas à nuvem, ${upsertErr} com erro.`);
       } catch (pushErr) {
-        console.error('[bancoQuestoes] Erro no push pós-importação (a fila de sync vai tentar depois):', pushErr);
+        console.error('[bancoQuestoes] Erro no envio da importação; enviando o restante para a fila:', pushErr);
+        const enviados = new Set(idsInseridos);
+        falhas.length = 0;
+        falhas.push(...paraEnviar.filter((q) => !enviados.has(q.id)));
       }
+
+      await enqueueCreatesEmLote('banco_questoes', falhas);
+      invalidarFacetasBanco(); // contagens e filtros mudaram
     }
 
-    return { success: true, novas, jaExistentes, erros, idsInseridos };
+    // As enfileiradas também contam como importadas: a fila garante o envio.
+    const enfileiradas = falhas.map((q) => q.id);
+    return {
+      success: true,
+      novas: idsInseridos.length + enfileiradas.length,
+      jaExistentes,
+      erros: 0,
+      idsInseridos: [...idsInseridos, ...enfileiradas],
+    };
   } catch (e: any) {
     console.error('[bancoQuestoes] Erro ao importar lote:', e);
-    return { success: false, novas, jaExistentes, erros, idsInseridos, error: e?.message || 'Erro ao importar.' };
+    return { success: false, novas: idsInseridos.length, jaExistentes, erros: 0, idsInseridos, error: e?.message || 'Erro ao importar.' };
   }
 }
 
@@ -183,6 +185,29 @@ export async function getQuestoesDoBanco(
     console.error('[bancoQuestoes] Erro ao listar:', e);
     return { success: false, error: e?.message || 'Erro ao listar.' };
   }
+}
+
+export type EstatisticasBanco = {
+  total: number;
+  porBanca: Record<string, number>;
+  porDisciplina: Record<string, number>;
+  porAno: Record<number, number>;
+  porTipo: Record<string, number>;
+};
+
+/** Calcula as estatísticas a partir de uma lista JÁ carregada (sem ler o banco de novo). */
+export function calcularEstatisticasDeLista(lista: QuestaoBanco[]): EstatisticasBanco {
+  const porBanca: Record<string, number> = {};
+  const porDisciplina: Record<string, number> = {};
+  const porAno: Record<number, number> = {};
+  const porTipo: Record<string, number> = {};
+  for (const q of lista) {
+    porBanca[q.banca] = (porBanca[q.banca] || 0) + 1;
+    porDisciplina[q.disciplina] = (porDisciplina[q.disciplina] || 0) + 1;
+    if (q.ano) porAno[q.ano] = (porAno[q.ano] || 0) + 1;
+    porTipo[q.tipo_questao] = (porTipo[q.tipo_questao] || 0) + 1;
+  }
+  return { total: lista.length, porBanca, porDisciplina, porAno, porTipo };
 }
 
 export async function getEstatisticasBanco(

@@ -1,6 +1,7 @@
 // src/services/cadernoService.ts
 import { getDb } from '@/lib/db';
-import { enqueueOperation } from '@/services/queueService';
+import { enqueueOperation, enqueueCreatesEmLote } from '@/services/queueService';
+import { garantirQuestoesLocais } from '@/services/bancoQuestoesRemoto';
 import type { QuestaoBanco } from '@/services/bancoQuestoesService';
 export { type QuestaoBanco } from '@/services/bancoQuestoesService';
 
@@ -151,11 +152,24 @@ export async function criarCaderno(userId: string, nome: string, pastaId: string
     await db.cadernos.insert(novoCaderno);
     await enqueueOperation('create', 'cadernos', novoCaderno);
 
-    for (let i = 0; i < questoesIds.length; i++) {
-      const link = { id: crypto.randomUUID(), caderno_id: cadernoId, questao_banco_id: questoesIds[i], ordem: i, created_at: agora };
-      await db.caderno_questoes.insert(link);
-      await enqueueOperation('create', 'caderno_questoes', link);
+    // As questões do caderno precisam estar no aparelho (o banco não é mais
+    // baixado por inteiro). Offline, segue com as que já existem localmente.
+    await garantirQuestoesLocais(questoesIds);
+
+    // Vínculos em lote (antes: insert + enqueueOperation um a um, e cada
+    // enqueueOperation varre a fila inteira).
+    const links = questoesIds.map((qid, i) => ({
+      id: crypto.randomUUID(), caderno_id: cadernoId, questao_banco_id: qid, ordem: i, created_at: agora,
+    }));
+    const LOTE = 200;
+    const gravados: typeof links = [];
+    for (let i = 0; i < links.length; i += LOTE) {
+      const chunk = links.slice(i, i + LOTE);
+      const res = await db.caderno_questoes.bulkInsert(chunk);
+      const comErro = new Set((res.error || []).map((e: any) => String(e.documentId)));
+      for (const l of chunk) if (!comErro.has(l.id)) gravados.push(l);
     }
+    await enqueueCreatesEmLote('caderno_questoes', gravados);
     return { success: true };
   } catch (e: any) {
     return { success: false, error: e?.message || 'Erro ao criar caderno.' };
@@ -282,7 +296,13 @@ export async function getQuestoesDoCaderno(cadernoId: string): Promise<{ success
     const ids = links.map(l => l.get('questao_banco_id'));
     if (ids.length === 0) return { success: true, data: [] };
 
-    const questoes = await db.banco_questoes.find({ selector: { id: { $in: ids }, isdeleted: false } }).exec();
+    // Completa o cache local com as questões que faltam (ex.: caderno criado
+    // em outro aparelho). Offline, segue com o que existir.
+    await garantirQuestoesLocais(ids);
+
+    // findByIds usa a chave primária (rápido); find({ id: { $in } }) varre a coleção.
+    const mapa: Map<string, any> = await db.banco_questoes.findByIds(ids).exec();
+    const questoes = Array.from(mapa.values()).filter((d: any) => !d.get('isdeleted'));
     const data = questoes.map((d: any) => {
       const q = d.toJSON() as QuestaoBanco;
       // Add numero from ordem and area alias for disciplina
@@ -314,11 +334,26 @@ export async function removerQuestaoDoCaderno(cadernoId: string, questaoId: stri
 }
 
 // NOVA FUNÇÃO: Adicionar novas questões a um caderno que já existe
+/** Ids das questões que já estão no caderno (leitura só dos vínculos, sem baixar nada). */
+export async function getIdsQuestoesDoCaderno(cadernoId: string): Promise<string[]> {
+  try {
+    const db = await getDb();
+    const links = await db.caderno_questoes.find({ selector: { caderno_id: cadernoId } }).exec();
+    return links.map((l: any) => String(l.get('questao_banco_id')));
+  } catch (e) {
+    console.warn('[cadernoService] Erro ao ler vínculos do caderno:', e);
+    return [];
+  }
+}
+
 export async function adicionarQuestoesAoCaderno(cadernoId: string, questoesIds: string[]): Promise<{ success: boolean; error?: string }> {
   try {
     const db = await getDb();
     const agora = nowIso();
-    
+
+    // As questões precisam estar no aparelho para o caderno funcionar offline.
+    await garantirQuestoesLocais(questoesIds);
+
     // Busca a última ordem para continuar a numeração
     const existentes = await db.caderno_questoes.find({ selector: { caderno_id: cadernoId } }).exec();
     let maxOrdem = -1;
@@ -327,11 +362,19 @@ export async function adicionarQuestoesAoCaderno(cadernoId: string, questoesIds:
       if (o > maxOrdem) maxOrdem = o;
     }
 
-    for (let i = 0; i < questoesIds.length; i++) {
-      const link = { id: crypto.randomUUID(), caderno_id: cadernoId, questao_banco_id: questoesIds[i], ordem: maxOrdem + 1 + i, created_at: agora };
-      await db.caderno_questoes.insert(link);
-      await enqueueOperation('create', 'caderno_questoes', link);
+    // Em lote (antes: insert + enqueueOperation um a um — quadrático na fila)
+    const links = questoesIds.map((qid, i) => ({
+      id: crypto.randomUUID(), caderno_id: cadernoId, questao_banco_id: qid, ordem: maxOrdem + 1 + i, created_at: agora,
+    }));
+    const LOTE = 200;
+    const gravados: typeof links = [];
+    for (let i = 0; i < links.length; i += LOTE) {
+      const chunk = links.slice(i, i + LOTE);
+      const res = await db.caderno_questoes.bulkInsert(chunk);
+      const comErro = new Set((res.error || []).map((e: any) => String(e.documentId)));
+      for (const l of chunk) if (!comErro.has(l.id)) gravados.push(l);
     }
+    await enqueueCreatesEmLote('caderno_questoes', gravados);
     return { success: true };
   } catch (e: any) {
     console.error('[cadernoService] Erro ao adicionar questões:', e);

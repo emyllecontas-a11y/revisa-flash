@@ -19,7 +19,7 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { UserProvider, useAppUser } from './contexts/UserContext';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { MiniMusicPlayer } from './components/MiniMusicPlayer';
-import { getDb, syncWithSupabase } from './lib/db';
+import { getDb, syncWithSupabase, syncSeDesatualizado, aquecerDb } from './lib/db';
 import { supabase } from './lib/supabaseClient';
 import { processPendingOperations } from '@/services/queueService';
 import { UnaVoxLogo } from '@/components/UnaVoxLogo';
@@ -40,6 +40,13 @@ const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 
 if (!PUBLISHABLE_KEY) {
   throw new Error('❌ Missing Clerk Publishable Key. Add VITE_CLERK_PUBLISHABLE_KEY to your .env file.');
+}
+
+// Abre o banco local JÁ, em paralelo ao carregamento do Clerk (só no estado estável:
+// mesma versão de schema e usuária conhecida). O fluxo normal de inicialização
+// continua igual e apenas encontra o banco já aberto.
+if (localStorage.getItem('revisaflash_schema_version') === SCHEMA_VERSION) {
+  aquecerDb();
 }
 
 function AppContent() {
@@ -79,11 +86,11 @@ function AppContent() {
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        console.log('👁️ Aba focada, sincronizando dados...');
-        syncWithSupabase(userId, () => {
+        // Só sincroniza se o último sync tiver mais de 2 min (trocar de aba é comum
+        // e cada sync faz ~38 requisições e varre o banco local inteiro).
+        syncSeDesatualizado(userId, () => {
           refreshUserSettings();
-        })
-          .then(() => console.log('✅ Sincronização por foco concluída'))
+        }, 2 * 60 * 1000)
           .catch(err => console.warn('⚠️ Falha ao sincronizar por foco:', err));
       }
     };
@@ -99,10 +106,12 @@ function AppContent() {
     const userId = userIdRef.current;
 
     const intervalId = setInterval(() => {
-      console.log('⏰ Sincronização periódica (5min)...');
-      syncWithSupabase(userId, () => {
+      // Aba escondida ou sem internet: não gasta rede nem bateria. Ao voltar à aba,
+      // o sync por foco cuida de atualizar se estiver velho.
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      syncSeDesatualizado(userId, () => {
         refreshUserSettings();
-      }).catch(err => console.warn('⚠️ Falha na sincronização periódica:', err));
+      }, 4 * 60 * 1000).catch(err => console.warn('⚠️ Falha na sincronização periódica:', err));
     }, 5 * 60 * 1000);
 
     return () => clearInterval(intervalId);
@@ -119,9 +128,14 @@ function Root() {
   const { userId, isLoaded, isSignedIn, user } = useAppUser();
   const [ready, setReady] = useState(false);
   const userIdRef = useRef<string | null>(userId);
+  const perfilSincronizadoRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!userId || !isLoaded || !isSignedIn) return;
+    // O objeto `user` do Clerk muda de identidade várias vezes; sem esta guarda o
+    // perfil era consultado no Supabase a cada mudança, não só uma vez por sessão.
+    if (perfilSincronizadoRef.current === userId) return;
+    perfilSincronizadoRef.current = userId;
     const syncProfile = async () => {
       try {
         const { data: existing, error: fetchError } = await supabase
@@ -147,6 +161,7 @@ function Root() {
         }
       } catch (error) {
         console.error('❌ Erro ao sincronizar perfil com Supabase:', error);
+        perfilSincronizadoRef.current = null; // falhou: tenta de novo na próxima oportunidade
       }
     };
     syncProfile();

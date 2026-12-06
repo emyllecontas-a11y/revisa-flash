@@ -94,12 +94,20 @@ async function cacheFirst(request) {
   const cached = await cache.match(request);
 
   if (cached) {
-    // Revalida em segundo plano, sem travar a resposta.
-    fetch(request)
-      .then(response => {
-        if (response && response.ok) cache.put(request, response);
-      })
-      .catch(() => {});
+    // Arquivos de /assets/ têm hash no nome: se o conteúdo muda, o NOME muda.
+    // Logo, o que está em cache nunca fica desatualizado e não precisa ser
+    // baixado de novo (antes, todo F5 rebaixava o app inteiro em segundo plano).
+    const url = new URL(request.url);
+    const imutavel = url.origin === self.location.origin && url.pathname.startsWith('/assets/');
+
+    // Demais arquivos: revalida em segundo plano, sem travar a resposta.
+    if (!imutavel) {
+      fetch(request)
+        .then(response => {
+          if (response && response.ok) cache.put(request, response);
+        })
+        .catch(() => {});
+    }
     return cached;
   }
 
@@ -233,8 +241,6 @@ self.addEventListener('fetch', event => {
     console.log('[SW] Bypass para vídeo/proxy/Range:', url.pathname);
     return; // deixa o navegador fazer o fetch direto
   }
-
-  console.log(`[SW] Fetch: ${url.pathname}`);
 
   if (isDocument(event.request, url)) {
     event.respondWith(networkFirst(event.request));

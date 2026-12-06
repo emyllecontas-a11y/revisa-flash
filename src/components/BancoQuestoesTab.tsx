@@ -3,12 +3,18 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAppUser } from "@/contexts/UserContext";
 import { useToast } from "@/hooks/useToast";
 import {
-  getQuestoesDoBanco,
-  getEstatisticasBanco,
-  limparDuplicatasLocais,
   getQuestaoIdsFeitas,
   type QuestaoBanco,
 } from "@/services/bancoQuestoesService";
+import {
+  buscarPaginaBanco,
+  buscarIdsBanco,
+  getFacetasBanco,
+  salvarQuestoesNoLocal,
+  getQuestoesLocaisPorIds,
+  type FiltrosBanco,
+  type FacetasBanco,
+} from "@/services/bancoQuestoesRemoto";
 import {
   getPastasCaderno,
   getCadernos,
@@ -19,7 +25,7 @@ import {
   atualizarPasta,
   excluirPasta,
   adicionarQuestoesAoCaderno,
-  getQuestoesDoCaderno,
+  getIdsQuestoesDoCaderno,
   type PastaCaderno,
   type Caderno
 } from "@/services/cadernoService";
@@ -35,7 +41,6 @@ import { FiltroHierarquiaModal } from "@/components/FiltroHierarquiaModal";
 import { RelatorioDesempenhoModal } from "@/components/RelatorioDesempenhoModal";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { getTaxonomia } from "@/services/taxonomiaService";
-import { pullTodasQuestoesBanco } from "@/lib/db";
 import { NotebookCard, NewNotebookCard, NotebookGrid } from "./NotebookCard";
 
 type TipoFiltro = "" | "multipla_escolha" | "certo_errado";
@@ -47,15 +52,6 @@ function stripHtml(html: string) {
   return doc.body.textContent || "";
 }
 
-function shuffle<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
 export function BancoQuestoesTab() {
   const { user } = useAppUser();
   const toast = useToast();
@@ -65,8 +61,18 @@ export function BancoQuestoesTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [todasQuestoes, setTodasQuestoes] = useState<QuestaoBanco[]>([]);
-  const [stats, setStats] = useState<any>(null);
+  // Banco consultado no servidor: guardamos só a página atual, os totais e as
+  // opções de filtro — nunca o banco inteiro.
+  const [questoesPagina, setQuestoesPagina] = useState<QuestaoBanco[]>([]);
+  const [totalFiltrado, setTotalFiltrado] = useState(0);
+  const [totalBase, setTotalBase] = useState(0);
+  const [listaLoading, setListaLoading] = useState(true);
+  const [erroLista, setErroLista] = useState<string | null>(null);
+  const [facetas, setFacetas] = useState<FacetasBanco | null>(null);
+  const [playlist, setPlaylist] = useState<QuestaoBanco[]>([]);
+  const [carregandoPratica, setCarregandoPratica] = useState(false);
+  const [buscaDebounced, setBuscaDebounced] = useState("");
+  const [tentarListaDeNovo, setTentarListaDeNovo] = useState(0);
 
   const [pastas, setPastas] = useState<PastaCaderno[]>([]);
   const [cadernos, setCadernos] = useState<Caderno[]>([]);
@@ -100,29 +106,26 @@ export function BancoQuestoesTab() {
   const [adicionando, setAdicionando] = useState(false);
 
   const [paginaAtual, setPaginaAtual] = useState(1);
-  const itensPorPagina = 100;
+  const itensPorPagina = 25;
 
   // Filtro "Ocultar questões já feitas"
   const [ocultarFeitas, setOcultarFeitas] = useState(false);
   const [feitasLoading, setFeitasLoading] = useState(false);
   const [questoesFeitasIds, setQuestoesFeitasIds] = useState<Set<string>>(new Set());
 
+  // Carrega o que NÃO é a lista de questões: pastas, cadernos e as opções dos
+  // filtros (estas últimas vêm de cache de 10 min). A lista tem efeito próprio.
   const load = useCallback(async () => {
     if (!user?.id) return;
     setLoading(true);
     setError(null);
     try {
-      await pullTodasQuestoesBanco(user.id);
-      await limparDuplicatasLocais(user.id);
-
-      const [r1, r2, r3, r4] = await Promise.all([
-        getEstatisticasBanco(user.id),
-        getQuestoesDoBanco(user.id),
+      const [rf, r3, r4] = await Promise.all([
+        getFacetasBanco(),
         getPastasCaderno(user.id),
         getCadernos(user.id),
       ]);
-      if (r1.success && r1.data) setStats(r1.data);
-      if (r2.success && r2.data) setTodasQuestoes(r2.data);
+      if (rf.success) setFacetas(rf.data);
       if (r3.success && r3.data) setPastas(r3.data);
       if (r4.success && r4.data) setCadernos(r4.data);
     } catch (e: any) {
@@ -131,6 +134,39 @@ export function BancoQuestoesTab() {
       setLoading(false);
     }
   }, [user?.id]);
+
+  // Filtros enviados ao servidor. A busca só dispara depois que a pessoa para
+  // de digitar (debounce), para não consultar a cada letra.
+  useEffect(() => {
+    const t = setTimeout(() => setBuscaDebounced(busca), 350);
+    return () => clearTimeout(t);
+  }, [busca]);
+
+  const filtros = useMemo<FiltrosBanco>(() => ({
+    disciplina: fDisciplina, materia: fMateria, assunto: fAssunto,
+    banca: fBanca, ano: fAno, tipo: fTipo, busca: buscaDebounced,
+    excluirIds: ocultarFeitas && questoesFeitasIds.size > 0 ? Array.from(questoesFeitasIds) : undefined,
+  }), [fDisciplina, fMateria, fAssunto, fBanca, fAno, fTipo, buscaDebounced, ocultarFeitas, questoesFeitasIds]);
+
+  // Busca a página atual no servidor sempre que filtro ou página mudam.
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelado = false;
+    setListaLoading(true);
+    buscarPaginaBanco(filtros, (paginaAtual - 1) * itensPorPagina, itensPorPagina).then((res) => {
+      if (cancelado) return; // resposta antiga: já mudou o filtro/página
+      if (res.success) {
+        setQuestoesPagina(res.rows);
+        setTotalFiltrado(res.total);
+        setTotalBase(res.totalBase);
+        setErroLista(null);
+      } else {
+        setErroLista(res.error);
+      }
+      setListaLoading(false);
+    });
+    return () => { cancelado = true; };
+  }, [user?.id, filtros, paginaAtual, tentarListaDeNovo]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -171,7 +207,7 @@ export function BancoQuestoesTab() {
   useEffect(() => {
     setSelecionadas(new Set());
     setPaginaAtual(1);
-  }, [fDisciplina, fMateria, fAssunto, fBanca, fAno, fTipo, busca]);
+  }, [fDisciplina, fMateria, fAssunto, fBanca, fAno, fTipo, buscaDebounced]);
 
   // ✅ CORRIGIDO: sem React.MouseEvent, compatível com NotebookCard
   const handleExcluirCaderno = async (c: Caderno) => {
@@ -193,25 +229,32 @@ export function BancoQuestoesTab() {
     const n = parseInt(qtdAdicionar, 10);
     if (isNaN(n) || n < 1) { toast.error("Informe uma quantidade válida (≥ 1)."); return; }
     if (!cadernoDestino) { toast.error("Escolha um caderno de destino."); return; }
-    if (filtradas.length === 0) { toast.error("Nenhuma questão filtrada."); return; }
+    if (totalFiltrado === 0) { toast.error("Nenhuma questão filtrada."); return; }
 
     setAdicionando(true);
     try {
-      const existingRes = await getQuestoesDoCaderno(cadernoDestino);
-      const existingIds = new Set((existingRes.data || []).map(q => q.id));
+      // O sorteio é feito no servidor, já descartando as que estão escondidas
+      // pelo filtro e as que já estão no caderno de destino.
+      const jaNoCaderno = await getIdsQuestoesDoCaderno(cadernoDestino);
+      const excluir = new Set<string>(jaNoCaderno);
+      (filtros.excluirIds || []).forEach((id) => excluir.add(id));
 
-      const candidatas = filtradas.filter(q => !existingIds.has(q.id));
-      if (candidatas.length === 0) {
+      const sorteio = await buscarIdsBanco(
+        { ...filtros, excluirIds: Array.from(excluir) },
+        { max: n, aleatorio: true }
+      );
+      if (!sorteio.success) { toast.error("Erro ao sortear questões", { description: sorteio.error }); return; }
+      if (sorteio.ids.length === 0) {
         toast.success("Todas as questões filtradas já estão nesse caderno.");
         return;
       }
 
-      const ids = shuffle(candidatas).slice(0, n).map(q => q.id);
+      const ids = sorteio.ids;
       const res = await adicionarQuestoesAoCaderno(cadernoDestino, ids);
 
       if (res.success) {
         if (ids.length < n) {
-          toast.success(`${ids.length} adicionada(s). Só havia ${candidatas.length} nova(s) disponível(is).`);
+          toast.success(`${ids.length} adicionada(s). Só havia ${ids.length} nova(s) disponível(is).`);
         } else {
           toast.success(`${ids.length} questão(ões) adicionada(s)!`);
         }
@@ -230,8 +273,7 @@ export function BancoQuestoesTab() {
 
     setAdicionando(true);
     try {
-      const existingRes = await getQuestoesDoCaderno(cadernoDestino);
-      const existingIds = new Set((existingRes.data || []).map(q => q.id));
+      const existingIds = new Set(await getIdsQuestoesDoCaderno(cadernoDestino));
 
       const ids = Array.from(selecionadas).filter(id => !existingIds.has(id));
       if (ids.length === 0) {
@@ -268,48 +310,48 @@ export function BancoQuestoesTab() {
         m.topicos.forEach(top => tree[t.disciplina][m.nome].add(top.nome));
       });
     });
-    todasQuestoes.forEach((q) => {
-      const disc = q.disciplina || "Sem disciplina";
-      const materia = q.assunto || "Geral";
-      const assunto = q.subassunto || "Geral";
-      if (!tree[disc]) tree[disc] = {};
-      if (!tree[disc][materia]) tree[disc][materia] = new Set();
-      tree[disc][materia].add(assunto);
+    // O servidor já devolve disciplina/matéria/assunto com "Sem disciplina" e "Geral" aplicados.
+    (facetas?.hierarquia || []).forEach((h) => {
+      if (!tree[h.disciplina]) tree[h.disciplina] = {};
+      if (!tree[h.disciplina][h.materia]) tree[h.disciplina][h.materia] = new Set();
+      tree[h.disciplina][h.materia].add(h.assunto);
     });
     return tree;
-  }, [todasQuestoes]);
+  }, [facetas]);
 
-  const bancasDisponiveis = useMemo(() => { const set = new Set<string>(); todasQuestoes.forEach(q => { if (q.banca) set.add(q.banca); }); return Array.from(set).sort(); }, [todasQuestoes]);
-  const anosDisponiveis = useMemo(() => { const set = new Set<number>(); todasQuestoes.forEach(q => { if (q.ano) set.add(q.ano); }); return Array.from(set).sort((a, b) => b - a); }, [todasQuestoes]);
+  const bancasDisponiveis = useMemo(() => facetas?.bancas || [], [facetas]);
+  const anosDisponiveis = useMemo(() => facetas?.anos || [], [facetas]);
 
-  const filtradas = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    return todasQuestoes.filter((q) => {
-      if (fDisciplina && (q.disciplina || "Sem disciplina") !== fDisciplina) return false;
-      if (fMateria && (q.assunto || "Geral") !== fMateria) return false;
-      if (fAssunto && (q.subassunto || "Geral") !== fAssunto) return false;
-      if (fBanca && q.banca !== fBanca) return false;
-      if (fAno && String(q.ano ?? "") !== fAno) return false;
-      if (fTipo && q.tipo_questao !== fTipo) return false;
-      if (termo) {
-        const hay = [q.enunciado, q.assunto, q.subassunto, q.cargo, q.concurso].filter(Boolean).join(" ").toLowerCase();
-        if (!hay.includes(termo)) return false;
-      }
-      // Filtro "Ocultar questões já feitas"
-      if (ocultarFeitas && questoesFeitasIds.has(q.id)) return false;
-      return true;
-    });
-  }, [todasQuestoes, fDisciplina, fMateria, fAssunto, fBanca, fAno, fTipo, busca, ocultarFeitas, questoesFeitasIds]);
+  const totalPaginas = Math.ceil(totalFiltrado / itensPorPagina);
+  const totalBanco = facetas?.total ?? 0;
+  const ocultas = ocultarFeitas ? Math.max(0, totalBase - totalFiltrado) : 0;
 
-  const totalPaginas = Math.ceil(filtradas.length / itensPorPagina);
-  const filtradasPaginadas = useMemo(() => {
-    const inicio = (paginaAtual - 1) * itensPorPagina;
-    return filtradas.slice(inicio, inicio + itensPorPagina);
-  }, [filtradas, paginaAtual]);
+  // Prática: o player recebe uma JANELA de até 200 questões (completas, com
+  // alternativas) a partir de `offset`, e não mais o banco inteiro.
+  const iniciarPratica = async (offset: number, startIdx: number) => {
+    if (carregandoPratica) return;
+    setCarregandoPratica(true);
+    try {
+      const res = await buscarPaginaBanco(filtros, offset, 200, { completo: true });
+      if (!res.success) { toast.error("Não foi possível carregar as questões", { description: res.error }); return; }
+      if (res.rows.length === 0) { toast.error("Nenhuma questão para praticar."); return; }
+      // Guarda no aparelho: tentativas e relatórios dependem das questões locais.
+      await salvarQuestoesNoLocal(res.rows);
+      setPlaylist(res.rows);
+      setPraticando({ on: true, start: Math.min(startIdx, res.rows.length - 1) });
+    } finally {
+      setCarregandoPratica(false);
+    }
+  };
 
   const temFiltroAtivo = !!(fDisciplina || fMateria || fAssunto || fBanca || fAno || fTipo || busca);
   const limparFiltros = () => { setFDisciplina(""); setFMateria(""); setFAssunto(""); setFBanca(""); setFAno(""); setFTipo(""); setBusca(""); };
-  const selecionarTodasFiltradas = () => setSelecionadas(new Set(filtradas.map((q) => q.id)));
+  const selecionarTodasFiltradas = async () => {
+    const res = await buscarIdsBanco(filtros, { max: 5000 });
+    if (!res.success) { toast.error("Não foi possível selecionar todas", { description: res.error }); return; }
+    setSelecionadas(new Set(res.ids));
+    if (totalFiltrado > res.ids.length) toast.success(`Selecionadas as primeiras ${res.ids.length} questões.`);
+  };
   const toggleSelecionada = (id: string) => { setSelecionadas(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); };
   const cadernosFiltrados = useMemo(() => { if (!pastaSelecionada) return cadernos; if (pastaSelecionada === "sem-pasta") return cadernos.filter(c => !c.pasta_id); return cadernos.filter(c => c.pasta_id === pastaSelecionada); }, [cadernos, pastaSelecionada]);
 
@@ -384,7 +426,7 @@ export function BancoQuestoesTab() {
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <BookOpen className="h-5 w-5 text-primary" /><h2 className="font-display text-lg font-bold">Banco de Questões</h2>
-              <span className="text-xs text-foreground/45">{stats ? `${stats.total} questões` : ""}</span>
+              <span className="text-xs text-foreground/45">{facetas ? `${facetas.total} questões` : ""}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button onClick={() => setModalRelatorio(true)} className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground/70 hover:bg-surface-2 transition-colors">
@@ -437,9 +479,9 @@ export function BancoQuestoesTab() {
               {feitasLoading && (
                 <Loader2 className="h-3 w-3 animate-spin text-foreground/40" />
               )}
-              {ocultarFeitas && questoesFeitasIds.size > 0 && filtradas.length < todasQuestoes.length && (
+              {ocultarFeitas && questoesFeitasIds.size > 0 && ocultas > 0 && (
                 <span className="text-xs text-foreground/45">
-                  {todasQuestoes.length - filtradas.length} ocultas
+                  {ocultas} ocultas
                 </span>
               )}
             </div>
@@ -448,13 +490,13 @@ export function BancoQuestoesTab() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
               <span className="text-foreground/55 font-medium">
-                {filtradas.length} de {todasQuestoes.length} questões encontradas
-                {ocultarFeitas && questoesFeitasIds.size > 0 && filtradas.length < todasQuestoes.length && (
-                  <span className="ml-2 text-foreground/45">({todasQuestoes.length - filtradas.length} ocultas)</span>
+                {totalFiltrado} de {totalBanco} questões encontradas
+                {ocultarFeitas && questoesFeitasIds.size > 0 && ocultas > 0 && (
+                  <span className="ml-2 text-foreground/45">({ocultas} ocultas)</span>
                 )}
               </span>
               <div className="flex items-center gap-3">
-                {filtradas.length > 0 && (<button onClick={selecionarTodasFiltradas} className="text-primary hover:underline">Selecionar todas</button>)}
+                {totalFiltrado > 0 && (<button onClick={selecionarTodasFiltradas} className="text-primary hover:underline">Selecionar todas</button>)}
                 {temFiltroAtivo && (<button onClick={limparFiltros} className="inline-flex items-center gap-1 text-foreground/55 hover:text-foreground"><X className="h-3 w-3" /> Limpar filtros</button>)}
               </div>
             </div>
@@ -478,8 +520,8 @@ export function BancoQuestoesTab() {
               </button>
               <button
                 type="button"
-                onClick={() => filtradas.length > 0 && setPraticando({ on: true, start: 0 })}
-                disabled={filtradas.length === 0}
+                onClick={() => totalFiltrado > 0 && iniciarPratica(0, 0)}
+                disabled={totalFiltrado === 0 || carregandoPratica}
                 className={[
                   "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                   praticando.on
@@ -491,16 +533,16 @@ export function BancoQuestoesTab() {
                 <span className="hidden sm:inline">Praticar</span>
               </button>
             </div>
-            {filtradas.length === 0 && (
+            {!listaLoading && totalFiltrado === 0 && (
               <span className="text-xs text-foreground/45">Nenhuma questão no filtro para praticar</span>
             )}
           </div>
 
-          {filtradas.length > 0 && cadernos.length > 0 && (
+          {totalFiltrado > 0 && cadernos.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 p-2.5">
               <Shuffle className="h-4 w-4 text-primary" />
               <span className="text-xs font-medium text-foreground/70">Adicionar</span>
-              <input type="number" min={1} max={filtradas.length} value={qtdAdicionar} onChange={(e) => setQtdAdicionar(e.target.value)} disabled={adicionando} className="w-16 rounded border border-border bg-surface px-2 py-1 text-xs text-foreground outline-none focus:border-primary" />
+              <input type="number" min={1} max={totalFiltrado} value={qtdAdicionar} onChange={(e) => setQtdAdicionar(e.target.value)} disabled={adicionando} className="w-16 rounded border border-border bg-surface px-2 py-1 text-xs text-foreground outline-none focus:border-primary" />
               <span className="text-xs text-foreground/70">aleatórias ao caderno</span>
               <select value={cadernoDestino} onChange={(e) => setCadernoDestino(e.target.value)} disabled={adicionando} className="rounded border border-border bg-surface px-2 py-1 text-xs text-foreground outline-none focus:border-primary">
                 <option value="">Escolha um caderno...</option>
@@ -538,12 +580,19 @@ export function BancoQuestoesTab() {
             </div>
           )}
 
-          {todasQuestoes.length === 0 ? (
+          {erroLista ? (
+            <div className="rf-card p-6 text-center">
+              <p className="text-sm text-accent">{erroLista}</p>
+              <button onClick={() => setTentarListaDeNovo(n => n + 1)} className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground">Tentar novamente</button>
+            </div>
+          ) : listaLoading && !praticando.on ? (
+            <div className="flex items-center justify-center min-h-[200px]"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
+          ) : totalBanco === 0 ? (
             <div className="grid place-items-center rounded-2xl border border-dashed border-border/80 bg-surface/25 p-12 text-center">
               <BookOpen className="h-10 w-10 text-foreground/20" /><h3 className="mt-3 font-display text-sm font-semibold">Nenhuma questão no banco</h3>
               <p className="mt-1 max-w-xs text-xs text-foreground/45">Importe questões pelo teste do parser ou adicione manualmente.</p>
             </div>
-          ) : filtradas.length === 0 ? (
+          ) : totalFiltrado === 0 ? (
             <div className="grid place-items-center rounded-2xl border border-dashed border-border/80 bg-surface/25 p-8 text-center">
               <p className="text-xs text-foreground/45">Nenhuma questão encontrada com esses filtros.</p>
               {temFiltroAtivo && (<button onClick={limparFiltros} className="mt-3 text-xs text-primary hover:underline">Limpar filtros</button>)}
@@ -551,7 +600,7 @@ export function BancoQuestoesTab() {
           ) : praticando.on ? (
             <BancoPlayerInline
               userId={user!.id}
-              questoes={filtradas}
+              questoes={playlist}
               startIndex={praticando.start}
               resumoFiltro={textoDoFiltroAtual}
               onSair={() => setPraticando({ on: false, start: 0 })}
@@ -560,11 +609,11 @@ export function BancoQuestoesTab() {
             <>
               <div className="rf-card p-2 sm:p-3">
                 <ul className="divide-y divide-border">
-                  {filtradasPaginadas.map((q) => (
+                  {questoesPagina.map((q) => (
                     <li key={q.id}>
                       <div
                         className="flex gap-3 py-3 cursor-pointer hover:bg-surface/30 transition-colors"
-                        onClick={() => setPraticando({ on: true, start: filtradas.indexOf(q) })}
+                        onClick={() => iniciarPratica((paginaAtual - 1) * itensPorPagina, questoesPagina.indexOf(q))}
                       >
                         <input
                           type="checkbox"
@@ -593,7 +642,7 @@ export function BancoQuestoesTab() {
               {totalPaginas > 1 && (
                 <div className="mt-4 flex items-center justify-center gap-2">
                   <button onClick={() => setPaginaAtual(p => Math.max(1, p - 1))} disabled={paginaAtual === 1} className="rounded-full border border-border bg-surface px-4 py-2 text-xs font-medium hover:bg-surface-2 disabled:opacity-40">← Anterior</button>
-                  <span className="text-xs text-foreground/60">Página {paginaAtual} de {totalPaginas} ({filtradas.length} questões)</span>
+                  <span className="text-xs text-foreground/60">Página {paginaAtual} de {totalPaginas} ({totalFiltrado} questões)</span>
                   <button onClick={() => setPaginaAtual(p => Math.min(totalPaginas, p + 1))} disabled={paginaAtual === totalPaginas} className="rounded-full border border-border bg-surface px-4 py-2 text-xs font-medium hover:bg-surface-2 disabled:opacity-40">Próxima →</button>
                 </div>
               )}
@@ -606,13 +655,13 @@ export function BancoQuestoesTab() {
       {modalEditarPasta && user?.id && (<PastaModal userId={user.id} pasta={modalEditarPasta} onClose={() => setModalEditarPasta(null)} onSuccess={() => { setModalEditarPasta(null); load(); }} />)}
       {modalNovoCaderno && user?.id && (
         <CadernoModal
-          userId={user.id} pastas={pastas} questoesIds={Array.from(selecionadas)} questoesCompletas={todasQuestoes.filter(q => selecionadas.has(q.id))}
+          userId={user.id} pastas={pastas} questoesIds={Array.from(selecionadas)}
           onClose={() => setModalNovoCaderno(false)}
           onSuccess={() => { setModalNovoCaderno(false); setSelecionadas(new Set()); load(); toast.success("Caderno(s) criado(s)!"); }}
         />
       )}
       {modalEditarCaderno && user?.id && (<CadernoModal userId={user.id} pastas={pastas} caderno={modalEditarCaderno} onClose={() => setModalEditarCaderno(null)} onSuccess={() => { setModalEditarCaderno(null); load(); toast.success("Caderno atualizado!"); }} />)}
-      {modalPraticar && user?.id && (<PlayerLivreModal userId={user.id} questoes={filtradas} onClose={() => { setModalPraticar(false); load(); }} />)}
+      {modalPraticar && user?.id && (<PlayerLivreModal userId={user.id} questoes={questoesPagina} onClose={() => { setModalPraticar(false); load(); }} />)}
       {cadernoAberto && user?.id && (<CadernoDetalhesModal caderno={cadernoAberto} userId={user.id} onClose={() => setCadernoAberto(null)} onUpdate={load} />)}
       {modalFiltro && (
         <FiltroHierarquiaModal
@@ -668,7 +717,7 @@ function PastaModal({ userId, pasta, onClose, onSuccess }: { userId: string; pas
   );
 }
 
-function CadernoModal({ userId, pastas, questoesIds, questoesCompletas, caderno, onClose, onSuccess }: { userId: string; pastas: PastaCaderno[]; questoesIds?: string[]; questoesCompletas?: QuestaoBanco[]; caderno?: Caderno; onClose: () => void; onSuccess: () => void }) {
+function CadernoModal({ userId, pastas, questoesIds, caderno, onClose, onSuccess }: { userId: string; pastas: PastaCaderno[]; questoesIds?: string[]; caderno?: Caderno; onClose: () => void; onSuccess: () => void }) {
   const [nome, setNome] = useState(caderno?.nome || "");
   const [pastaId, setPastaId] = useState<string>(caderno?.pasta_id || "sem-pasta");
   const [salvando, setSalvando] = useState(false);
@@ -683,7 +732,10 @@ function CadernoModal({ userId, pastas, questoesIds, questoesCompletas, caderno,
         const res = await atualizarCaderno(userId, caderno.id, { nome, pasta_id: pastaId });
         if (res.success) onSuccess(); else setError(res.error || "Erro ao salvar");
       } else if (emSerie) {
-        if (!questoesCompletas || questoesCompletas.length === 0) { setError("Nenhuma questão selecionada."); setSalvando(false); return; }
+        if (!questoesIds || questoesIds.length === 0) { setError("Nenhuma questão selecionada."); setSalvando(false); return; }
+        // Precisa da disciplina de cada questão: completa o cache local e lê de lá.
+        const questoesCompletas = await getQuestoesLocaisPorIds(questoesIds);
+        if (questoesCompletas.length === 0) { setError("Não foi possível carregar as questões selecionadas."); setSalvando(false); return; }
         const grupos = new Map<string, string[]>();
         questoesCompletas.forEach(q => { const disc = q.disciplina || "Geral"; if (!grupos.has(disc)) grupos.set(disc, []); grupos.get(disc)!.push(q.id); });
         let falhas = 0; let criados = 0;

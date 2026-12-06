@@ -148,6 +148,52 @@ export async function enqueueOperation(
   }
 }
 
+/**
+ * Enfileira VÁRIAS operações "create" de uma vez (bulkInsert).
+ *
+ * Use apenas para registros NOVOS, com ids que nunca existiram (links de
+ * caderno, questões recém-importadas...). Por isso não precisa procurar
+ * operação pendente para mesclar — e é essa procura que torna enqueueOperation
+ * lenta em volume (ela varre a fila inteira a cada chamada).
+ */
+export async function enqueueCreatesEmLote(tableName: string, items: any[]): Promise<void> {
+  if (items.length === 0) return;
+  try {
+    const currentUserId = getCurrentUserId();
+    if (!currentUserId) {
+      console.warn('⚠️ enqueueCreatesEmLote chamado sem usuário logado. Operações ignoradas.');
+      return;
+    }
+    const db = await getDb();
+    if (!db.collections || !db.collections.pending_operations) {
+      console.warn('⚠️ Coleção pending_operations não encontrada.');
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const ops: PendingOperation[] = items.map((data) => ({
+      id: uid(),
+      user_id: currentUserId,
+      op_type: 'create',
+      table_name: tableName,
+      data: JSON.parse(JSON.stringify(data)),
+      timestamp: now,
+      retries: 0,
+      updated_at: now,
+      failed: false,
+      failed_at: null,
+    }));
+
+    const LOTE = 200;
+    for (let i = 0; i < ops.length; i += LOTE) {
+      await db.pending_operations.bulkInsert(ops.slice(i, i + LOTE));
+    }
+    console.log(`📦 ${ops.length} operações "create" adicionadas à fila: ${tableName}`);
+  } catch (error) {
+    console.error('❌ Erro ao adicionar operações em lote à fila:', error);
+  }
+}
+
 // ============================================================
 // PROCESS — só do usuário logado, com guarda de reentrância
 // ============================================================

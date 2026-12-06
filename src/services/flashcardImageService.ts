@@ -1,7 +1,6 @@
 // src/services/flashcardImageService.ts
 // Serviço de upload e exclusão de imagens de flashcards com compressão client-side
 
-import * as imageCompression from 'browser-image-compression';
 import { getSupabaseWithToken } from '@/lib/supabaseClient';
 
 const BUCKET_NAME = 'flashcard-images';
@@ -34,7 +33,8 @@ export async function compressAndUploadImage(
   };
 
   try {
-    // Comprimir a imagem
+    // Comprimir a imagem (biblioteca carregada só agora, quando é realmente usada)
+    const imageCompression = await import('browser-image-compression');
     const compressedFile = await imageCompression.default(file, options);
 
     // Gerar nome único para o arquivo

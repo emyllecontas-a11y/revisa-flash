@@ -1,6 +1,7 @@
 import { getDb } from '@/lib/db';
 import { enqueueOperation } from '@/services/queueService';
 import { criarCadernoComIdFixo } from '@/services/cadernoService';
+import { garantirQuestoesLocais } from '@/services/bancoQuestoesRemoto';
 import { getLastClosedWeek, formatDDMM } from '@/utils/dateHelpers';
 import { generateWeeklyErrorNotebookId, generateCadernoQuestaoLinkId } from '@/utils/helpers';
 
@@ -76,8 +77,12 @@ export async function generateWeeklyErrorNotebookIfNeeded(
         }
       }
 
-      // Filtrar apenas questões que existem em banco_questoes (isdeleted=false)
+      // Filtrar apenas questões que existem em banco_questoes (isdeleted=false).
+      // O banco não é mais baixado por inteiro: antes de validar, completa o
+      // cache local com as questões que errou e ainda não estão neste aparelho
+      // (senão elas seriam descartadas por engano).
       if (questaoIdsUnicos.length > 0) {
+        await garantirQuestoesLocais(questaoIdsUnicos);
         const questoesValidas = await db.banco_questoes.find({
           selector: { id: { $in: questaoIdsUnicos }, isdeleted: false }
         }).exec();

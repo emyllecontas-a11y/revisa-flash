@@ -1,15 +1,15 @@
 // src/components/CadernoDetalhesModal.tsx
 import { useState, useEffect } from "react";
 import { getQuestoesDoCaderno, removerQuestaoDoCaderno, adicionarQuestoesAoCaderno, type Caderno } from "@/services/cadernoService";
-import { getQuestoesDoBanco, type QuestaoBanco } from "@/services/bancoQuestoesService";
+import { type QuestaoBanco } from "@/services/bancoQuestoesService";
+import { buscarPaginaBanco, garantirQuestoesLocais } from "@/services/bancoQuestoesRemoto";
 import { PlayerLivreModal } from "@/components/PlayerLivreModal";
 import { RelatorioDesempenhoModal } from "@/components/RelatorioDesempenhoModal";
 import { CompartilharCadernoModal } from "@/components/CompartilharCadernoModal";
 import { Loader2, Play, Trash2, X, BookOpen, Plus, Search, CheckCircle2, BarChart3, Share2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { getDb, pullBancoQuestoesOtimizado } from "@/lib/db";
-import { getSupabaseWithToken } from "@/lib/supabaseClient";
+import { getDb } from "@/lib/db";
 
 // Função para limpar o HTML bruto e mostrar só o texto
 function stripHtml(html: string) {
@@ -22,36 +22,10 @@ function stripHtml(html: string) {
 // HELPER: Garante que as questões do caderno estejam no cache local.
 // ============================================================
 async function puxarQuestoesFaltantes(ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
-  try {
-    const db = await getDb();
-    const locais = await db.banco_questoes.find({ selector: { id: { $in: ids } } }).exec();
-    const idsLocais = new Set(locais.map((d: any) => String(d.get('id'))));
-    const faltando = ids.filter((id) => !idsLocais.has(String(id)));
-    if (faltando.length === 0) return;
-
-    const supabase = await getSupabaseWithToken();
-    const { data, error } = await supabase
-      .from('banco_questoes')
-      .select('*')
-      .in('id', faltando);
-
-    if (error || !data) {
-      console.warn('[CadernoDetalhes] Falha ao puxar questões faltantes:', error);
-      return;
-    }
-
-    for (const row of data) {
-      try {
-        await db.banco_questoes.insert(row);
-      } catch {
-        // já existe localmente com outro estado — ignora
-      }
-    }
-  } catch (e) {
-    console.warn('[CadernoDetalhes] Erro ao puxar questões faltantes:', e);
-  }
+  await garantirQuestoesLocais(ids);
 }
+
+const LIMITE_ADICIONAR = 50;
 
 interface Props {
   caderno: Caderno;
@@ -70,7 +44,12 @@ export function CadernoDetalhesModal({ caderno, userId, onClose, onUpdate }: Pro
 
   // Estados para o Modal de Adicionar Questões
   const [modalAdicionar, setModalAdicionar] = useState(false);
-  const [todasQuestoesBanco, setTodasQuestoesBanco] = useState<QuestaoBanco[]>([]);
+  // Resultados da busca no servidor (só os primeiros; a pessoa refina pela busca)
+  const [resultadosAdicionar, setResultadosAdicionar] = useState<QuestaoBanco[]>([]);
+  const [totalAdicionar, setTotalAdicionar] = useState(0);
+  const [carregandoAdicionar, setCarregandoAdicionar] = useState(false);
+  const [erroAdicionar, setErroAdicionar] = useState<string | null>(null);
+  const [buscaAdicionarDeb, setBuscaAdicionarDeb] = useState("");
   const [selecionadasParaAdicionar, setSelecionadasParaAdicionar] = useState<Set<string>>(new Set());
   const [buscaAdicionar, setBuscaAdicionar] = useState("");
   const [salvandoAdicionar, setSalvandoAdicionar] = useState(false);
@@ -84,12 +63,8 @@ export function CadernoDetalhesModal({ caderno, userId, onClose, onUpdate }: Pro
   const load = async () => {
     setLoading(true);
     try {
-      // 1) Pull genérico: traz novas questões do servidor para o cache local
-      try {
-        await pullBancoQuestoesOtimizado(userId, 0, 200);
-      } catch (e) {
-        console.warn('[CadernoDetalhes] Pull falhou, seguindo com cache local:', e);
-      }
+      // (Removido o pull genérico de 200 questões a cada abertura: o passo 4
+      // abaixo já busca no servidor só as questões do caderno que faltam.)
 
       // 2) Lê as questões do caderno (local)
       const res = await getQuestoesDoCaderno(caderno.id);
@@ -122,6 +97,35 @@ export function CadernoDetalhesModal({ caderno, userId, onClose, onUpdate }: Pro
 
   useEffect(() => { load(); }, [caderno.id]);
 
+  // Busca só começa depois que a pessoa para de digitar
+  useEffect(() => {
+    const t = setTimeout(() => setBuscaAdicionarDeb(buscaAdicionar), 350);
+    return () => clearTimeout(t);
+  }, [buscaAdicionar]);
+
+  // Modal "Adicionar": consulta o servidor (já escondendo as que estão no caderno)
+  useEffect(() => {
+    if (!modalAdicionar) return;
+    let cancelado = false;
+    setCarregandoAdicionar(true);
+    buscarPaginaBanco(
+      { busca: buscaAdicionarDeb, excluirIds: questoes.map((q) => q.id) },
+      0,
+      LIMITE_ADICIONAR
+    ).then((res) => {
+      if (cancelado) return;
+      if (res.success) {
+        setResultadosAdicionar(res.rows);
+        setTotalAdicionar(res.total);
+        setErroAdicionar(null);
+      } else {
+        setErroAdicionar(res.error);
+      }
+      setCarregandoAdicionar(false);
+    });
+    return () => { cancelado = true; };
+  }, [modalAdicionar, buscaAdicionarDeb, questoes]);
+
   const handleRemover = async (q: QuestaoBanco) => {
     const ok = await confirmDialog({
       title: "Remover questão?",
@@ -146,8 +150,6 @@ export function CadernoDetalhesModal({ caderno, userId, onClose, onUpdate }: Pro
     setModalAdicionar(true);
     setSelecionadasParaAdicionar(new Set());
     setBuscaAdicionar("");
-    const res = await getQuestoesDoBanco(userId);
-    if (res.success && res.data) setTodasQuestoesBanco(res.data);
   };
 
   const handleAdicionar = async () => {
@@ -174,11 +176,7 @@ export function CadernoDetalhesModal({ caderno, userId, onClose, onUpdate }: Pro
     });
   };
 
-  const questoesFiltradasParaAdicionar = todasQuestoesBanco.filter(q => {
-    if (questoes.some(existente => existente.id === q.id)) return false; // Não mostra as que já estão
-    if (!buscaAdicionar.trim()) return true;
-    return q.enunciado.toLowerCase().includes(buscaAdicionar.toLowerCase());
-  });
+  const questoesFiltradasParaAdicionar = resultadosAdicionar;
 
   if (praticando) {
     return (
@@ -281,7 +279,11 @@ export function CadernoDetalhesModal({ caderno, userId, onClose, onUpdate }: Pro
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-background/50">
-              {questoesFiltradasParaAdicionar.length === 0 ? (
+              {carregandoAdicionar ? (
+                <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-primary" /></div>
+              ) : erroAdicionar ? (
+                <p className="text-center text-sm text-accent py-8">{erroAdicionar}</p>
+              ) : questoesFiltradasParaAdicionar.length === 0 ? (
                 <p className="text-center text-sm text-foreground/50 py-8">Nenhuma questão nova encontrada para adicionar.</p>
               ) : (
                 <ul className="space-y-2">
@@ -299,6 +301,11 @@ export function CadernoDetalhesModal({ caderno, userId, onClose, onUpdate }: Pro
                     </li>
                   ))}
                 </ul>
+              )}
+              {!carregandoAdicionar && !erroAdicionar && totalAdicionar > questoesFiltradasParaAdicionar.length && (
+                <p className="mt-3 text-center text-xs text-foreground/45">
+                  Mostrando {questoesFiltradasParaAdicionar.length} de {totalAdicionar}. Use a busca para refinar.
+                </p>
               )}
             </div>
 

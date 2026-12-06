@@ -9,6 +9,11 @@ import { supabase, getSupabaseWithToken } from './supabaseClient';
 const LAST_SYNC_PREFIX = 'lastSyncTimestamp_';
 const LAST_SYNC_LEGACY = 'lastSyncTimestamp';
 const LAST_SYNCED_USER_KEY = 'revisaflash_last_synced_user';
+// Pull incremental do banco de questões (ver pullTodasQuestoesBanco)
+const OLD_DBS_CLEANED_KEY = 'revisaflash_old_dbs_cleaned';
+const BANCO_PULL_CURSOR_KEY = 'revisaflash_banco_pull_cursor';
+const BANCO_PULL_AT_KEY = 'revisaflash_banco_pull_at';
+const BANCO_PULL_INTERVALO_MS = 10 * 60 * 1000; // no máximo 1 pull a cada 10 min
 
 export function getLastSyncKey(userId: string): string {
   return `${LAST_SYNC_PREFIX}${userId}`;
@@ -41,7 +46,7 @@ export function clearAllLastSync(): void {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k === LAST_SYNC_LEGACY || (k && k.startsWith(LAST_SYNC_PREFIX))) {
+      if (k === LAST_SYNC_LEGACY || k === BANCO_PULL_CURSOR_KEY || k === BANCO_PULL_AT_KEY || (k && k.startsWith(LAST_SYNC_PREFIX))) {
         keysToRemove.push(k);
       }
     }
@@ -1200,6 +1205,7 @@ const EMERGENCY_PUSH_COLLECTIONS = [
 
 let dbInstance: RxDatabase | null = null;
 let isCreating = false;
+let dbCreatingPromise: Promise<RxDatabase> | null = null;
 
 async function pushEmergencyDataToSupabase(): Promise<void> {
   try {
@@ -1303,11 +1309,32 @@ export async function getDb(): Promise<RxDatabase> {
     }
   }
 
-  if (isCreating) {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    return getDb();
+  // Se já está sendo criado, todos os chamadores esperam a MESMA criação
+  // (antes: espera fixa de 500 ms e nova tentativa, o que atrasava quem chegasse junto).
+  if (dbCreatingPromise) return dbCreatingPromise;
+  dbCreatingPromise = criarDb();
+  try {
+    return await dbCreatingPromise;
+  } finally {
+    dbCreatingPromise = null;
   }
+}
 
+/**
+ * Abre o banco local mais cedo, EM PARALELO ao carregamento do Clerk, para que
+ * a abertura não entre na fila de espera do F5. Só faz isso no estado estável
+ * (versão do banco já registrada): numa troca de versão o getDb faz um push de
+ * emergência ao Supabase, e isso precisa do Clerk já carregado.
+ */
+export function aquecerDb(): void {
+  try {
+    if (!localStorage.getItem('revisaflash_user_id')) return;
+    if (localStorage.getItem(DB_VERSION_MARKER) !== CURRENT_DB_VERSION) return;
+    void getDb().catch(() => { /* o fluxo normal de inicialização trata o erro */ });
+  } catch { /* localStorage indisponível: segue o fluxo normal */ }
+}
+
+async function criarDb(): Promise<RxDatabase> {
   isCreating = true;
 
   try {
@@ -1327,6 +1354,8 @@ export async function getDb(): Promise<RxDatabase> {
     }
 
     // 2. Deletar apenas versões com 2+ gerações de distância (manter v14 como fallback)
+    //    Só precisa rodar UMA vez por aparelho (antes: 14 pedidos ao IndexedDB a cada F5).
+    if (localStorage.getItem(OLD_DBS_CLEANED_KEY) !== '1') {
     try { indexedDB.deleteDatabase('revisaflash_db_v3'); } catch (e) {}
     try { indexedDB.deleteDatabase('revisaflash_db_v4'); } catch (e) {}
     try { indexedDB.deleteDatabase('revisaflash_db_v5'); } catch (e) {}
@@ -1341,6 +1370,8 @@ export async function getDb(): Promise<RxDatabase> {
     try { indexedDB.deleteDatabase('revisaflash_db_v14'); } catch (e) {}
     // NÃO deletar revisaflash_db_v15 — mantém como fallback
     try { indexedDB.deleteDatabase('revisaflash-db'); } catch (e) {}
+    try { localStorage.setItem(OLD_DBS_CLEANED_KEY, '1'); } catch (e) {}
+    }
 
     const db = await createRxDatabase({
       name: DB_NAME,
@@ -1429,6 +1460,19 @@ export async function getDb(): Promise<RxDatabase> {
 // ============================================================
 
 let isSyncing = false;
+// Quando o último sync terminou SEM erro. Evita sincronizar de novo à toa
+// (cada sync faz ~38 requisições e varre o banco local inteiro).
+let ultimoSyncOkEm = 0;
+
+/** Sincroniza só se o último sync bem-sucedido for mais antigo que `maxIdadeMs`. */
+export function syncSeDesatualizado(
+  userId: string,
+  onComplete?: () => void,
+  maxIdadeMs: number = 2 * 60 * 1000
+): Promise<void> {
+  if (Date.now() - ultimoSyncOkEm < maxIdadeMs) return Promise.resolve();
+  return syncWithSupabase(userId, onComplete) as Promise<void>;
+}
 
 export async function syncWithSupabase(userId: string, onComplete?: () => void) {
   if (isSyncing) {
@@ -1490,8 +1534,10 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
     for (const name of collectionsToCheck) {
       const collection = database.collections[name];
       if (collection) {
-        const count = await collection.find({ selector: {} }).exec();
-        if (count.length === 0) {
+        // count() só conta no banco local; antes, find().exec() carregava TODOS
+        // os documentos de TODAS as coleções na memória só para ver se havia algum.
+        const total = await collection.count().exec();
+        if (total === 0) {
           emptyCollections.add(name);
           console.log(`📭 Coleção "${name}" vazia — pull completo será forçado.`);
         }
@@ -2400,6 +2446,7 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       console.warn('⚠️ Houve erros durante a sincronização. lastSyncTimestamp NÃO será avançado.');
     } else {
       writeLastSync(userId, syncStartTime);
+      ultimoSyncOkEm = Date.now();
       console.log('✅ Sincronização concluída.');
     }
 
@@ -2458,66 +2505,112 @@ export async function pullBancoQuestoesOtimizado(userId: string, pagina: number 
 }
 
 // ============================================================
-// NOVO: PULL COMPLETO DO BANCO DE QUESTÕES (traz TODAS)
+// PULL INCREMENTAL DO BANCO DE QUESTÕES
 // ============================================================
-// Baixa todas as questões do banco global em lotes de 500 até acabar.
-// Uso: no load do BancoQuestoesTab, substituir pullBancoQuestoesOtimizado por esta.
-export async function pullTodasQuestoesBanco(userId: string) {
+// Antes: a cada abertura da aba baixava o banco INTEIRO e fazia um findOne por
+// questão. Agora:
+//  - guarda um "cursor" (updated_at + id da última questão recebida) e só pede
+//    o que mudou depois dele;
+//  - no máximo 1 pull a cada 10 minutos (use { force: true } para ignorar);
+//  - confere os ids do lote de uma só vez e grava com bulkInsert;
+//  - se o banco local estiver vazio, ignora o cursor e faz o pull completo.
+// Não sobrescreve questões que já existem localmente (preserva o comentário
+// em cache); só propaga exclusões (isdeleted).
+const BANCO_COLUNAS =
+  'id, user_id, banca, ano, concurso, cargo, disciplina, assunto, subassunto, tipo_questao, enunciado, alternativas, gabarito_letra, gabarito_ce, imagem_url, hash_dedup, url_origem, arquivo_origem, importado_em, created_at, updated_at, isdeleted';
+
+export async function pullTodasQuestoesBanco(userId: string, opts: { force?: boolean } = {}) {
   const LIMITE_POR_LOTE = 500;
-  const MAX_LOTES = 40; // segurança: até 20.000 questões
+  const MAX_LOTES = 100; // segurança: até 50.000 questões por execução
   let totalBaixadas = 0;
   let totalJaExistiam = 0;
   let lotesProcessados = 0;
 
   try {
     const database = await getDb();
-    const supabaseClient = await getSupabaseWithToken();
     const collection = database.collections.banco_questoes;
+    const totalLocal = await collection.count().exec();
 
-    let offset = 0;
-    let temMais = true;
+    // Intervalo mínimo entre pulls — só vale se já há questões locais
+    // (banco local vazio, ex.: recriado, sempre baixa tudo).
+    if (!opts.force && totalLocal > 0) {
+      const ultimo = Number(localStorage.getItem(BANCO_PULL_AT_KEY) || 0);
+      if (ultimo && Date.now() - ultimo < BANCO_PULL_INTERVALO_MS) {
+        return { success: true, total: 0, jaExistiam: 0, pulado: true };
+      }
+    }
 
-    console.log('📥 Puxando TODAS as questões do banco global...');
+    const supabaseClient = await getSupabaseWithToken();
 
-    while (temMais && lotesProcessados < MAX_LOTES) {
-      const { data, error } = await supabaseClient
+    // Banco local vazio => ignora o cursor e baixa tudo
+    let cursor: { updated_at: string; id: string } | null = null;
+    if (totalLocal > 0) {
+      try {
+        const bruto = localStorage.getItem(BANCO_PULL_CURSOR_KEY);
+        if (bruto) cursor = JSON.parse(bruto);
+      } catch { cursor = null; }
+    }
+
+    console.log(cursor ? `📥 Pull incremental do banco de questões (após ${cursor.updated_at})...` : '📥 Pull completo do banco de questões...');
+
+    while (lotesProcessados < MAX_LOTES) {
+      let query = supabaseClient
         .from('banco_questoes')
-        .select('id, user_id, banca, ano, concurso, cargo, disciplina, assunto, subassunto, tipo_questao, enunciado, alternativas, gabarito_letra, gabarito_ce, imagem_url, hash_dedup, url_origem, arquivo_origem, importado_em, created_at, updated_at, isdeleted')
-        .eq('isdeleted', false)
-        .order('created_at', { ascending: false })
-        .range(offset, offset + LIMITE_POR_LOTE - 1);
+        .select(BANCO_COLUNAS)
+        .order('updated_at', { ascending: true })
+        .order('id', { ascending: true })
+        .limit(LIMITE_POR_LOTE);
 
+      if (cursor) {
+        // Mesmo updated_at pode se repetir (importação em lote), por isso o id desempata.
+        query = query.or(
+          `updated_at.gt."${cursor.updated_at}",and(updated_at.eq."${cursor.updated_at}",id.gt."${cursor.id}")`
+        );
+      } else {
+        query = query.eq('isdeleted', false);
+      }
+
+      const { data, error } = await query;
       if (error) {
         console.error(`❌ Erro no lote ${lotesProcessados + 1}:`, error);
         return { success: false, error: error.message, total: totalBaixadas, jaExistiam: totalJaExistiam };
       }
+      if (!data || data.length === 0) break;
 
-      if (!data || data.length === 0) {
-        temMais = false;
-        break;
-      }
+      // Um único acesso ao banco local para saber quais ids já existem.
+      // findByIds usa a chave primária (rápido); find({ id: { $in } }) no RxDB 14
+      // faz varredura completa da coleção.
+      const idsLote = data.map((d: any) => d.id);
+      const existentesPorId: Map<string, any> = await collection.findByIds(idsLote).exec();
 
-      for (const doc of data) {
-        const existing = await collection.findOne({ selector: { id: doc.id } }).exec();
-        if (!existing) {
-          await collection.insert(doc);
-          totalBaixadas++;
+      const paraInserir: any[] = [];
+      for (const doc of data as any[]) {
+        const local = existentesPorId.get(doc.id);
+        if (!local) {
+          if (!doc.isdeleted) paraInserir.push(doc);
         } else {
           totalJaExistiam++;
+          if (doc.isdeleted && !local.get('isdeleted')) {
+            await local.patch({ isdeleted: true, updated_at: doc.updated_at });
+          }
         }
       }
 
-      lotesProcessados++;
-      offset += LIMITE_POR_LOTE;
-
-      console.log(`   → Lote ${lotesProcessados}: ${data.length} baixadas (total novas: ${totalBaixadas})`);
-
-      if (data.length < LIMITE_POR_LOTE) {
-        temMais = false;
+      if (paraInserir.length > 0) {
+        const res = await collection.bulkInsert(paraInserir);
+        totalBaixadas += paraInserir.length - (res.error?.length || 0);
       }
+
+      const ultimaLinha: any = data[data.length - 1];
+      cursor = { updated_at: ultimaLinha.updated_at, id: ultimaLinha.id };
+      localStorage.setItem(BANCO_PULL_CURSOR_KEY, JSON.stringify(cursor));
+
+      lotesProcessados++;
+      if (data.length < LIMITE_POR_LOTE) break;
     }
 
-    console.log(`✅ Pull completo: ${totalBaixadas} novas, ${totalJaExistiam} já existiam.`);
+    localStorage.setItem(BANCO_PULL_AT_KEY, String(Date.now()));
+    console.log(`✅ Pull do banco de questões: ${totalBaixadas} novas, ${totalJaExistiam} já existiam.`);
     return { success: true, total: totalBaixadas, jaExistiam: totalJaExistiam };
   } catch (err: any) {
     console.error('❌ Falha no pullTodasQuestoesBanco:', err);

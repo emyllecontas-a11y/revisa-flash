@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { X, Loader2, ChevronDown, ChevronRight, PlusCircle, Filter } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, AreaChart, Area, XAxis, YAxis, CartesianGrid } from "recharts";
 import { getDb } from "@/lib/db";
+import { garantirQuestoesLocais } from "@/services/bancoQuestoesRemoto";
 import { getTaxonomia } from "@/services/taxonomiaService";
 import type { QuestaoBanco } from "@/services/bancoQuestoesService";
 import { criarCaderno } from "@/services/cadernoService";
@@ -67,12 +68,17 @@ export function RelatorioDesempenhoModal({ userId, cadernoId, titulo, onClose }:
           links.forEach(l => questoesValidas.add(l.get('questao_banco_id')));
         }
 
-        const docsQuestoes = await db.banco_questoes.find().exec();
+        // O banco não é mais baixado por inteiro: busca só as questões do
+        // escopo (as do caderno, ou as que a usuária já respondeu), completando
+        // o cache local com as que ainda não estão neste aparelho.
+        const idsEscopo = cadernoId
+          ? Array.from(questoesValidas)
+          : Array.from(new Set(docsTentativas.map(t => String(t.get('questao_banco_id'))).filter(Boolean)));
+        await garantirQuestoesLocais(idsEscopo);
+        const docsQuestoes: Map<string, any> = await db.banco_questoes.findByIds(idsEscopo).exec();
         const mapQ = new Map<string, QuestaoBanco>();
-        docsQuestoes.forEach(q => {
-          if (!cadernoId || questoesValidas.has(q.get('id'))) {
-            mapQ.set(q.get('id'), q.toJSON() as QuestaoBanco);
-          }
+        docsQuestoes.forEach((q) => {
+          mapQ.set(q.get('id'), q.toJSON() as QuestaoBanco);
         });
 
         const tArr: RawTentativa[] = [];
