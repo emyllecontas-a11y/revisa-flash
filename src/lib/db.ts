@@ -1562,9 +1562,14 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       'study_plan_pauses',
     ];
 
-    for (const name of collections) {
+    // Cada coleção é independente (pull -> grava na própria coleção local -> envia as
+    // suas alterações), então rodam em PARALELO, algumas por vez. Antes eram ~34
+    // requisições uma esperando a outra (com 150 ms de latência: ~5 s de fila).
+    // Única dependência: 'listas_questoes' lê a coleção local 'listas' já atualizada,
+    // por isso roda por último.
+    const sincronizarColecao = async (name: string): Promise<void> => {
       const collection = database.collections[name];
-      if (!collection) continue;
+      if (!collection) return;
 
       const pullFrom = (name === 'user_settings' || name === 'anotacoes_questao' || emptyCollections.has(name))
         ? '1970-01-01T00:00:00Z' 
@@ -1576,12 +1581,12 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       if (name === 'study_records') {
         const { data, error: rpcError } = await supabaseClient
           .rpc('buscar_study_records_usuario', { p_user_id: userIdStr, p_last_sync: pullFrom });
-        if (rpcError) { console.error(`❌ RPC study_records:`, rpcError); houveErro = true; continue; }
+        if (rpcError) { console.error(`❌ RPC study_records:`, rpcError); houveErro = true; return; }
         supabaseData = data || [];
       } else if (name === 'user_settings') {
         const { data, error: rpcError } = await supabaseClient
           .rpc('buscar_user_settings_usuario', { p_user_id: userIdStr, p_last_sync: pullFrom });
-        if (rpcError) { console.error(`❌ RPC user_settings:`, rpcError); houveErro = true; continue; }
+        if (rpcError) { console.error(`❌ RPC user_settings:`, rpcError); houveErro = true; return; }
         supabaseData = data || [];
       } else if (name === 'decks') {
         const { data, error: queryError } = await supabaseClient
@@ -1589,7 +1594,7 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
           .select('*')
           .or(`user_id.eq.${userIdStr},shared_with.cs.{${userIdStr}}`)
           .gte('updated_at', pullFrom);
-        if (queryError) { console.error(`❌ Pull ${name}:`, queryError); houveErro = true; continue; }
+        if (queryError) { console.error(`❌ Pull ${name}:`, queryError); houveErro = true; return; }
         supabaseData = data || [];
       } else if (name === 'listas_questoes') {
         const listasCollection = database.collections.listas;
@@ -1620,7 +1625,7 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
           .select('*')
           .eq('user_id', userIdStr)
           .gte('updated_at', pullFrom);
-        if (queryError) { console.error(`❌ Pull ${name}:`, queryError); houveErro = true; continue; }
+        if (queryError) { console.error(`❌ Pull ${name}:`, queryError); houveErro = true; return; }
         supabaseData = data || [];
       }
 
@@ -1671,6 +1676,30 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
           }
         }
       }
+    };
+
+    const CONCORRENCIA_SYNC = 6;
+    const fila = collections.filter((n) => n !== 'listas_questoes');
+    let proximaDaFila = 0;
+    const trabalhadores = Array.from({ length: Math.min(CONCORRENCIA_SYNC, fila.length) }, async () => {
+      while (proximaDaFila < fila.length) {
+        const nomeColecao = fila[proximaDaFila++];
+        try {
+          await sincronizarColecao(nomeColecao);
+        } catch (colErr) {
+          // Uma coleção com problema não derruba as outras; marca erro para o
+          // lastSync NÃO avançar (a coleção será tentada de novo no próximo sync).
+          console.error(`❌ Erro ao sincronizar ${nomeColecao}:`, colErr);
+          houveErro = true;
+        }
+      }
+    });
+    await Promise.all(trabalhadores);
+    try {
+      await sincronizarColecao('listas_questoes');
+    } catch (colErr) {
+      console.error('❌ Erro ao sincronizar listas_questoes:', colErr);
+      houveErro = true;
     }
 
     {
