@@ -42,22 +42,34 @@ export async function importarArquivoTec(
       const regexImagem = /\[IMAGEM:\s*(.+?)\]/g;
 
       // Imagens do Enunciado
+      // A imagem fica SOMENTE dentro do texto, no marcador [IMAGEM: url], que é
+      // a posição correta dela na questão. O campo imagem_url fica nulo: se ele
+      // também fosse preenchido, o QuestaoCard desenharia a imagem duas vezes
+      // (uma pelo marcador e outra pela lista `imagens`).
       if (q.enunciado) {
-        const match = regexImagem.exec(q.enunciado);
-        if (match) {
+        const matches = [...q.enunciado.matchAll(regexImagem)];
+        let enunciadoNovo = q.enunciado;
+        for (const match of matches) {
           const nomeImagem = match[1].trim();
           const imagemNoZip = zipAberto.file(`imagens/${nomeImagem}`);
-          
+
           if (imagemNoZip) {
             const blob = await imagemNoZip.async("blob");
             // Passando o q.hash_dedup aqui para gerar o nome único
             const urlR2 = await uploadImagemR2(blob, nomeImagem, userId, q.hash_dedup);
             if (urlR2) {
-              q.enunciado = q.enunciado.replace(match[0], `[IMAGEM: ${urlR2}]`);
-              q.imagem_url = urlR2;
-              q.__nome_imagem = urlR2;
+              enunciadoNovo = enunciadoNovo.split(match[0]).join(`[IMAGEM: ${urlR2}]`);
+              if (!q.__nome_imagem || q.__nome_imagem === nomeImagem) {
+                q.__nome_imagem = urlR2;
+              }
             }
           }
+        }
+        q.enunciado = enunciadoNovo;
+        // O JSON do TEC traz um caminho relativo ("imagens/...") que não existe
+        // no app; com o marcador no texto, o campo separado não é necessário.
+        if (matches.length > 0) {
+          q.imagem_url = null;
         }
       }
 
