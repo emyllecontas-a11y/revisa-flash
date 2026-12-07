@@ -27,6 +27,27 @@ const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /* ------------------------------ Gabarito ------------------------------ */
 
+// Uma entrada de gabarito: "12. LETRA C", "13. INCORRETA", "53. VERDADEIRO", "9. ANULADA"...
+const RE_ENTRADA_GAB =
+  /(?<!\d)(\d{1,3})\s*[.\-–)]\s*(?:LETRA\s*[A-E](?![A-Za-z])|INCORRETA|CORRETA|ERRADO|ERRADA|CERTO|CERTA|ANULADA|ANULADO|VERDADEIRO|FALSO)(?![A-Za-z])/gi;
+
+/**
+ * Entradas de gabarito que vêm coladas logo ANTES de `inicio` (distância <= 200 caracteres entre
+ * uma e outra) fazem parte do mesmo gabarito. Isso protege contra o cabeçalho "GABARITO" aparecer
+ * fora de ordem no texto extraído (ex.: título no meio da lista, ou título sem a letra "G").
+ */
+function ampliarGabaritoParaTras(t: string, inicio: number): number {
+  const antes = t.slice(0, inicio);
+  const ms = [...antes.matchAll(new RegExp(RE_ENTRADA_GAB.source, 'gi'))];
+  let cur = inicio;
+  for (let i = ms.length - 1; i >= 0; i--) {
+    const fim = ms[i].index! + ms[i][0].length;
+    if (cur - fim <= 200) cur = ms[i].index!;
+    else break;
+  }
+  return cur;
+}
+
 function findGabaritoStart(t: string): number {
   const re = /GABARITO/gi;
   let best = -1;
@@ -35,11 +56,21 @@ function findGabaritoStart(t: string): number {
     const tail = t.slice(m.index + 8, m.index + 8 + 60);
     // O gabarito pode vir em 2 colunas (ex.: "47. LETRA C 1. LETRA E 48. ..."), então o
     // primeiro item não é necessariamente o 1. Basta "GABARITO" seguido de "N. LETRA/CERTO/...".
-    if (/^\W*\d{1,3}\s*[.\-–)]\s*(LETRA|CORRETA|INCORRETA|CERTO|ERRADO|CERTA|ERRADA|ANULAD[AO])/i.test(tail)) {
+    if (/^\W*\d{1,3}\s*[.\-–)]\s*(LETRA|CORRETA|INCORRETA|CERTO|ERRADO|CERTA|ERRADA|ANULAD[AO]|VERDADEIRO|FALSO)/i.test(tail)) {
       best = m.index;
     }
   }
-  return best;
+  if (best >= 0) return ampliarGabaritoParaTras(t, best);
+
+  // Sem cabeçalho (ex.: "ABARITO" sem o G): usa o último aglomerado de entradas "N. LETRA X".
+  const todas = [...t.matchAll(new RegExp(RE_ENTRADA_GAB.source, 'gi'))];
+  if (todas.length >= 5) {
+    const ult = todas[todas.length - 1];
+    const ini = ampliarGabaritoParaTras(t, ult.index!);
+    const qtd = todas.filter((x) => x.index! >= ini).length;
+    if (qtd >= 5) return ini;
+  }
+  return -1;
 }
 
 function parseGabarito(block: string): Map<number, Gab> {
@@ -48,14 +79,14 @@ function parseGabarito(block: string): Map<number, Gab> {
     if (letra) return { tipo: 'letra', letra: letra.toUpperCase() };
     const w = (palavra ?? '').toUpperCase();
     if (w === 'ANULADA' || w === 'ANULADO') return { tipo: 'anulada' };
-    return { tipo: 'ce', correta: w === 'CORRETA' || w === 'CERTO' || w === 'CERTA' };
+    return { tipo: 'ce', correta: w === 'CORRETA' || w === 'CERTO' || w === 'CERTA' || w === 'VERDADEIRO' };
   };
   // Três formas, em ordem de leitura:
   //  1) "N. LETRA X" / "N. CORRETA"  (par normal)
   //  2) "N" sozinho  -> entra numa fila (tabelas em que o número e a resposta ficam em linhas diferentes)
   //  3) "LETRA X" sem número -> responde ao primeiro número da fila
   const re =
-    /(?<!\d)(\d{1,3})\s*[.\-–)]\s*(?:LETRA\s*([A-E])(?![A-Za-z])|(INCORRETA|CORRETA|ERRADO|ERRADA|CERTO|CERTA|ANULADA|ANULADO)(?![A-Za-z]))|(?<![\d.])(\d{1,3})(?![\d.\-–)])|(?:LETRA\s*([A-E])(?![A-Za-z])|\b(INCORRETA|CORRETA|ERRADO|ERRADA|CERTO|CERTA|ANULADA|ANULADO)(?![A-Za-z]))/gi;
+    /(?<!\d)(\d{1,3})\s*[.\-–)]\s*(?:LETRA\s*([A-E])(?![A-Za-z])|(INCORRETA|CORRETA|ERRADO|ERRADA|CERTO|CERTA|ANULADA|ANULADO|VERDADEIRO|FALSO)(?![A-Za-z]))|(?<![\d.])(\d{1,3})(?![\d.\-–)])|(?:LETRA\s*([A-E])(?![A-Za-z])|\b(INCORRETA|CORRETA|ERRADO|ERRADA|CERTO|CERTA|ANULADA|ANULADO|VERDADEIRO|FALSO)(?![A-Za-z]))/gi;
   const fila: number[] = [];
   let m: RegExpExecArray | null;
   while ((m = re.exec(block))) {
@@ -98,7 +129,7 @@ interface Raw {
 }
 
 const COMMENT_MARKERS: RegExp[] = [
-  /Coment[áa]rio\s*:/i,
+  /Coment[áa]rios?\s*:/i,
   /Nesse tipo de quest[ãa]o/i,
   /Vamos analisar/i,
   /Gabarito\s*:/i,
@@ -117,9 +148,15 @@ function cutAtMarker(s: string): { texto: string; comentario: string | null } {
   return { texto: s.slice(0, best).trim(), comentario: s.slice(best).trim() };
 }
 
-function splitByNumber(t: string, max: number): { n: number; body: string }[] {
+function splitByNumber(
+  t: string,
+  max: number,
+  warnings?: string[]
+): { n: number; body: string }[] {
   const starts: { n: number; idx: number; end: number }[] = [];
   let cursor = 0;
+  let falhasSeguidas = 0;
+  const puladas: number[] = [];
   for (let n = 1; n <= max; n++) {
     let m: RegExpExecArray | null = null;
     // 1º: número seguido do cabeçalho da questão ("(BANCA / ano)" ou "FGV / BANCA / ano"). Isso evita
@@ -132,10 +169,23 @@ function splitByNumber(t: string, max: number): { n: number; body: string }[] {
       m = re.exec(t);
       if (m) break;
     }
-    if (!m) break;
+    if (!m) {
+      // Não para na primeira questão que falhar: tenta as seguintes. Só desiste depois de
+      // 3 números seguidos sem aparecer (fim real da lista).
+      falhasSeguidas++;
+      puladas.push(n);
+      if (falhasSeguidas >= 3) break;
+      continue;
+    }
+    falhasSeguidas = 0;
     starts.push({ n, idx: m.index, end: m.index + m[0].length });
     cursor = m.index + m[0].length;
   }
+  // Só avisa buracos no MEIO da lista; números pulados no fim são o fim normal.
+  const ultimo = starts.length ? starts[starts.length - 1].n : 0;
+  if (warnings)
+    for (const n of puladas)
+      if (n < ultimo) warnings.push(`Q${n}: não encontrei o início desta questão no texto; ela NÃO foi importada.`);
   return starts.map((s, i) => ({
     n: s.n,
     body: t
@@ -144,19 +194,40 @@ function splitByNumber(t: string, max: number): { n: number; body: string }[] {
   }));
 }
 
-function splitAlternativas(body: string): {
+function splitAlternativas(
+  body: string,
+  avisos?: string[],
+  numero?: number
+): {
   enunciado: string;
   alts: { letra: string; texto: string }[];
 } {
   // Tenta primeiro "A) B) C)"; se não achar, aceita minúsculas "a) b) c)" (alguns PDFs usam).
+  let ajustou = false;
   const achar = (minuscula: boolean) => {
     const marks: { letra: string; idx: number; end: number }[] = [];
     let cursor = 0;
-    for (const letra of ['A', 'B', 'C', 'D', 'E']) {
+    const ordem = ['A', 'B', 'C', 'D', 'E'];
+    for (const letra of ordem) {
       const l = minuscula ? letra.toLowerCase() : letra;
       const re = new RegExp(`(?:^|\\s)\\(?${l}\\s*\\)\\s*`, 'g');
       re.lastIndex = cursor;
-      const m = re.exec(body);
+      let m = re.exec(body);
+      if (!m && marks.length >= 2) {
+        // O PDF às vezes tem letra repetida ou faltando (ex.: "A) B) D) D)"). Se a letra esperada
+        // não existe, aceita o PRÓXIMO marcador "X)" (de letra já usada ou posterior) como se fosse
+        // a esperada, em vez de parar e perder as alternativas seguintes.
+        const reQualquer = new RegExp(`(?:^|\\s)\\(?([${minuscula ? 'a-e' : 'A-E'}])\\s*\\)\\s*`, 'g');
+        reQualquer.lastIndex = cursor;
+        const alt = reQualquer.exec(body);
+        if (alt) {
+          const li = ordem.indexOf(alt[1].toUpperCase());
+          if (li >= ordem.indexOf(letra) || li < marks.length) {
+            m = alt;
+            ajustou = true;
+          }
+        }
+      }
       if (!m) break;
       marks.push({ letra, idx: m.index, end: m.index + m[0].length });
       cursor = m.index + m[0].length;
@@ -166,6 +237,10 @@ function splitAlternativas(body: string): {
   let marks = achar(false);
   if (marks.length < 2) marks = achar(true);
   if (marks.length < 2) return { enunciado: clean(body), alts: [] };
+  if (ajustou && avisos)
+    avisos.push(
+      `Q${numero ?? '?'}: o PDF tem letra de alternativa repetida ou faltando; reajustei A-${marks[marks.length - 1].letra}. Confira.`
+    );
   return {
     enunciado: clean(body.slice(0, marks[0].idx)),
     alts: marks.map((mk, i) => ({
@@ -336,7 +411,7 @@ function montarQuestoes(
       if (r.alternativas.length)
         warnings.push(`Q${r.numero}: gabarito é certo/errado mas há alternativas A-E; confira.`);
       if (!g)
-        warnings.push(`Q${r.numero}: sem gabarito; marquei como certo_errado=false por padrão.`);
+        warnings.push(`Q${r.numero}: SEM GABARITO reconhecido (formato diferente no PDF?). Deixei como "incorreta" só para não ficar em branco; REVISE esta questão.`);
       const enun = r.alternativas.length
         ? clean(
             `${r.enunciado} ${r.alternativas
@@ -412,6 +487,44 @@ function gabaritoDoComentario(c: string | null | undefined): Gab | null {
   return null;
 }
 
+/** Extrai questões direto da seção COMENTADAS (enunciado + alternativas + comentário + gabarito do comentário). */
+function extrairSoDeComentadas(
+  txt: string,
+  warnings: string[]
+): { raws: Raw[]; comments: Map<number, string | null>; gab: Map<number, Gab> } {
+  const gab = new Map<number, Gab>();
+  const raws: Raw[] = splitByNumber(txt, 300, warnings).map(({ n, body }) => {
+    // O "Gabarito letra X." costuma ficar no fim do comentário; lê direto do corpo inteiro.
+    const g = gabaritoDoComentario(body);
+    if (g) gab.set(n, g);
+    const { enunciado, alts } = splitAlternativas(body, warnings, n);
+    if (alts.length) {
+      const last = alts[alts.length - 1];
+      let cut = cutAtMarker(last.texto);
+      if (!cut.comentario && /Gabarito/i.test(last.texto)) {
+        // Comentário sem rótulo: assume que a alternativa termina na primeira frase.
+        const m = /^(.{12,}?[.!?”"])\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ“"])/.exec(last.texto);
+        if (m) cut = { texto: m[1].trim(), comentario: last.texto.slice(m[0].length).trim() };
+      }
+      last.texto = cut.texto;
+      return { numero: n, enunciado, alternativas: alts, comentarioInline: cut.comentario };
+    }
+    const cut = cutAtMarker(enunciado);
+    if (!cut.comentario && /Gabarito/i.test(enunciado))
+      warnings.push(`Q${n}: não consegui separar o comentário do enunciado nesta questão; confira o texto.`);
+    return { numero: n, enunciado: cut.texto, alternativas: alts, comentarioInline: cut.comentario };
+  });
+  const comments = new Map<number, string | null>();
+  for (const r of raws) {
+    comments.set(r.numero, r.comentarioInline ? clean(r.comentarioInline) : null);
+    if (!gab.has(r.numero)) {
+      const g = gabaritoDoComentario(comments.get(r.numero));
+      if (g) gab.set(r.numero, g);
+    }
+  }
+  return { raws, comments, gab };
+}
+
 function parseVariosTopicos(
   t: string,
   areaPadrao: string,
@@ -421,14 +534,30 @@ function parseVariosTopicos(
     [...t.matchAll(new RegExp(re.source, 'g'))].map((m) => ({ index: m.index!, end: m.index! + m[0].length }));
   const coms = heads(/QUEST(?:Õ|O)ES COMENTADAS/);
   const listas = heads(/LISTA DE QUEST(?:Õ|O)ES/);
-  if (coms.length < 2 || coms.length !== listas.length) return null;
+  // Aceita MENOS listas que seções comentadas (PDF recortado): os tópicos sem lista são lidos
+  // direto da seção comentada. Mais listas que comentadas = layout desconhecido, usa o fluxo normal.
+  if (coms.length < 2 || listas.length === 0 || listas.length > coms.length) return null;
 
   const saida: QuestaoImportLista[] = [];
   let offset = 0;
+  const avisosSecaoSo: string[] = [];
 
   coms.forEach((c, i) => {
     const titulo = titulosDaSecao(t, c.end) || `Tópico ${i + 1}`;
     const comTexto = t.slice(c.end, i + 1 < coms.length ? coms[i + 1].index : listas[0].index);
+
+    // Tópico sem LISTA correspondente: importa direto da seção comentada.
+    if (i >= listas.length) {
+      const so = extrairSoDeComentadas(comTexto, avisosSecaoSo);
+      const qsSo = montarQuestoes(so.raws, so.comments, so.gab, titulo || areaPadrao, avisosSecaoSo);
+      for (const w of avisosSecaoSo) warnings.push(`[${titulo}] ${w}`);
+      warnings.push(
+        `[${titulo}] Este tópico não tem "LISTA DE QUESTÕES" no PDF; importei ${qsSo.length} questões direto da seção comentada (confira enunciados e alternativas).`
+      );
+      for (const q of qsSo) saida.push({ ...q, numero: offset + q.numero });
+      offset += qsSo.length;
+      return;
+    }
     let listaTexto = t.slice(listas[i].end, i + 1 < listas.length ? listas[i + 1].index : t.length);
 
     // O gabarito do tópico vem colado no fim da lista do tópico.
@@ -442,11 +571,27 @@ function parseVariosTopicos(
 
     const total = gab.size ? Math.max(...gab.keys()) : 300;
     const avisosSecao: string[] = [];
-    const raws: Raw[] = splitByNumber(listaTexto, total).map(({ n, body }) => {
-      const { enunciado, alts } = splitAlternativas(body);
+    const raws: Raw[] = splitByNumber(listaTexto, total, avisosSecao).map(({ n, body }) => {
+      const { enunciado, alts } = splitAlternativas(body, avisosSecao, n);
       return { numero: n, enunciado, alternativas: alts };
     });
     const comments = attachComments(raws, comTexto, avisosSecao);
+
+    // Lista cortada/incompleta: a seção comentada tem mais questões que a lista -> completa com elas.
+    const so = extrairSoDeComentadas(comTexto, []);
+    const numerosLista = new Set(raws.map((r) => r.numero));
+    const extras = so.raws.filter((r) => !numerosLista.has(r.numero) && r.numero > (raws.length ? Math.max(...numerosLista) : 0));
+    if (extras.length) {
+      for (const r of extras) {
+        raws.push(r);
+        comments.set(r.numero, so.comments.get(r.numero) ?? null);
+        const g = so.gab.get(r.numero);
+        if (g && !gab.has(r.numero)) gab.set(r.numero, g);
+      }
+      avisosSecao.push(
+        `A lista deste tópico tem só ${numerosLista.size} questões, mas a seção comentada tem mais; acrescentei ${extras.length} direto da seção comentada (confira).`
+      );
+    }
 
     // Quem não achou gabarito no bloco usa o "Gabarito letra X" escrito no comentário.
     for (const r of raws) {
@@ -520,8 +665,8 @@ if (comH && titulo === 'Lista importada') {
   let comments = new Map<number, string | null>();
 
   if (lista && comH) {
-    raws = splitByNumber(listaText, total).map(({ n, body }) => {
-      const { enunciado, alts } = splitAlternativas(body);
+    raws = splitByNumber(listaText, total, warnings).map(({ n, body }) => {
+      const { enunciado, alts } = splitAlternativas(body, warnings, n);
       return { numero: n, enunciado, alternativas: alts };
     });
     comments = attachComments(raws, comText, warnings);
@@ -530,8 +675,8 @@ if (comH && titulo === 'Lista importada') {
       'Seção LISTA DE QUESTÕES/QUESTÕES COMENTADAS não encontrada; usando corte por marcadores (menos confiável).'
     );
     const src = comH ? comText : body;
-    raws = splitByNumber(src, total).map(({ n, body }) => {
-      const { enunciado, alts } = splitAlternativas(body);
+    raws = splitByNumber(src, total, warnings).map(({ n, body }) => {
+      const { enunciado, alts } = splitAlternativas(body, warnings, n);
       if (alts.length) {
         const last = alts[alts.length - 1];
         const cut = cutAtMarker(last.texto);
@@ -544,6 +689,14 @@ if (comH && titulo === 'Lista importada') {
     raws.forEach((r) =>
       comments.set(r.numero, r.comentarioInline ? clean(r.comentarioInline) : null)
     );
+  }
+
+  // Quem não achou gabarito no bloco usa o "Gabarito letra X" escrito no comentário.
+  for (const r of raws) {
+    if (!gab.has(r.numero)) {
+      const gc = gabaritoDoComentario(comments.get(r.numero));
+      if (gc) gab.set(r.numero, gc);
+    }
   }
 
   const questoes = montarQuestoes(raws, comments, gab, areaPadrao, warnings);

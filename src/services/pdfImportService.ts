@@ -277,98 +277,97 @@ function detectarDuasColunas(linhas: { y: number; partes: { x: number; width: nu
 }
 
 /**
- * Reconstrói texto lendo coluna esquerda inteira e depois coluna direita.
- * Encontra a posição X do divisor (gap consistente) e separa as partes.
+ * Reconstrói texto em páginas com duas colunas.
+ *
+ * IMPORTANTE: a decisão é feita POR BLOCO de linhas, não pela página inteira.
+ * - Linha "cheia" (algum trecho contínuo atravessa o divisor: título centralizado como "GABARITO",
+ *   parágrafo de largura total, rodapé) nunca é cortada ao meio; ela encerra o bloco de colunas
+ *   que vinha antes e é emitida na sua posição natural.
+ * - Linhas que só têm texto de um lado, ou de dois lados com vão no divisor, são acumuladas
+ *   em duas pilhas (esquerda/direita). Ao fechar o bloco: esquerda inteira, depois direita.
  */
 function reconstruirDuasColunas(linhas: { y: number; partes: { str: string; x: number; width: number }[] }[]): string[] {
-  // Encontra a posição X do divisor (gap mais consistente)
-  const gaps: { xFim: number; xInicio: number; tamanho: number }[] = [];
+  // Posição X do divisor = média dos centros dos vãos do grupo mais frequente
+  const gaps: { centro: number }[] = [];
   for (const linha of linhas) {
     if (linha.partes.length < 2) continue;
     const ordenadas = [...linha.partes].sort((a, b) => a.x - b.x);
     for (let i = 0; i < ordenadas.length - 1; i++) {
-      const gap = ordenadas[i + 1].x - (ordenadas[i].x + (ordenadas[i].width || 0));
-      if (gap > 30) {
-        gaps.push({
-          xFim: ordenadas[i].x + (ordenadas[i].width || 0),
-          xInicio: ordenadas[i + 1].x,
-          tamanho: gap,
-        });
-      }
+      const fim = ordenadas[i].x + (ordenadas[i].width || 0);
+      const gap = ordenadas[i + 1].x - fim;
+      if (gap > 30) gaps.push({ centro: (fim + ordenadas[i + 1].x) / 2 });
     }
   }
-
-  const gruposGap = new Map<number, typeof gaps>();
+  const grupos = new Map<number, number[]>();
   for (const g of gaps) {
-    const centro = Math.round((g.xFim + g.xInicio) / 2 / 50) * 50;
-    if (!gruposGap.has(centro)) gruposGap.set(centro, []);
-    gruposGap.get(centro)!.push(g);
+    const k = Math.round(g.centro / 50) * 50;
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k)!.push(g.centro);
   }
+  let melhor: number[] = [];
+  for (const [, v] of grupos) if (v.length > melhor.length) melhor = v;
+  const divisorX = melhor.length ? melhor.reduce((x, y) => x + y, 0) / melhor.length : 0;
 
-  let melhorCentro = 0;
-  let melhorCount = 0;
-  for (const [centro, grupo] of gruposGap) {
-    if (grupo.length > melhorCount) {
-      melhorCount = grupo.length;
-      melhorCentro = centro;
+  type P = { str: string; x: number; width: number };
+  const juntar = (partes: P[]): string => {
+    const ord = [...partes].sort((a, b) => a.x - b.x);
+    let texto = '';
+    let xUltimo = -Infinity;
+    for (const parte of ord) {
+      const gap = parte.x - xUltimo;
+      if (texto.length > 0 && gap > 1) texto += ' ';
+      texto += parte.str;
+      xUltimo = parte.x + (parte.width || parte.str.length * 5);
     }
-  }
+    return texto.trim();
+  };
 
-  const divisorX = melhorCentro;
+  // Uma linha é "cheia" se algum trecho contínuo (vão <= 12pt) atravessa o divisor.
+  const ehCheia = (partes: P[]): boolean => {
+    const ord = [...partes].sort((a, b) => a.x - b.x);
+    let ini = ord[0].x;
+    let fim = ord[0].x + (ord[0].width || 0);
+    const cruza = () => ini < divisorX - 2 && fim > divisorX + 2;
+    for (let i = 1; i < ord.length; i++) {
+      const p = ord[i];
+      if (p.x - fim <= 12) {
+        fim = Math.max(fim, p.x + (p.width || 0));
+      } else {
+        if (cruza()) return true;
+        ini = p.x;
+        fim = p.x + (p.width || 0);
+      }
+    }
+    return cruza();
+  };
+
   const resultado: string[] = [];
+  let esq: string[] = [];
+  let dir: string[] = [];
+  const fechar = () => {
+    resultado.push(...esq, ...dir);
+    esq = [];
+    dir = [];
+  };
 
-  // Processa linhas da esquerda para direita, agrupando por Y
-  const linhasPorY = new Map<number, { esq: typeof linhas[0]['partes']; dir: typeof linhas[0]['partes'] }>();
   for (const linha of linhas) {
-    const key = Math.round(linha.y / TOLERANCIA_Y) * TOLERANCIA_Y;
-    if (!linhasPorY.has(key)) linhasPorY.set(key, { esq: [], dir: [] });
-    const entry = linhasPorY.get(key)!;
+    if (linha.partes.length === 0) continue;
+    if (ehCheia(linha.partes)) {
+      fechar();
+      const t = juntar(linha.partes);
+      if (t) resultado.push(t);
+      continue;
+    }
+    const pe: P[] = [];
+    const pd: P[] = [];
     for (const parte of linha.partes) {
-      const centroParte = parte.x + (parte.width || 0) / 2;
-      if (centroParte < divisorX) entry.esq.push(parte);
-      else entry.dir.push(parte);
+      const centro = parte.x + (parte.width || 0) / 2;
+      (centro < divisorX ? pe : pd).push(parte);
     }
+    if (pe.length) { const t = juntar(pe); if (t) esq.push(t); }
+    if (pd.length) { const t = juntar(pd); if (t) dir.push(t); }
   }
-
-  // Ordena por Y (topo para baixo)
-  const ysOrdenados = [...linhasPorY.keys()].sort((a, b) => b - a); // PDF tem Y invertido (topo = maior Y)
-
-  // Coluna esquerda
-  for (const y of ysOrdenados) {
-    const entry = linhasPorY.get(y)!;
-    if (entry.esq.length > 0) {
-      entry.esq.sort((a, b) => a.x - b.x);
-      let texto = '';
-      let xUltimo = -Infinity;
-      for (const parte of entry.esq) {
-        const gap = parte.x - xUltimo;
-        if (texto.length > 0 && gap > 1) texto += ' ';
-        texto += parte.str;
-        xUltimo = parte.x + (parte.width || parte.str.length * 5);
-      }
-      const limpo = texto.trim();
-      if (limpo) resultado.push(limpo);
-    }
-  }
-
-  // Coluna direita
-  for (const y of ysOrdenados) {
-    const entry = linhasPorY.get(y)!;
-    if (entry.dir.length > 0) {
-      entry.dir.sort((a, b) => a.x - b.x);
-      let texto = '';
-      let xUltimo = -Infinity;
-      for (const parte of entry.dir) {
-        const gap = parte.x - xUltimo;
-        if (texto.length > 0 && gap > 1) texto += ' ';
-        texto += parte.str;
-        xUltimo = parte.x + (parte.width || parte.str.length * 5);
-      }
-      const limpo = texto.trim();
-      if (limpo) resultado.push(limpo);
-    }
-  }
-
+  fechar();
   return resultado;
 }
 
