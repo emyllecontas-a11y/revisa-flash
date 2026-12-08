@@ -41,6 +41,7 @@ import { FiltroHierarquiaModal } from "@/components/FiltroHierarquiaModal";
 import { RelatorioDesempenhoModal } from "@/components/RelatorioDesempenhoModal";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { getTaxonomia } from "@/services/taxonomiaService";
+import { montarArvoreFiltro } from "@/utils/montarArvoreFiltro";
 import { NotebookCard, NewNotebookCard, NotebookGrid } from "./NotebookCard";
 
 type TipoFiltro = "" | "multipla_escolha" | "certo_errado";
@@ -300,28 +301,11 @@ export function BancoQuestoesTab() {
     }
   };
 
-  const hierarquia = useMemo(() => {
-    const tree: Record<string, Record<string, Set<string>>> = {};
-    const tax = getTaxonomia();
-    // Só aparecem disciplinas que têm questões no banco. Enquanto as opções não
-    // chegaram do servidor (facetas ainda vazia), mantém a lista fixa inteira.
-    const disciplinasComQuestoes = new Set((facetas?.hierarquia || []).map((h) => h.disciplina));
-    tax.forEach(t => {
-      if (facetas && !disciplinasComQuestoes.has(t.disciplina)) return;
-      if (!tree[t.disciplina]) tree[t.disciplina] = {};
-      t.materias.forEach(m => {
-        if (!tree[t.disciplina][m.nome]) tree[t.disciplina][m.nome] = new Set();
-        m.topicos.forEach(top => tree[t.disciplina][m.nome].add(top.nome));
-      });
-    });
-    // O servidor já devolve disciplina/matéria/assunto com "Sem disciplina" e "Geral" aplicados.
-    (facetas?.hierarquia || []).forEach((h) => {
-      if (!tree[h.disciplina]) tree[h.disciplina] = {};
-      if (!tree[h.disciplina][h.materia]) tree[h.disciplina][h.materia] = new Set();
-      tree[h.disciplina][h.materia].add(h.assunto);
-    });
-    return tree;
-  }, [facetas]);
+  // Árvore do filtro: só o que existe no banco; a lista padrão apenas ordena.
+  const arvoreFiltro = useMemo(
+    () => montarArvoreFiltro(facetas?.hierarquia || [], getTaxonomia()),
+    [facetas]
+  );
 
   const bancasDisponiveis = useMemo(() => facetas?.bancas || [], [facetas]);
   const anosDisponiveis = useMemo(() => facetas?.anos || [], [facetas]);
@@ -448,9 +432,9 @@ export function BancoQuestoesTab() {
               </div>
               <button onClick={() => setModalFiltro(true)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:border-primary transition-colors">
                 <Filter className="h-4 w-4 text-primary" />
-                {fMateria || fBanca || fAno ? (
+                {fDisciplina || fMateria || fBanca || fAno ? (
                   <span className="text-primary truncate max-w-[200px]">
-                    {fMateria || "Filtros" } {fBanca && `· ${fBanca}`} {fAno && `· ${fAno}`}
+                    {fMateria || fDisciplina || "Filtros" } {fBanca && `· ${fBanca}`} {fAno && `· ${fAno}`}
                   </span>
                 ) : (
                   "Filtrar Questões"
@@ -669,7 +653,8 @@ export function BancoQuestoesTab() {
       {cadernoAberto && user?.id && (<CadernoDetalhesModal caderno={cadernoAberto} userId={user.id} onClose={() => setCadernoAberto(null)} onUpdate={load} />)}
       {modalFiltro && (
         <FiltroHierarquiaModal
-          hierarquia={hierarquia}
+          arvore={arvoreFiltro}
+          opcoesCarregadas={facetas !== null}
           fDisciplina={fDisciplina} setFDisciplina={setFDisciplina}
           fMateria={fMateria} setFMateria={setFMateria}
           fAssunto={fAssunto} setFAssunto={setFAssunto}

@@ -2,9 +2,12 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { X, ChevronRight, FolderOpen, Search } from "lucide-react";
+import type { NoFiltro } from "@/utils/montarArvoreFiltro";
 
 interface Props {
-  hierarquia: Record<string, Record<string, Set<string>>>;
+  arvore: NoFiltro[];
+  /** false = não foi possível buscar as opções no servidor. */
+  opcoesCarregadas: boolean;
   fDisciplina: string;
   setFDisciplina: (v: string) => void;
   fMateria: string;
@@ -21,38 +24,40 @@ interface Props {
 }
 
 export function FiltroHierarquiaModal({
-  hierarquia, fDisciplina, setFDisciplina, fMateria, setFMateria, fAssunto, setFAssunto,
+  arvore, opcoesCarregadas, fDisciplina, setFDisciplina, fMateria, setFMateria, fAssunto, setFAssunto,
   bancasDisponiveis, fBanca, setFBanca, anosDisponiveis, fAno, setFAno,
   onClose
 }: Props) {
   const [materiaAtiva, setMateriaAtiva] = useState(fMateria);
   const [busca, setBusca] = useState("");
 
-  const disciplinas = Object.keys(hierarquia);
-  const discAtual = fDisciplina || disciplinas[0] || "";
-  
-  const materias = discAtual ? Object.keys(hierarquia[discAtual] || {}) : [];
-  
-  const topicos = (discAtual && materiaAtiva) ? Array.from(hierarquia[discAtual]?.[materiaAtiva] || []) : [];
+  // Disciplina que está sendo MOSTRADA. Só vira filtro quando a usuária clica.
+  const noDisciplina = arvore.find(d => d.nome === fDisciplina) ?? arvore[0];
+  const discAtual = noDisciplina?.nome ?? "";
+  const materias = noDisciplina?.filhos ?? [];
+  const topicos = materias.find(m => m.nome === materiaAtiva)?.filhos ?? [];
 
   // Lógica de Filtro de Busca
   const termoBusca = busca.trim().toLowerCase();
   
   const materiasFiltradas = materias.filter(m => 
-    m.toLowerCase().includes(termoBusca)
+    m.nome.toLowerCase().includes(termoBusca)
   );
 
   const topicosFiltrados = topicos.filter(t => 
-    t.toLowerCase().includes(termoBusca)
+    t.nome.toLowerCase().includes(termoBusca)
   );
 
   const handleSelecionarMateria = (m: string) => {
     setMateriaAtiva(m);
+    setFDisciplina(discAtual);
     setFMateria(m);
     setFAssunto(""); 
   };
 
   const handleSelecionarTopico = (t: string) => {
+    setFDisciplina(discAtual);
+    setFMateria(materiaAtiva);
     setFAssunto(t);
   };
 
@@ -87,22 +92,32 @@ export function FiltroHierarquiaModal({
           </div>
         </div>
 
-        {/* Seletor de Disciplina (se houver mais de uma) */}
-        {disciplinas.length > 1 && (
+        {/* Seletor de Disciplina */}
+        {arvore.length > 0 && (
           <div className="flex gap-2 p-3 border-b border-border overflow-x-auto bg-background">
-            {disciplinas.map(d => (
+            {arvore.map(d => (
               <button
-                key={d}
-                onClick={() => { setFDisciplina(d); setFMateria(""); setFAssunto(""); setMateriaAtiva(""); }}
-                className={["px-4 py-1.5 text-sm font-medium rounded-full transition-colors shrink-0", discAtual === d ? "bg-primary text-primary-foreground" : "bg-surface text-foreground/60 border border-border hover:bg-surface-2"].join(" ")}
+                key={d.nome}
+                onClick={() => { setFDisciplina(d.nome); setFMateria(""); setFAssunto(""); setMateriaAtiva(""); }}
+                className={["px-4 py-1.5 text-sm font-medium rounded-full transition-colors shrink-0", fDisciplina === d.nome ? "bg-primary text-primary-foreground" : discAtual === d.nome ? "bg-surface text-primary border border-primary" : "bg-surface text-foreground/60 border border-border hover:bg-surface-2"].join(" ")}
               >
-                {d}
+                {d.nome} <span className="text-xs opacity-70">({d.qtd.toLocaleString("pt-BR")})</span>
               </button>
             ))}
           </div>
         )}
 
-        {/* Corpo (Duas Colunas) */}
+        {arvore.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center bg-background">
+            <FolderOpen className="h-8 w-8 text-foreground/40" />
+            <p className="text-sm text-foreground/60">
+              {opcoesCarregadas
+                ? "Ainda não há questões no banco. As disciplinas aparecem aqui assim que você importar."
+                : "Não foi possível carregar as disciplinas. Confira a internet e abra a tela de novo."}
+            </p>
+          </div>
+        ) : (
+        // Corpo (duas colunas)
         <div className="flex flex-1 overflow-hidden">
           {/* Coluna Esquerda: Matérias */}
           <div className="w-1/2 border-r border-border flex flex-col bg-background">
@@ -123,8 +138,8 @@ export function FiltroHierarquiaModal({
 
             <div className="flex-1 overflow-y-auto p-3">
               <button
-                onClick={() => { setFMateria(""); setFAssunto(""); setMateriaAtiva(""); }}
-                className={["w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-colors mb-1", !fMateria ? "bg-primary/10 text-primary" : "hover:bg-surface-2 text-foreground/70"].join(" ")}
+                onClick={() => { setFDisciplina(discAtual); setFMateria(""); setFAssunto(""); setMateriaAtiva(""); }}
+                className={["w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-colors mb-1", fDisciplina && !fMateria ? "bg-primary/10 text-primary" : "hover:bg-surface-2 text-foreground/70"].join(" ")}
               >
                 Todas as matérias
               </button>
@@ -133,15 +148,16 @@ export function FiltroHierarquiaModal({
                  <p className="text-xs text-center text-foreground/40 py-4">Nenhuma matéria encontrada.</p>
               ) : (
                 materiasFiltradas.map(m => {
-                  const isSelected = fMateria === m;
-                  const isActive = materiaAtiva === m;
+                  const isSelected = fMateria === m.nome && fDisciplina === discAtual;
+                  const isActive = materiaAtiva === m.nome;
                   return (
                     <button
-                      key={m}
-                      onClick={() => handleSelecionarMateria(m)}
+                      key={m.nome}
+                      onClick={() => handleSelecionarMateria(m.nome)}
                       className={["w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-colors mb-1", isSelected ? "bg-primary/10 text-primary" : "hover:bg-surface-2 text-foreground/70"].join(" ")}
                     >
-                      <span className="truncate pr-2">{m}</span>
+                      <span className="truncate pr-2 text-left" title={m.nome}>{m.nome}</span>
+                      <span className="ml-auto mr-2 shrink-0 text-xs text-foreground/45">{m.qtd.toLocaleString("pt-BR")}</span>
                       <ChevronRight className={["h-4 w-4 shrink-0 transition-transform", isActive ? "text-primary" : "text-foreground/30"].join(" ")} />
                     </button>
                   );
@@ -171,14 +187,15 @@ export function FiltroHierarquiaModal({
                     <p className="text-xs text-center text-foreground/40 py-4">Nenhum tópico encontrado.</p>
                   ) : (
                     topicosFiltrados.map(t => {
-                      const isSelected = fAssunto === t;
+                      const isSelected = fAssunto === t.nome && fMateria === materiaAtiva;
                       return (
                         <button
-                          key={t}
-                          onClick={() => handleSelecionarTopico(t)}
+                          key={t.nome}
+                          onClick={() => handleSelecionarTopico(t.nome)}
                           className={["w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-colors mb-1 text-left", isSelected ? "bg-primary/10 text-primary" : "hover:bg-surface-2 text-foreground/70"].join(" ")}
                         >
-                          <span className="truncate">{t}</span>
+                          <span className="truncate pr-2" title={t.nome}>{t.nome}</span>
+                          <span className="shrink-0 text-xs text-foreground/45">{t.qtd.toLocaleString("pt-BR")}</span>
                         </button>
                       );
                     })
@@ -189,6 +206,8 @@ export function FiltroHierarquiaModal({
           </div>
         </div>
 
+        )}
+
         {/* Footer */}
         <div className="border-t border-border p-4 px-6 flex items-center justify-between bg-surface-2">
           <div className="text-xs text-foreground/60 flex flex-wrap gap-2">
@@ -197,7 +216,7 @@ export function FiltroHierarquiaModal({
             {fMateria ? (
               <span>Filtrando por: <strong className="text-foreground">{fMateria}</strong> {fAssunto && <span>› <strong className="text-primary">{fAssunto}</strong></span>}</span>
             ) : (
-              <span>Nenhuma matéria selecionada.</span>
+              <span>{fDisciplina ? <>Filtrando por: <strong className="text-foreground">{fDisciplina}</strong> (todas as matérias)</> : "Nenhuma disciplina selecionada."}</span>
             )}
           </div>
           <button onClick={onClose} className="rounded-full bg-primary px-6 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 shrink-0">
