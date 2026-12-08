@@ -713,6 +713,23 @@ function parseSemNumeracao(
       comTexto = clean(lc.join(' '));
     }
     const comments = comTexto ? attachComments(raws, comTexto, avisos) : new Map<number, string | null>();
+    // O comentário pode terminar com o cabeçalho "(FGV/CVM/2024)" da PRÓXIMA questão (a âncora da
+    // FGV começa depois do cabeçalho). Remove esse pedaço do fim.
+    const RE_CAB_FINAL = /\s*\((?:[^()]|\([^()]*\)){0,140}?\/\s*\d{4}[^()]{0,40}\)\.?\s*$/;
+    for (const [n, c] of comments) if (c && RE_CAB_FINAL.test(c)) comments.set(n, c.replace(RE_CAB_FINAL, '').trim() || null);
+    // Todo comentário fecha com "Gabarito: Letra X." / "Gabarito: CERTO." Se sobrou um trecho curto depois
+    // dele (título de grupo de banca como "Cebraspe (" ou "Vunesp ("), é início da próxima questão: corta.
+    const RE_FIM_GAB = /Gabarito[:.]?\s*(?:oficial\s*)?(?:Letra\s*[A-E]|CERTO|ERRADO|Certo|Errado|ANULADA|Anulada)\.?/gi;
+    for (const [n, c] of comments) {
+      if (!c) continue;
+      const ms = [...c.matchAll(RE_FIM_GAB)];
+      if (!ms.length) continue;
+      const ult = ms[ms.length - 1];
+      const fim = ult.index! + ult[0].length;
+      const resto = c.slice(fim).trim();
+      if (resto && resto.length <= 40)
+        comments.set(n, c.slice(0, fim).trim());
+    }
     const gab = new Map<number, Gab>();
     for (const r of raws) {
       const g = gabaritoDoComentario(comments.get(r.numero));
