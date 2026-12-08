@@ -695,9 +695,15 @@ function parseSemNumeracao(
 
     // Separa as questões pelos cabeçalhos "(BANCA/.../ANO)".
     const blocos: string[][] = [];
+    // Rótulos de grupo da apostila ("Cebraspe", "Vunesp", "Outras Bancas") ficam numa linha própria
+    // logo antes do cabeçalho da próxima questão; não fazem parte da questão anterior.
+    const RE_ROTULO_GRUPO = /^[A-ZÀ-Ú][A-Za-zÀ-ú]{2,}(?: [A-ZÀ-Ú][A-Za-zÀ-ú]+){0,2}$/;
     linhasLista.forEach((l, i) => {
       if (ehCabecalhoAt(linhasLista, i)) blocos.push([l]);
-      else if (blocos.length) blocos[blocos.length - 1].push(l);
+      else if (blocos.length) {
+        if (RE_ROTULO_GRUPO.test(l) && i + 1 < linhasLista.length && ehCabecalhoAt(linhasLista, i + 1)) return;
+        blocos[blocos.length - 1].push(l);
+      }
     });
     const avisos: string[] = [];
     const raws: Raw[] = blocos.map((b, n) => {
