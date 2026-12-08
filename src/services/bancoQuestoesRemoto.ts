@@ -113,6 +113,127 @@ export async function buscarIdsBanco(
 }
 
 // ============================================================
+// FILTRO COM VÁRIAS ESCOLHAS (funções _v2)
+// Criadas em supabase/migrations/20261208_banco_multi_filtro.sql
+// ============================================================
+/** Tópico marcado na árvore. Sem assunto = disciplina inteira; sem subassunto = assunto inteiro. */
+export interface CaminhoTopico {
+  disciplina: string;
+  assunto?: string | null;
+  subassunto?: string | null;
+}
+
+/** Lista vazia ou ausente = sem filtro naquele campo. */
+export interface FiltrosBancoV2 {
+  caminhos?: CaminhoTopico[];
+  disciplinas?: string[];
+  assuntos?: string[];
+  subassuntos?: string[];
+  bancas?: string[];
+  anos?: string[];
+  tipo?: string;
+  busca?: string;
+  excluirIds?: string[];
+}
+
+export interface ContagemBanco {
+  total: number;
+  /** Total sem a exclusão (totalBase - total = ocultas). */
+  totalBase: number;
+  porBanca: { banca: string; qtd: number }[];
+  porAno: { ano: number; qtd: number }[];
+}
+
+// Os nomes vão exatamente como vieram do banco (sem trim): alguns têm espaço no fim.
+function paramsFiltroV2(f: FiltrosBancoV2) {
+  const lista = <T>(v?: T[]) => (v && v.length > 0 ? v : null);
+  return {
+    p_caminhos: lista(f.caminhos),
+    p_disciplinas: lista(f.disciplinas),
+    p_assuntos: lista(f.assuntos),
+    p_subassuntos: lista(f.subassuntos),
+    p_bancas: lista(f.bancas),
+    p_anos: lista(f.anos),
+    p_tipo: f.tipo || null,
+    p_busca: f.busca?.trim() || null,
+    p_excluir_ids: lista(f.excluirIds),
+  };
+}
+
+export async function buscarPaginaBancoV2(
+  filtros: FiltrosBancoV2,
+  offset: number,
+  limit: number,
+  opcoes: { completo?: boolean } = {},
+): Promise<{ success: true; rows: QuestaoBanco[]; total: number; totalBase: number } | Falha> {
+  try {
+    const supabase = await getSupabaseWithToken();
+    const { data, error } = await supabase.rpc("banco_filtrar_v2", {
+      ...paramsFiltroV2(filtros),
+      p_limit: limit,
+      p_offset: offset,
+      p_completo: !!opcoes.completo,
+    });
+    if (error) throw error;
+    return {
+      success: true,
+      rows: (data?.rows || []) as QuestaoBanco[],
+      total: Number(data?.total || 0),
+      totalBase: Number(data?.total_base || 0),
+    };
+  } catch (e) {
+    console.error("[bancoRemoto] Erro ao buscar página (v2):", e);
+    return { success: false, error: msgErro(e, "Erro ao buscar questões.") };
+  }
+}
+
+export async function buscarContagemBanco(
+  filtros: FiltrosBancoV2,
+): Promise<{ success: true; data: ContagemBanco } | Falha> {
+  try {
+    const supabase = await getSupabaseWithToken();
+    const { data, error } = await supabase.rpc("banco_contar_v2", paramsFiltroV2(filtros));
+    if (error) throw error;
+    return {
+      success: true,
+      data: {
+        total: Number(data?.total || 0),
+        totalBase: Number(data?.total_base || 0),
+        porBanca: data?.por_banca || [],
+        porAno: data?.por_ano || [],
+      },
+    };
+  } catch (e) {
+    console.error("[bancoRemoto] Erro ao contar questões:", e);
+    return { success: false, error: msgErro(e, "Erro ao contar questões.") };
+  }
+}
+
+export async function buscarIdsBancoV2(
+  filtros: FiltrosBancoV2,
+  opcoes: { max?: number; aleatorio?: boolean } = {},
+): Promise<{ success: true; ids: string[] } | Falha> {
+  try {
+    const supabase = await getSupabaseWithToken();
+    const { data, error } = await supabase.rpc("banco_ids_v2", {
+      ...paramsFiltroV2(filtros),
+      p_limit: opcoes.max ?? 5000,
+      p_aleatorio: !!opcoes.aleatorio,
+    });
+    if (error) throw error;
+    return { success: true, ids: (data || []) as string[] };
+  } catch (e) {
+    console.error("[bancoRemoto] Erro ao buscar ids (v2):", e);
+    return { success: false, error: msgErro(e, "Erro ao buscar questões.") };
+  }
+}
+
+/** Sorteia N questões entre as que passam no filtro (Praticar / Gerar caderno). */
+export function buscarIdsSorteadosBanco(filtros: FiltrosBancoV2, quantidade: number) {
+  return buscarIdsBancoV2(filtros, { max: quantidade, aleatorio: true });
+}
+
+// ============================================================
 // OPÇÕES DOS FILTROS (com cache de 10 min no aparelho)
 // ============================================================
 const FACETAS_KEY = 'revisaflash_banco_facetas_v1';
