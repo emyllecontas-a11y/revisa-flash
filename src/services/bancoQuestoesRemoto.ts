@@ -233,6 +233,31 @@ export function buscarIdsSorteadosBanco(filtros: FiltrosBancoV2, quantidade: num
   return buscarIdsBancoV2(filtros, { max: quantidade, aleatorio: true });
 }
 
+/**
+ * Busca no servidor as questões COMPLETAS (com alternativas) destes ids, na
+ * mesma ordem em que os ids foram pedidos. Mesmo formato que a prática usa
+ * hoje (banco_por_ids devolve igual a banco_filtrar com p_completo = true).
+ */
+export async function buscarQuestoesCompletasPorIds(
+  ids: string[],
+): Promise<{ success: true; rows: QuestaoBanco[] } | Falha> {
+  try {
+    const supabase = await getSupabaseWithToken();
+    const porId = new Map<string, QuestaoBanco>();
+    const LOTE = 300;
+    for (let i = 0; i < ids.length; i += LOTE) {
+      const { data, error } = await supabase.rpc("banco_por_ids", { p_ids: ids.slice(i, i + LOTE) });
+      if (error) throw error;
+      for (const row of (data || []) as QuestaoBanco[]) porId.set(String(row.id), row);
+    }
+    const rows = ids.map((id) => porId.get(String(id))).filter((q): q is QuestaoBanco => !!q);
+    return { success: true, rows };
+  } catch (e) {
+    console.error("[bancoRemoto] Erro ao buscar questões por ids:", e);
+    return { success: false, error: msgErro(e, "Erro ao buscar questões.") };
+  }
+}
+
 // ============================================================
 // OPÇÕES DOS FILTROS (com cache de 10 min no aparelho)
 // ============================================================
