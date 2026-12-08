@@ -367,8 +367,19 @@ function attachComments(
 
 /* ------------------------------ stripNoise ------------------------------ */
 
+// Fonte Symbol (Word/PDF): os símbolos saem em caracteres de "área privada" (U+F0xx), que aparecem
+// em branco na tela. Troca pelos símbolos reais (importante em Raciocínio Lógico e Matemática).
+const SIMBOLOS_SYMBOL: Record<string, string> = {
+  '\uF0AB': '↔', '\uF0AC': '←', '\uF0AD': '↑', '\uF0AE': '→', '\uF0AF': '↓',
+  '\uF0D8': '¬', '\uF0D9': '∧', '\uF0DA': '∨', '\uF0DB': '⇔', '\uF0DC': '⇐', '\uF0DE': '⇒',
+  '\uF0B1': '±', '\uF0B3': '≥', '\uF0A3': '≤', '\uF0B4': '×', '\uF0B8': '÷', '\uF0B9': '≠',
+  '\uF0BA': '≡', '\uF0BB': '≈', '\uF0A5': '∞', '\uF0C7': '∩', '\uF0C8': '∪', '\uF0CE': '∈',
+  '\uF0CF': '∉', '\uF0CC': '⊂', '\uF0CD': '⊆', '\uF0D6': '√', '\uF0B7': '•', '\uF0B0': '°',
+};
+
 export function stripNoise(raw: string): string {
   const lines = raw
+    .replace(/[\uF0A3-\uF0DE]/g, (c) => SIMBOLOS_SYMBOL[c] ?? c)
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/==\w+==/g, '')
     .split(/\r?\n/)
@@ -476,10 +487,10 @@ function titulosDaSecao(t: string, fim: number): string {
 function gabaritoDoComentario(c: string | null | undefined): Gab | null {
   if (!c) return null;
   const todos = [
-    ...c.matchAll(/Gabarito\s*(?:oficial\s*)?:?\s*(?:letra\s*)?([A-E])(?![A-Za-zÀ-ú])/gi),
+    ...c.matchAll(/Gabarito\s*(?:oficial\s*)?[:.]?\s*(?:letra\s*)?([A-E])(?![A-Za-zÀ-ú])/gi),
   ];
   if (todos.length) return { tipo: 'letra', letra: todos[todos.length - 1][1].toUpperCase() };
-  const ce = [...c.matchAll(/Gabarito\s*:?\s*(Certo|Certa|Errado|Errada|Correto|Correta|Incorreto|Incorreta)\b/gi)];
+  const ce = [...c.matchAll(/Gabarito\s*[:.]?\s*(Certo|Certa|Errado|Errada|Correto|Correta|Incorreto|Incorreta)\b/gi)];
   if (ce.length) {
     const w = ce[ce.length - 1][1].toLowerCase();
     return { tipo: 'ce', correta: /^(certo|certa|correto|correta)$/.test(w) };
@@ -614,6 +625,135 @@ function parseVariosTopicos(
   return saida.length ? saida : null;
 }
 
+
+/* ------------- Apostilas SEM numeração (ex.: Raciocínio Lógico / Matemática) ------------- */
+// Nesse formato os números das questões não existem na camada de texto do PDF. Cada questão começa
+// numa linha "(BANCA/ÓRGÃO/ANO) enunciado..." e é numerada aqui pela ORDEM em que aparece.
+// O gabarito vem do "Gabarito: Letra X." escrito em cada comentário; a tabela final (sem números)
+// só serve de apoio quando concorda com os comentários.
+
+// Aceita "(BANCA/ÓRGÃO/2024)" e variações como "(BANCA/ÓRGÃO/2012/Adaptada)".
+const RE_CABECALHO_SEM_NUM = /^\((?:[^()]|\([^()]*\)){0,140}?\/\s*\d{4}[^()]{0,40}\)/;
+
+function ehCabecalhoAt(linhas: string[], i: number): boolean {
+  const l = linhas[i];
+  if (!l.startsWith('(')) return false;
+  return RE_CABECALHO_SEM_NUM.test(l) || RE_CABECALHO_SEM_NUM.test(`${l} ${linhas[i + 1] ?? ''}`);
+}
+
+function ehFormatoSemNumeracao(sn: string): boolean {
+  if (!/LISTA DE QUEST(?:Õ|O)ES/.test(sn)) return false;
+  const linhas = sn.split('\n');
+  let semNum = 0;
+  let comNum = 0;
+  linhas.forEach((l, i) => {
+    if (ehCabecalhoAt(linhas, i)) semNum++;
+    else if (/^\d{1,3}\s*\.\s*\(/.test(l)) comNum++;
+  });
+  return semNum >= 3 && comNum * 2 < semNum;
+}
+
+function parseSemNumeracao(
+  sn: string,
+  tituloInicial: string,
+  areaPadrao: string,
+  warnings: string[]
+): ParseResult | null {
+  const linhas = sn.split('\n').map((l) => l.trim()).filter(Boolean);
+  const secs: { i: number; tipo: 'COM' | 'LISTA' | 'GAB' }[] = [];
+  linhas.forEach((l, i) => {
+    if (/^QUEST(?:Õ|O)ES COMENTADAS/.test(l)) secs.push({ i, tipo: 'COM' });
+    else if (/^LISTA DE QUEST(?:Õ|O)ES/.test(l)) secs.push({ i, tipo: 'LISTA' });
+    else if (/^GABARITO\b/.test(l)) secs.push({ i, tipo: 'GAB' });
+  });
+  const seg = (k: number) => linhas.slice(secs[k].i + 1, k + 1 < secs.length ? secs[k + 1].i : linhas.length);
+  const idxDe = (tipo: 'COM' | 'LISTA' | 'GAB') =>
+    secs.map((x, k) => (x.tipo === tipo ? k : -1)).filter((k) => k >= 0);
+  const coms = idxDe('COM');
+  const listas = idxDe('LISTA');
+  const gabs = idxDe('GAB');
+  if (!listas.length) return null;
+  if (coms.length !== listas.length || gabs.length !== listas.length)
+    warnings.push(
+      `Achei ${coms.length} seção(ões) comentada(s), ${listas.length} lista(s) e ${gabs.length} gabarito(s); pareei pela ordem. Confira.`
+    );
+
+  const saida: QuestaoImportLista[] = [];
+  let titulo = tituloInicial;
+  let offset = 0;
+
+  listas.forEach((kl, t) => {
+    let linhasLista = seg(kl);
+    // Subtítulo do tópico = 1ª linha depois do cabeçalho, se não for uma questão.
+    let sub = '';
+    if (linhasLista.length && !ehCabecalhoAt(linhasLista, 0)) {
+      sub = linhasLista[0];
+      linhasLista = linhasLista.slice(1);
+    }
+    const nomeTopico = sub || areaPadrao;
+    if (t === 0 && titulo === 'Lista importada' && sub) titulo = sub;
+
+    // Separa as questões pelos cabeçalhos "(BANCA/.../ANO)".
+    const blocos: string[][] = [];
+    linhasLista.forEach((l, i) => {
+      if (ehCabecalhoAt(linhasLista, i)) blocos.push([l]);
+      else if (blocos.length) blocos[blocos.length - 1].push(l);
+    });
+    const avisos: string[] = [];
+    const raws: Raw[] = blocos.map((b, n) => {
+      const { enunciado, alts } = splitAlternativas(b.join('\n').replace(/\s+/g, ' '), avisos, n + 1);
+      return { numero: n + 1, enunciado, alternativas: alts };
+    });
+
+    // Comentários (alinhados pelo texto do enunciado) e gabarito de cada um.
+    let comTexto = '';
+    if (coms[t] !== undefined) {
+      let lc = seg(coms[t]);
+      if (lc.length && !ehCabecalhoAt(lc, 0)) lc = lc.slice(1);
+      comTexto = clean(lc.join(' '));
+    }
+    const comments = comTexto ? attachComments(raws, comTexto, avisos) : new Map<number, string | null>();
+    const gab = new Map<number, Gab>();
+    for (const r of raws) {
+      const g = gabaritoDoComentario(comments.get(r.numero));
+      if (g) gab.set(r.numero, g);
+    }
+
+    // Tabela do gabarito (sem números): só entra se concordar com TODOS os gabaritos já lidos.
+    if (gab.size < raws.length && gabs[t] !== undefined) {
+      const tab = [...seg(gabs[t]).join(' ').matchAll(/LETRA\s*([A-E])(?![A-Za-z])|\b(CERTO|ERRADO|ANULADA|ANULADO)\b/gi)].map(
+        (m): Gab =>
+          m[1]
+            ? { tipo: 'letra', letra: m[1].toUpperCase() }
+            : /ANULAD/i.test(m[2])
+              ? { tipo: 'anulada' }
+              : { tipo: 'ce', correta: /CERTO/i.test(m[2]) }
+      );
+      const igual = (a: Gab, b: Gab) =>
+        a.tipo === b.tipo &&
+        (a.tipo !== 'letra' || a.letra === (b as { letra: string }).letra) &&
+        (a.tipo !== 'ce' || a.correta === (b as { correta: boolean }).correta);
+      if (tab.length === raws.length && raws.every((r) => !gab.has(r.numero) || igual(gab.get(r.numero)!, tab[r.numero - 1]))) {
+        for (const r of raws) if (!gab.has(r.numero)) gab.set(r.numero, tab[r.numero - 1]);
+      } else if (tab.length) {
+        avisos.push(
+          'A tabela do gabarito não pôde ser usada (quantidade ou ordem diferente dos comentários); as questões sem "Gabarito:" no comentário ficaram sem resposta.'
+        );
+      }
+    }
+
+    const qs = montarQuestoes(raws, comments, gab, nomeTopico, avisos);
+    for (const w of avisos) warnings.push(listas.length > 1 ? `[${nomeTopico}] ${w}` : w);
+    if (coms[t] !== undefined && blocos.length === 0) warnings.push(`[${nomeTopico}] Nenhuma questão encontrada na lista.`);
+    for (const q of qs) saida.push({ ...q, numero: offset + q.numero });
+    offset += qs.length;
+  });
+
+  if (!saida.length) return null;
+  warnings.push('Questões numeradas pela ordem em que aparecem (o PDF não traz os números no texto).');
+  return { titulo, questoes: saida, warnings };
+}
+
 /* ------------------------------ Principal ------------------------------ */
 
 export function parseQuestoesPdf(
@@ -623,9 +763,15 @@ export function parseQuestoesPdf(
 ): ParseResult {
   let titulo = tituloInicial;
   const warnings: string[] = [];
-  const t = clean(
-    stripNoise(Array.isArray(input) ? input.join('\n') : input).normalize('NFC')
-  );
+  const sn = stripNoise(Array.isArray(input) ? input.join('\n') : input).normalize('NFC');
+
+  // Apostilas sem numeração de questões (Raciocínio Lógico, Matemática): fluxo próprio.
+  if (ehFormatoSemNumeracao(sn)) {
+    const r = parseSemNumeracao(sn, tituloInicial, areaPadrao, warnings);
+    if (r) return r;
+  }
+
+  const t = clean(sn);
 
   // PDF com vários tópicos, cada um com a sua lista, gabarito e numeração própria.
   const varios = parseVariosTopicos(t, areaPadrao, warnings);
