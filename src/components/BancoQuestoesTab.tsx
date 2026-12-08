@@ -303,7 +303,11 @@ export function BancoQuestoesTab() {
   const hierarquia = useMemo(() => {
     const tree: Record<string, Record<string, Set<string>>> = {};
     const tax = getTaxonomia();
+    // Só aparecem disciplinas que têm questões no banco. Enquanto as opções não
+    // chegaram do servidor (facetas ainda vazia), mantém a lista fixa inteira.
+    const disciplinasComQuestoes = new Set((facetas?.hierarquia || []).map((h) => h.disciplina));
     tax.forEach(t => {
+      if (facetas && !disciplinasComQuestoes.has(t.disciplina)) return;
       if (!tree[t.disciplina]) tree[t.disciplina] = {};
       t.materias.forEach(m => {
         if (!tree[t.disciplina][m.nome]) tree[t.disciplina][m.nome] = new Set();
