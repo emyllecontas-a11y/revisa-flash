@@ -796,38 +796,30 @@ const TAXONOMIA_BASE: TaxonomiaDisciplina[] = [
       {
         "nome": "Lei nº 8.080/1990 (Lei Orgânica da Saúde) e Saúde Pública",
         "topicos": [
-          { "nome": "Das Disposições Gerais (arts. 1º a 3º da Lei nº 8.080/1990)", "subtopicos": [] },
-          {
-            "nome": "Do Sistema Único de Saúde (arts. 4º a 19-U da Lei nº 8.080/1990)",
-            "subtopicos": [
-              "Dos Objetivos e Atribuições",
-              "Dos Princípios e Diretrizes",
-              "Da Organização, da Direção e da Gestão",
-              "Da Competência e das Atribuições",
-              "Do Subsistema de Atenção à Saúde Indígena",
-              "Do Subsistema de Atendimento e Internação Domiciliar",
-              "Do Subsistema de Acompanhamento durante o Trabalho de Parto, Parto e Pós-Parto",
-              "Da Assistência Terapêutica e da Incorporação de Tecnologia em Saúde"
-            ]
-          },
-          { "nome": "Dos Serviços Privados de Assistência à Saúde (arts. 20 a 26 da Lei nº 8.080/1990)", "subtopicos": [] },
-          { "nome": "Da Telessaúde (arts. 26-A a 26-H da Lei nº 8.080/1990)", "subtopicos": [] },
-          { "nome": "Dos Recursos Humanos (arts. 27 a 30 da Lei nº 8.080/1990)", "subtopicos": [] },
-          { "nome": "Do Financiamento (arts. 31 a 38 da Lei nº 8.080/1990)", "subtopicos": [] },
-          { "nome": "Das Disposições Finais e Transitórias (arts. 39 a 55 da Lei nº 8.080/1990)", "subtopicos": [] },
+          { "nome": "Das Disposições Gerais (arts. 1º a 3º)", "subtopicos": [] },
+          { "nome": "Disposição Preliminar e Dos Objetivos e Atribuições (arts. 4º a 6º-A)", "subtopicos": [] },
+          { "nome": "Dos Princípios e Diretrizes (art. 7º)", "subtopicos": [] },
+          { "nome": "Da Organização, da Direção e da Gestão (arts. 8º a 14-B)", "subtopicos": [] },
+          { "nome": "Da Competência e das Atribuições (arts. 15 a 19)", "subtopicos": [] },
+          { "nome": "Dos Subsistemas (arts. 19-A a 19-W)", "subtopicos": [] },
+          { "nome": "Dos Serviços Privados de Assistência à Saúde (art. 20 a 26)", "subtopicos": [] },
+          { "nome": "Da Telessaúde (art. 26-A a 26-H)", "subtopicos": [] },
+          { "nome": "Dos Recursos Humanos (art. 27 a 30)", "subtopicos": [] },
+          { "nome": "Do Financiamento (arts. 31 a 38)", "subtopicos": [] },
+          { "nome": "Das Disposições Finais e Transitórias (arts. 39 a 55)", "subtopicos": [] },
           { "nome": "Tópicos Mesclados e Doutrinários da Lei nº 8.080/1990", "subtopicos": [] }
         ]
       },
       {
-        "nome": "Decreto nº 7.508/2011 - Regulamenta a Lei nº 8.080/1990",
+        "nome": "Decreto nº 7.508/2011",
         "topicos": []
       },
       {
-        "nome": "Lei nº 8.142/1990 - Participação na Gestão do SUS e Transferências Intergovernamentais de Recursos Financeiros",
+        "nome": "Lei nº 8.142/1990",
         "topicos": []
       },
       {
-        "nome": "Lei Complementar nº 141/2012 - Regulamenta o § 3º do art. 198 da Constituição Federal",
+        "nome": "Lei Complementar nº 141/2012",
         "topicos": []
       },
       {

@@ -240,6 +240,10 @@ export async function garantirQuestoesLocais(ids: string[]): Promise<{ baixadas:
   const unicos = Array.from(new Set(ids.filter(Boolean).map(String)));
   if (unicos.length === 0) return { baixadas: 0, faltaram: 0 };
 
+  // Uma única vez por aparelho: troca os nomes antigos de disciplina/assunto
+  // guardados aqui pelos nomes novos do servidor (nunca lança erro).
+  await atualizarNomesLocais();
+
   try {
     const db = await getDb();
     const locais: Map<string, any> = await db.banco_questoes.findByIds(unicos).exec();
@@ -259,6 +263,70 @@ export async function garantirQuestoesLocais(ids: string[]): Promise<{ baixadas:
     console.warn('[bancoRemoto] Não foi possível completar o cache local de questões:', e);
     return { baixadas: 0, faltaram: -1 };
   }
+}
+
+// ============================================================
+// Atualização dos nomes guardados no aparelho (dez/2026)
+//
+// Em 08/12/2026 o servidor padronizou disciplina/assunto/subassunto
+// (ex.: "Direito Sanitário e Saúde" virou "SUS"). As questões que já estavam
+// guardadas no aparelho continuam com o nome antigo, e o app nunca regrava
+// questões que já existem localmente. Esta função corrige só esses 3 campos,
+// uma vez por aparelho, sem apagar nada e sem mudar a versão do banco local.
+// Se estiver offline ou der erro, não marca como feito e tenta de novo depois.
+// Para repetir no futuro depois de outra padronização, troque o "v1" abaixo.
+// ============================================================
+const NOMES_LOCAIS_KEY = 'banco_nomes_locais_atualizados_v1';
+let nomesLocaisEmAndamento: Promise<void> | null = null;
+
+export function atualizarNomesLocais(): Promise<void> {
+  try {
+    if (localStorage.getItem(NOMES_LOCAIS_KEY)) return Promise.resolve();
+  } catch { /* ignore */ }
+
+  if (!nomesLocaisEmAndamento) {
+    invalidarFacetasBanco(); // as opções do filtro guardadas no aparelho podem ter nomes antigos
+    nomesLocaisEmAndamento = (async () => {
+      try {
+        const db = await getDb();
+        const docs: any[] = await db.banco_questoes.find().exec();
+        if (docs.length > 0) {
+          const supabase = await getSupabaseWithToken();
+          const LOTE = 150;
+          for (let i = 0; i < docs.length; i += LOTE) {
+            const grupo = docs.slice(i, i + LOTE);
+            const { data, error } = await supabase
+              .from('banco_questoes')
+              .select('id, disciplina, assunto, subassunto')
+              .in('id', grupo.map((d) => String(d.get('id'))));
+            if (error) throw error;
+            const porId = new Map<string, any>((data || []).map((r: any): [string, any] => [String(r.id), r]));
+            for (const doc of grupo) {
+              const novo = porId.get(String(doc.get('id')));
+              if (!novo) continue; // não achou no servidor: mantém como está
+              const mudou =
+                doc.get('disciplina') !== novo.disciplina ||
+                (doc.get('assunto') ?? null) !== (novo.assunto ?? null) ||
+                (doc.get('subassunto') ?? null) !== (novo.subassunto ?? null);
+              if (mudou) {
+                await doc.patch({
+                  disciplina: novo.disciplina,
+                  assunto: novo.assunto ?? null,
+                  subassunto: novo.subassunto ?? null,
+                });
+              }
+            }
+          }
+        }
+        try { localStorage.setItem(NOMES_LOCAIS_KEY, String(Date.now())); } catch { /* ignore */ }
+      } catch (e) {
+        console.warn('[bancoRemoto] Não foi possível atualizar os nomes locais agora (tenta de novo depois):', e);
+      } finally {
+        nomesLocaisEmAndamento = null;
+      }
+    })();
+  }
+  return nomesLocaisEmAndamento;
 }
 
 /** Questões (já no aparelho) por id. Completa o cache antes, se precisar. */
