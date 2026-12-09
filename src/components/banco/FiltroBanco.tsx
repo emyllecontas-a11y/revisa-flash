@@ -22,6 +22,7 @@ import { ArvoreDisciplinas } from "@/components/banco/ArvoreDisciplinas";
 import { ListaOpcoes, type OpcaoLista } from "@/components/banco/ListaOpcoes";
 import { PainelContagem, type ChipFiltro } from "@/components/banco/PainelContagem";
 import { useContagemBanco } from "@/components/banco/useContagemBanco";
+import { FaixaGerarCaderno, type GeracaoDeCaderno } from "@/components/banco/FaixaGerarCaderno";
 
 type Aba = "disciplina" | "banca" | "ano";
 
@@ -38,6 +39,8 @@ interface Props {
   /** Devolve true se a prática abriu (então o filtro fecha); false mantém aberto. */
   onPraticar: (escolhas: EscolhasFiltro, quantidade: number) => Promise<boolean>;
   onClose: () => void;
+  /** Dados e ações do "Gerar caderno" (faixa de baixo). */
+  geracao: GeracaoDeCaderno;
 }
 
 export function FiltroBanco({
@@ -50,6 +53,7 @@ export function FiltroBanco({
   onAplicar,
   onPraticar,
   onClose,
+  geracao,
 }: Props) {
   const [aba, setAba] = useState<Aba>("disciplina");
   const [selecao, setSelecao] = useState<Set<string>>(() => new Set(inicial.selecao));
@@ -58,6 +62,7 @@ export function FiltroBanco({
   const [quantidade, setQuantidade] = useState("20");
   const [tentarDeNovo, setTentarDeNovo] = useState(0);
   const [praticando, setPraticando] = useState(false);
+  const [gerando, setGerando] = useState(false);
 
   const montado = useRef(true);
   useEffect(
@@ -70,11 +75,11 @@ export function FiltroBanco({
   // Esc fecha
   useEffect(() => {
     const aoApertar = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !praticando) onClose();
+      if (e.key === "Escape" && !praticando && !gerando) onClose();
     };
     window.addEventListener("keydown", aoApertar);
     return () => window.removeEventListener("keydown", aoApertar);
-  }, [onClose, praticando]);
+  }, [onClose, praticando, gerando]);
 
   const escolhas = useMemo<EscolhasFiltro>(
     () => ({ selecao: Array.from(selecao), bancas, anos }),
@@ -158,7 +163,7 @@ export function FiltroBanco({
 
   const praticar = async () => {
     const n = quantidadeValida(quantidade, total ?? 0);
-    if (n === null || praticando) return;
+    if (n === null || praticando || gerando) return;
     setPraticando(true);
     try {
       const abriu = await onPraticar(escolhas, n);
@@ -176,7 +181,7 @@ export function FiltroBanco({
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-2 backdrop-blur-sm md:p-4">
-      <div className="flex h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-elevated md:h-[640px] md:max-h-[90dvh]">
+      <div className="flex h-[94dvh] w-full max-w-5xl flex-col overflow-y-auto rounded-2xl border border-border bg-surface shadow-elevated md:h-[640px] md:max-h-[90dvh] md:overflow-hidden">
         {/* Cabeçalho */}
         <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-2 px-4 py-3 md:px-6 md:py-4">
           <div>
@@ -188,7 +193,7 @@ export function FiltroBanco({
           <button
             type="button"
             onClick={onClose}
-            disabled={praticando}
+            disabled={praticando || gerando}
             aria-label="Fechar"
             className="text-foreground/50 hover:text-foreground disabled:opacity-40"
           >
@@ -197,7 +202,9 @@ export function FiltroBanco({
         </div>
 
         {/* Corpo: abas | lista | painel (empilhados no celular) */}
-        <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div
+          className={`flex shrink-0 flex-col md:min-h-0 md:flex-1 md:flex-row ${gerando ? "pointer-events-none" : ""}`}
+        >
           <div className="flex shrink-0 border-b border-border bg-background md:w-40 md:flex-col md:border-b-0 md:border-r">
             {abas.map((a) => (
               <button
@@ -221,7 +228,7 @@ export function FiltroBanco({
             ))}
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col bg-background">
+          <div className="flex h-64 flex-col bg-background md:h-auto md:min-h-0 md:flex-1">
             {aba === "disciplina" && (
               <ArvoreDisciplinas
                 arvore={arvore}
@@ -263,8 +270,23 @@ export function FiltroBanco({
             onAplicar={aplicar}
             onPraticar={praticar}
             praticando={praticando}
+            bloqueado={gerando}
           />
         </div>
+
+        <FaixaGerarCaderno
+          {...geracao}
+          filtros={filtrosV2}
+          selecao={escolhas.selecao}
+          quantidade={erro || carregando ? null : quantidadeValida(quantidade, total ?? 0)}
+          ocupado={gerando || praticando}
+          setOcupado={setGerando}
+          onGerado={(emSerie) => {
+            // Em série: o filtro continua preenchido, aqui e na tela principal.
+            if (emSerie) onAplicar(escolhas);
+            else onClose();
+          }}
+        />
       </div>
     </div>,
     document.body,

@@ -15,7 +15,6 @@ import {
   buscarQuestoesCompletasPorIds,
   getFacetasBanco,
   salvarQuestoesNoLocal,
-  getQuestoesLocaisPorIds,
   type FiltrosBanco,
   type FiltrosBancoV2,
   type FacetasBanco,
@@ -51,6 +50,7 @@ import {
   temEscolhas,
   type EscolhasFiltro,
 } from "@/utils/filtroBanco";
+import { SERIE_INICIAL, type SerieCaderno } from "@/utils/serieCaderno";
 import { RelatorioDesempenhoModal } from "@/components/RelatorioDesempenhoModal";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { getTaxonomia } from "@/services/taxonomiaService";
@@ -120,6 +120,8 @@ export function BancoQuestoesTab() {
     try { return localStorage.getItem(CHAVE_FILTRO_NOVO) === "1"; } catch { return false; }
   });
   const [escolhas, setEscolhas] = useState<EscolhasFiltro>(ESCOLHAS_VAZIAS);
+  // "Em série": fica aqui para sobreviver ao fechar e abrir o filtro.
+  const [serie, setSerie] = useState<SerieCaderno>(SERIE_INICIAL);
   const [busca, setBusca] = useState("");
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
 
@@ -395,6 +397,19 @@ export function BancoQuestoesTab() {
     } finally {
       setCarregandoPratica(false);
     }
+  };
+
+  // "Gerar caderno" do filtro novo. Atualiza só a lista de cadernos: usar load()
+  // aqui mostraria o carregando da tela toda e fecharia o filtro.
+  // criarCaderno já baixa as questões para o aparelho (garantirQuestoesLocais).
+  const criarDoFiltro = async (nome: string, pastaId: string, ids: string[]) => {
+    if (!user?.id) return { success: false, error: "Usuário não autenticado." };
+    const res = await criarCaderno(user.id, nome, pastaId, ids);
+    if (res.success) {
+      const lista = await getCadernos(user.id);
+      if (lista.success && lista.data) setCadernos(lista.data);
+    }
+    return res;
   };
 
   const alternarFiltroNovo = () => {
@@ -734,7 +749,7 @@ export function BancoQuestoesTab() {
         <CadernoModal
           userId={user.id} pastas={pastas} questoesIds={Array.from(selecionadas)}
           onClose={() => setModalNovoCaderno(false)}
-          onSuccess={() => { setModalNovoCaderno(false); setSelecionadas(new Set()); load(); toast.success("Caderno(s) criado(s)!"); }}
+          onSuccess={() => { setModalNovoCaderno(false); setSelecionadas(new Set()); load(); toast.success("Caderno criado!"); }}
         />
       )}
       {modalEditarCaderno && user?.id && (<CadernoModal userId={user.id} pastas={pastas} caderno={modalEditarCaderno} onClose={() => setModalEditarCaderno(null)} onSuccess={() => { setModalEditarCaderno(null); load(); toast.success("Caderno atualizado!"); }} />)}
@@ -751,6 +766,13 @@ export function BancoQuestoesTab() {
           onAplicar={setEscolhas}
           onPraticar={praticarDoFiltro}
           onClose={() => setModalFiltro(false)}
+          geracao={{
+            pastas,
+            nomesExistentes: cadernos.map((c) => c.nome),
+            serie,
+            onMudarSerie: setSerie,
+            onCriar: criarDoFiltro,
+          }}
         />
       )}
       {modalFiltro && !filtroNovo && (
@@ -813,30 +835,14 @@ function CadernoModal({ userId, pastas, questoesIds, caderno, onClose, onSuccess
   const [pastaId, setPastaId] = useState<string>(caderno?.pasta_id || "sem-pasta");
   const [salvando, setSalvando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [emSerie, setEmSerie] = useState(false);
 
   const handleSalvar = async () => {
-    if (!emSerie && !nome.trim()) return;
+    if (!nome.trim()) return;
     setSalvando(true); setError(null);
     try {
       if (caderno) {
         const res = await atualizarCaderno(userId, caderno.id, { nome, pasta_id: pastaId });
         if (res.success) onSuccess(); else setError(res.error || "Erro ao salvar");
-      } else if (emSerie) {
-        if (!questoesIds || questoesIds.length === 0) { setError("Nenhuma questão selecionada."); setSalvando(false); return; }
-        // Precisa da disciplina de cada questão: completa o cache local e lê de lá.
-        const questoesCompletas = await getQuestoesLocaisPorIds(questoesIds);
-        if (questoesCompletas.length === 0) { setError("Não foi possível carregar as questões selecionadas."); setSalvando(false); return; }
-        const grupos = new Map<string, string[]>();
-        questoesCompletas.forEach(q => { const disc = q.disciplina || "Geral"; if (!grupos.has(disc)) grupos.set(disc, []); grupos.get(disc)!.push(q.id); });
-        let falhas = 0; let criados = 0;
-        for (const [disc, ids] of grupos.entries()) {
-          const res = await criarCaderno(userId, `Caderno de ${disc}`, pastaId, ids);
-          if (res.success) criados++; else falhas++;
-        }
-        if (falhas > 0 && criados === 0) setError("Erro ao criar os cadernos em série.");
-        else if (falhas > 0) setError(`${criados} cadernos criados, mas ${falhas} falharam.`);
-        else onSuccess();
       } else {
         if (!questoesIds || questoesIds.length === 0) { setError("Nenhuma questão selecionada."); setSalvando(false); return; }
         const res = await criarCaderno(userId, nome, pastaId, questoesIds);
@@ -854,19 +860,10 @@ function CadernoModal({ userId, pastas, questoesIds, caderno, onClose, onSuccess
           <button onClick={onClose} className="text-foreground/50 hover:text-foreground"><X className="h-5 w-5" /></button>
         </div>
         <div className="space-y-4">
-          {!caderno && (
-            <label className="flex items-center gap-2 cursor-pointer p-3 border border-border rounded-lg bg-surface-2 hover:bg-surface-2/80 transition-colors">
-              <input type="checkbox" checked={emSerie} onChange={(e) => setEmSerie(e.target.checked)} className="h-4 w-4 accent-[var(--primary)]" />
-              <span className="text-sm font-medium text-foreground/80">Gerar cadernos em série (um por disciplina)</span>
-            </label>
-          )}
-          {!emSerie && (
-            <div>
-              <label className="text-sm font-medium text-foreground/70">Nome do caderno *</label>
-              <input type="text" value={nome} onChange={(e) => setNome(e.target.value)} disabled={salvando} autoFocus className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary mt-1" />
-            </div>
-          )}
-          {emSerie && (<div className="rounded-lg bg-primary/10 p-3 border border-primary/20"><p className="text-xs text-primary font-medium">Os cadernos serão nomeados automaticamente (ex: "Caderno de Português") e agrupados na pasta escolhida abaixo.</p></div>)}
+          <div>
+            <label className="text-sm font-medium text-foreground/70">Nome do caderno *</label>
+            <input type="text" value={nome} onChange={(e) => setNome(e.target.value)} disabled={salvando} autoFocus className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary mt-1" />
+          </div>
           <div>
             <label className="text-sm font-medium text-foreground/70">Pasta de destino</label>
             <select value={pastaId} onChange={(e) => setPastaId(e.target.value)} disabled={salvando} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary mt-1">
@@ -879,7 +876,7 @@ function CadernoModal({ userId, pastas, questoesIds, caderno, onClose, onSuccess
         </div>
         <div className="mt-5 flex gap-2">
           <button onClick={onClose} disabled={salvando} className="flex-1 rounded-full border border-border bg-background py-2.5 text-sm font-medium hover:bg-surface-2">Cancelar</button>
-          <button onClick={handleSalvar} disabled={salvando || (!emSerie && !nome.trim())} className="flex-1 rounded-full bg-primary py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+          <button onClick={handleSalvar} disabled={salvando || !nome.trim()} className="flex-1 rounded-full bg-primary py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
             {salvando ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : "Salvar"}
           </button>
         </div>

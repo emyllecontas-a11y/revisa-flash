@@ -25,6 +25,8 @@ interface Props {
   onAplicar: () => void;
   onPraticar: () => void;
   praticando: boolean;
+  /** Trava os botões enquanto um caderno está sendo gerado. */
+  bloqueado?: boolean;
 }
 
 export function PainelContagem({
@@ -40,12 +42,13 @@ export function PainelContagem({
   onAplicar,
   onPraticar,
   praticando,
+  bloqueado = false,
 }: Props) {
   const totalNum = total ?? 0;
   const pedida = parseInt(quantidade, 10);
   const efetiva = quantidadeValida(quantidade, totalNum);
   const passouDoTotal = total !== null && total > 0 && Number.isFinite(pedida) && pedida > totalNum;
-  const podePraticar = !erro && efetiva !== null && !praticando;
+  const podePraticar = !erro && efetiva !== null && !praticando && !bloqueado;
 
   return (
     <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-2 p-3 md:w-72 md:border-l md:border-t-0 md:p-4">
@@ -150,7 +153,7 @@ export function PainelContagem({
           <button
             type="button"
             onClick={onAplicar}
-            disabled={praticando}
+            disabled={praticando || bloqueado}
             className="rounded-full border border-border bg-background px-4 py-2 text-xs font-medium text-foreground/75 hover:bg-surface disabled:opacity-50"
           >
             Só aplicar o filtro
