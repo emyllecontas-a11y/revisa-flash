@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { ChevronRight, FolderOpen, Search } from "lucide-react";
 import type { NoFiltro } from "@/utils/montarArvoreFiltro";
 import { chaveDe, filtrarArvorePorTexto, mapaDeEstados } from "@/utils/filtroBanco";
+import { nomeCurto } from "@/utils/nomeCurto";
 
 interface Props {
   arvore: NoFiltro[];
@@ -90,7 +91,7 @@ export function ArvoreDisciplinas({ arvore, selecao, onAlternar, opcoesCarregada
               ].join(" ")}
               title={no.nome}
             >
-              {no.nome.trim()}
+              {nomeCurto(no.nome)}
             </span>
             <span className="ml-auto shrink-0 text-xs text-foreground/45">
               ({no.qtd.toLocaleString("pt-BR")})
@@ -103,7 +104,7 @@ export function ArvoreDisciplinas({ arvore, selecao, onAlternar, opcoesCarregada
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-border bg-surface-2 p-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-foreground/40" />
@@ -116,7 +117,7 @@ export function ArvoreDisciplinas({ arvore, selecao, onAlternar, opcoesCarregada
           />
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-2">
         {visivel.length === 0 ? (
           <p className="py-6 text-center text-xs text-foreground/40">Nada encontrado.</p>
         ) : (

@@ -7,15 +7,12 @@ import {
   type QuestaoBanco,
 } from "@/services/bancoQuestoesService";
 import {
-  buscarPaginaBanco,
-  buscarIdsBanco,
   buscarPaginaBancoV2,
   buscarIdsBancoV2,
   buscarIdsSorteadosBanco,
   buscarQuestoesCompletasPorIds,
   getFacetasBanco,
   salvarQuestoesNoLocal,
-  type FiltrosBanco,
   type FiltrosBancoV2,
   type FacetasBanco,
 } from "@/services/bancoQuestoesRemoto";
@@ -41,7 +38,6 @@ import { PlayerLivreModal } from "@/components/PlayerLivreModal";
 import { BancoPlayerInline } from "@/components/BancoPlayerInline";
 import { CadernoDetalhesModal } from "@/components/CadernoDetalhesModal";
 import { CadernoRevisao } from "@/components/CadernoRevisao";
-import { FiltroHierarquiaModal } from "@/components/FiltroHierarquiaModal";
 import { FiltroBanco } from "@/components/banco/FiltroBanco";
 import {
   ESCOLHAS_VAZIAS,
@@ -60,8 +56,6 @@ import { NotebookCard, NewNotebookCard, NotebookGrid } from "./NotebookCard";
 
 type TipoFiltro = "" | "multipla_escolha" | "certo_errado";
 
-// Interruptor temporário: filtro novo (teste) x filtro antigo. Guardado no aparelho.
-const CHAVE_FILTRO_NOVO = "revisaflash_filtro_novo";
 type ViewMode = "questoes" | "cadernos";
 
 function stripHtml(html: string) {
@@ -110,16 +104,8 @@ export function BancoQuestoesTab() {
   const [modalFiltro, setModalFiltro] = useState(false);
   const [modalRelatorio, setModalRelatorio] = useState(false);
 
-  const [fDisciplina, setFDisciplina] = useState("");
-  const [fMateria, setFMateria] = useState("");
-  const [fAssunto, setFAssunto] = useState("");
-  const [fBanca, setFBanca] = useState("");
-  const [fAno, setFAno] = useState("");
   const [fTipo, setFTipo] = useState<TipoFiltro>("");
-  // Filtro novo (várias escolhas). Só vale quando o interruptor "Filtro novo" está ligado.
-  const [filtroNovo, setFiltroNovo] = useState<boolean>(() => {
-    try { return localStorage.getItem(CHAVE_FILTRO_NOVO) === "1"; } catch { return false; }
-  });
+  // Filtro por várias escolhas (tópicos, bancas e anos).
   const [escolhas, setEscolhas] = useState<EscolhasFiltro>(ESCOLHAS_VAZIAS);
   // "Em série": fica aqui para sobreviver ao fechar e abrir o filtro.
   const [serie, setSerie] = useState<SerieCaderno>(SERIE_INICIAL);
@@ -167,18 +153,18 @@ export function BancoQuestoesTab() {
     return () => clearTimeout(t);
   }, [busca]);
 
-  const filtros = useMemo<FiltrosBanco>(() => ({
-    disciplina: fDisciplina, materia: fMateria, assunto: fAssunto,
-    banca: fBanca, ano: fAno, tipo: fTipo, busca: buscaDebounced,
-    excluirIds: ocultarFeitas && questoesFeitasIds.size > 0 ? Array.from(questoesFeitasIds) : undefined,
-  }), [fDisciplina, fMateria, fAssunto, fBanca, fAno, fTipo, buscaDebounced, ocultarFeitas, questoesFeitasIds]);
+  // Ids escondidos por "Ocultar questões já feitas".
+  const excluirIds = useMemo(
+    () => (ocultarFeitas && questoesFeitasIds.size > 0 ? Array.from(questoesFeitasIds) : undefined),
+    [ocultarFeitas, questoesFeitasIds]
+  );
 
   // Árvore do filtro: só o que existe no banco; a lista padrão apenas ordena.
   const arvoreFiltro = useMemo(
     () => montarArvoreFiltro(facetas?.hierarquia || [], getTaxonomia()),
     [facetas]
   );
-  // O filtro novo mostra Português na organização do Tec (só na tela).
+  // Português aparece na organização do Tec (só na tela).
   const arvoreNova = useMemo(() => organizarPortuguesComoTec(arvoreFiltro), [arvoreFiltro]);
 
   // Mesmo filtro no formato novo (_v2): várias disciplinas/assuntos, bancas e anos.
@@ -188,8 +174,8 @@ export function BancoQuestoesTab() {
     anos: escolhas.anos,
     tipo: fTipo,
     busca: buscaDebounced,
-    excluirIds: filtros.excluirIds,
-  }), [escolhas, arvoreNova, fTipo, buscaDebounced, filtros.excluirIds]);
+    excluirIds,
+  }), [escolhas, arvoreNova, fTipo, buscaDebounced, excluirIds]);
 
   // Busca a página atual no servidor sempre que filtro ou página mudam.
   useEffect(() => {
@@ -197,10 +183,7 @@ export function BancoQuestoesTab() {
     let cancelado = false;
     setListaLoading(true);
     const offsetAtual = (paginaAtual - 1) * itensPorPagina;
-    (filtroNovo
-      ? buscarPaginaBancoV2(filtrosV2, offsetAtual, itensPorPagina)
-      : buscarPaginaBanco(filtros, offsetAtual, itensPorPagina)
-    ).then((res) => {
+    buscarPaginaBancoV2(filtrosV2, offsetAtual, itensPorPagina).then((res) => {
       if (cancelado) return; // resposta antiga: já mudou o filtro/página
       if (res.success) {
         setQuestoesPagina(res.rows);
@@ -213,7 +196,7 @@ export function BancoQuestoesTab() {
       setListaLoading(false);
     });
     return () => { cancelado = true; };
-  }, [user?.id, filtros, filtrosV2, filtroNovo, paginaAtual, tentarListaDeNovo]);
+  }, [user?.id, filtrosV2, paginaAtual, tentarListaDeNovo]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -254,7 +237,7 @@ export function BancoQuestoesTab() {
   useEffect(() => {
     setSelecionadas(new Set());
     setPaginaAtual(1);
-  }, [fDisciplina, fMateria, fAssunto, fBanca, fAno, fTipo, buscaDebounced, escolhas]);
+  }, [fTipo, buscaDebounced, escolhas]);
 
   // ✅ CORRIGIDO: sem React.MouseEvent, compatível com NotebookCard
   const handleExcluirCaderno = async (c: Caderno) => {
@@ -284,11 +267,9 @@ export function BancoQuestoesTab() {
       // pelo filtro e as que já estão no caderno de destino.
       const jaNoCaderno = await getIdsQuestoesDoCaderno(cadernoDestino);
       const excluir = new Set<string>(jaNoCaderno);
-      (filtros.excluirIds || []).forEach((id) => excluir.add(id));
+      (excluirIds || []).forEach((id) => excluir.add(id));
 
-      const sorteio = filtroNovo
-        ? await buscarIdsBancoV2({ ...filtrosV2, excluirIds: Array.from(excluir) }, { max: n, aleatorio: true })
-        : await buscarIdsBanco({ ...filtros, excluirIds: Array.from(excluir) }, { max: n, aleatorio: true });
+      const sorteio = await buscarIdsBancoV2({ ...filtrosV2, excluirIds: Array.from(excluir) }, { max: n, aleatorio: true });
       if (!sorteio.success) { toast.error("Erro ao sortear questões", { description: sorteio.error }); return; }
       if (sorteio.ids.length === 0) {
         toast.success("Todas as questões filtradas já estão nesse caderno.");
@@ -359,9 +340,7 @@ export function BancoQuestoesTab() {
     if (carregandoPratica) return;
     setCarregandoPratica(true);
     try {
-      const res = filtroNovo
-        ? await buscarPaginaBancoV2(filtrosV2, offset, 200, { completo: true })
-        : await buscarPaginaBanco(filtros, offset, 200, { completo: true });
+      const res = await buscarPaginaBancoV2(filtrosV2, offset, 200, { completo: true });
       if (!res.success) { toast.error("Não foi possível carregar as questões", { description: res.error }); return; }
       if (res.rows.length === 0) { toast.error("Nenhuma questão para praticar."); return; }
       // Guarda no aparelho: tentativas e relatórios dependem das questões locais.
@@ -385,7 +364,7 @@ export function BancoQuestoesTab() {
         anos: novas.anos,
         tipo: fTipo,
         busca: buscaDebounced,
-        excluirIds: filtros.excluirIds,
+        excluirIds,
       }, quantidade);
       if (!sorteio.success) { toast.error("Não foi possível sortear as questões", { description: sorteio.error }); return false; }
       if (sorteio.ids.length === 0) { toast.error("Nenhuma questão para praticar."); return false; }
@@ -415,21 +394,10 @@ export function BancoQuestoesTab() {
     return res;
   };
 
-  const alternarFiltroNovo = () => {
-    const novo = !filtroNovo;
-    setFiltroNovo(novo);
-    // Zera o filtro do outro lado para não sobrar nada escondido valendo.
-    setFDisciplina(""); setFMateria(""); setFAssunto(""); setFBanca(""); setFAno("");
-    setEscolhas(ESCOLHAS_VAZIAS);
-    try { localStorage.setItem(CHAVE_FILTRO_NOVO, novo ? "1" : "0"); } catch { /* sem armazenamento: vale só nesta visita */ }
-  };
-
-  const temFiltroAtivo = !!(fDisciplina || fMateria || fAssunto || fBanca || fAno || fTipo || busca) || temEscolhas(escolhas);
-  const limparFiltros = () => { setFDisciplina(""); setFMateria(""); setFAssunto(""); setFBanca(""); setFAno(""); setFTipo(""); setBusca(""); setEscolhas(ESCOLHAS_VAZIAS); };
+  const temFiltroAtivo = !!(fTipo || busca) || temEscolhas(escolhas);
+  const limparFiltros = () => { setFTipo(""); setBusca(""); setEscolhas(ESCOLHAS_VAZIAS); };
   const selecionarTodasFiltradas = async () => {
-    const res = filtroNovo
-      ? await buscarIdsBancoV2(filtrosV2, { max: 5000 })
-      : await buscarIdsBanco(filtros, { max: 5000 });
+    const res = await buscarIdsBancoV2(filtrosV2, { max: 5000 });
     if (!res.success) { toast.error("Não foi possível selecionar todas", { description: res.error }); return; }
     setSelecionadas(new Set(res.ids));
     if (totalFiltrado > res.ids.length) toast.success(`Selecionadas as primeiras ${res.ids.length} questões.`);
@@ -440,21 +408,16 @@ export function BancoQuestoesTab() {
   // Texto do filtro atual para o player inline (antes dos early returns para evitar erro #310)
   const textoDoFiltroAtual = useMemo(() => {
     const partes: string[] = [];
-    if (fDisciplina) partes.push(fDisciplina);
-    if (fMateria) partes.push(fMateria);
-    if (fAssunto) partes.push(fAssunto);
-    if (fBanca) partes.push(fBanca);
-    if (fAno) partes.push(fAno);
     escolhas.selecao.forEach((c) => partes.push(rotuloDaChave(c)));
     escolhas.bancas.forEach((b) => partes.push(b.trim()));
     escolhas.anos.forEach((a) => partes.push(a));
     if (fTipo) partes.push(fTipo === "multipla_escolha" ? "Múltipla escolha" : "Certo/Errado");
     if (busca) partes.push(`Busca: "${busca}"`);
     return partes.join(" · ") || "Todas as questões";
-  }, [fDisciplina, fMateria, fAssunto, fBanca, fAno, escolhas, fTipo, busca]);
+  }, [escolhas, fTipo, busca]);
 
-  // Resumo curto para o botão do filtro novo.
-  const rotuloFiltroNovo = [
+  // Resumo curto para o botão do filtro.
+  const rotuloFiltro = [
     escolhas.selecao.length > 0 ? `${escolhas.selecao.length} tópico${escolhas.selecao.length > 1 ? "s" : ""}` : "",
     escolhas.bancas.length > 0 ? `${escolhas.bancas.length} banca${escolhas.bancas.length > 1 ? "s" : ""}` : "",
     escolhas.anos.length > 0 ? `${escolhas.anos.length} ano${escolhas.anos.length > 1 ? "s" : ""}` : "",
@@ -524,7 +487,6 @@ export function BancoQuestoesTab() {
               <button onClick={() => setModalRelatorio(true)} className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground/70 hover:bg-surface-2 transition-colors">
                 <BarChart3 className="h-4 w-4" /> Relatório
               </button>
-              <Chip active={filtroNovo} onClick={alternarFiltroNovo}>Filtro novo (teste)</Chip>
               <button onClick={() => setViewMode("cadernos")} className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground/70 hover:bg-surface-2 transition-colors"><Folder className="h-4 w-4" /> Meus Cadernos</button>
             </div>
           </div>
@@ -537,15 +499,9 @@ export function BancoQuestoesTab() {
               </div>
               <button onClick={() => setModalFiltro(true)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:border-primary transition-colors">
                 <Filter className="h-4 w-4 text-primary" />
-                {filtroNovo ? (
-                  temEscolhas(escolhas) ? <span className="text-primary truncate max-w-[200px]">{rotuloFiltroNovo}</span> : "Filtrar Questões"
-                ) : fDisciplina || fMateria || fBanca || fAno ? (
-                  <span className="text-primary truncate max-w-[200px]">
-                    {fMateria || fDisciplina || "Filtros" } {fBanca && `· ${fBanca}`} {fAno && `· ${fAno}`}
-                  </span>
-                ) : (
-                  "Filtrar Questões"
-                )}
+                {temEscolhas(escolhas)
+                  ? <span className="text-primary truncate max-w-[200px]">{rotuloFiltro}</span>
+                  : "Filtrar Questões"}
               </button>
             </div>
 
@@ -758,14 +714,14 @@ export function BancoQuestoesTab() {
       {modalEditarCaderno && user?.id && (<CadernoModal userId={user.id} pastas={pastas} caderno={modalEditarCaderno} onClose={() => setModalEditarCaderno(null)} onSuccess={() => { setModalEditarCaderno(null); load(); toast.success("Caderno atualizado!"); }} />)}
       {modalPraticar && user?.id && (<PlayerLivreModal userId={user.id} questoes={questoesPagina} onClose={() => { setModalPraticar(false); load(); }} />)}
       {cadernoAberto && user?.id && (<CadernoDetalhesModal caderno={cadernoAberto} userId={user.id} onClose={() => setCadernoAberto(null)} onUpdate={load} />)}
-      {modalFiltro && filtroNovo && (
+      {modalFiltro && (
         <FiltroBanco
           arvore={arvoreNova}
           opcoesCarregadas={facetas !== null}
           bancasDisponiveis={bancasDisponiveis}
           anosDisponiveis={anosDisponiveis}
           inicial={escolhas}
-          contexto={{ tipo: fTipo, busca: buscaDebounced, excluirIds: filtros.excluirIds }}
+          contexto={{ tipo: fTipo, busca: buscaDebounced, excluirIds }}
           onAplicar={setEscolhas}
           onPraticar={praticarDoFiltro}
           onClose={() => setModalFiltro(false)}
@@ -776,18 +732,6 @@ export function BancoQuestoesTab() {
             onMudarSerie: setSerie,
             onCriar: criarDoFiltro,
           }}
-        />
-      )}
-      {modalFiltro && !filtroNovo && (
-        <FiltroHierarquiaModal
-          arvore={arvoreFiltro}
-          opcoesCarregadas={facetas !== null}
-          fDisciplina={fDisciplina} setFDisciplina={setFDisciplina}
-          fMateria={fMateria} setFMateria={setFMateria}
-          fAssunto={fAssunto} setFAssunto={setFAssunto}
-          bancasDisponiveis={bancasDisponiveis} fBanca={fBanca} setFBanca={setFBanca}
-          anosDisponiveis={anosDisponiveis} fAno={fAno} setFAno={setFAno}
-          onClose={() => setModalFiltro(false)}
         />
       )}
       {modalRelatorio && user?.id && (

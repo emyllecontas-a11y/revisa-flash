@@ -15,9 +15,9 @@ import {
   caminhosDaSelecao,
   partesDe,
   quantidadeValida,
-  rotuloDaChave,
   type EscolhasFiltro,
 } from "@/utils/filtroBanco";
+import { nomeCurto } from "@/utils/nomeCurto";
 import { ArvoreDisciplinas } from "@/components/banco/ArvoreDisciplinas";
 import { ListaOpcoes, type OpcaoLista } from "@/components/banco/ListaOpcoes";
 import { PainelContagem, type ChipFiltro } from "@/components/banco/PainelContagem";
@@ -129,7 +129,7 @@ export function FiltroBanco({
     for (const chave of selecao) {
       lista.push({
         id: `t:${chave}`,
-        texto: rotuloDaChave(chave),
+        texto: partesDe(chave).map(nomeCurto).join(" › "),
         onRemover: () => setSelecao((s) => alternarItem(arvore, s, partesDe(chave))),
       });
     }
@@ -228,7 +228,7 @@ export function FiltroBanco({
             ))}
           </div>
 
-          <div className="flex h-64 flex-col bg-background md:h-auto md:min-h-0 md:flex-1">
+          <div className="flex h-64 min-w-0 flex-col bg-background md:h-auto md:min-h-0 md:flex-1">
             {aba === "disciplina" && (
               <ArvoreDisciplinas
                 arvore={arvore}

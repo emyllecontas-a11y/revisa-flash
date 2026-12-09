@@ -24,7 +24,7 @@ export function ListaOpcoes({ opcoes, marcadas, onAlternar, vazio, carregando }:
     return <p className="p-6 text-center text-sm text-foreground/50">{vazio}</p>;
   }
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-2">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-2">
       {carregando && (
         <div className="flex items-center gap-1.5 px-2 pb-1 text-[11px] text-foreground/45">
           <Loader2 className="h-3 w-3 animate-spin" /> atualizando as quantidades...
