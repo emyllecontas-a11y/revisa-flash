@@ -55,6 +55,7 @@ import { RelatorioDesempenhoModal } from "@/components/RelatorioDesempenhoModal"
 import { useConfirm } from "@/components/ConfirmDialog";
 import { getTaxonomia } from "@/services/taxonomiaService";
 import { montarArvoreFiltro } from "@/utils/montarArvoreFiltro";
+import { organizarPortuguesComoTec } from "@/utils/arvoreTecPortugues";
 import { NotebookCard, NewNotebookCard, NotebookGrid } from "./NotebookCard";
 
 type TipoFiltro = "" | "multipla_escolha" | "certo_errado";
@@ -172,15 +173,23 @@ export function BancoQuestoesTab() {
     excluirIds: ocultarFeitas && questoesFeitasIds.size > 0 ? Array.from(questoesFeitasIds) : undefined,
   }), [fDisciplina, fMateria, fAssunto, fBanca, fAno, fTipo, buscaDebounced, ocultarFeitas, questoesFeitasIds]);
 
+  // Árvore do filtro: só o que existe no banco; a lista padrão apenas ordena.
+  const arvoreFiltro = useMemo(
+    () => montarArvoreFiltro(facetas?.hierarquia || [], getTaxonomia()),
+    [facetas]
+  );
+  // O filtro novo mostra Português na organização do Tec (só na tela).
+  const arvoreNova = useMemo(() => organizarPortuguesComoTec(arvoreFiltro), [arvoreFiltro]);
+
   // Mesmo filtro no formato novo (_v2): várias disciplinas/assuntos, bancas e anos.
   const filtrosV2 = useMemo<FiltrosBancoV2>(() => ({
-    caminhos: caminhosDaSelecao(escolhas.selecao),
+    caminhos: caminhosDaSelecao(escolhas.selecao, arvoreNova),
     bancas: escolhas.bancas,
     anos: escolhas.anos,
     tipo: fTipo,
     busca: buscaDebounced,
     excluirIds: filtros.excluirIds,
-  }), [escolhas, fTipo, buscaDebounced, filtros.excluirIds]);
+  }), [escolhas, arvoreNova, fTipo, buscaDebounced, filtros.excluirIds]);
 
   // Busca a página atual no servidor sempre que filtro ou página mudam.
   useEffect(() => {
@@ -337,12 +346,6 @@ export function BancoQuestoesTab() {
     }
   };
 
-  // Árvore do filtro: só o que existe no banco; a lista padrão apenas ordena.
-  const arvoreFiltro = useMemo(
-    () => montarArvoreFiltro(facetas?.hierarquia || [], getTaxonomia()),
-    [facetas]
-  );
-
   const bancasDisponiveis = useMemo(() => facetas?.bancas || [], [facetas]);
   const anosDisponiveis = useMemo(() => facetas?.anos || [], [facetas]);
 
@@ -377,7 +380,7 @@ export function BancoQuestoesTab() {
     setCarregandoPratica(true);
     try {
       const sorteio = await buscarIdsSorteadosBanco({
-        caminhos: caminhosDaSelecao(novas.selecao),
+        caminhos: caminhosDaSelecao(novas.selecao, arvoreNova),
         bancas: novas.bancas,
         anos: novas.anos,
         tipo: fTipo,
@@ -757,7 +760,7 @@ export function BancoQuestoesTab() {
       {cadernoAberto && user?.id && (<CadernoDetalhesModal caderno={cadernoAberto} userId={user.id} onClose={() => setCadernoAberto(null)} onUpdate={load} />)}
       {modalFiltro && filtroNovo && (
         <FiltroBanco
-          arvore={arvoreFiltro}
+          arvore={arvoreNova}
           opcoesCarregadas={facetas !== null}
           bancasDisponiveis={bancasDisponiveis}
           anosDisponiveis={anosDisponiveis}

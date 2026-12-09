@@ -135,11 +135,24 @@ export function alternarItem(
 }
 
 /** Converte a seleção nos "caminhos" que as funções _v2 do servidor recebem. */
-export function caminhosDaSelecao(selecao: Iterable<string>): CaminhoTopico[] {
+export function caminhosDaSelecao(
+  selecao: Iterable<string>,
+  arvore?: NoFiltro[],
+): CaminhoTopico[] {
   const lista: CaminhoTopico[] = [];
   for (const chave of selecao) {
     const p = partesDe(chave);
-    if (p.length === 0 || p.length > 3) continue;
+    if (p.length === 0) continue;
+    const no = arvore ? acharNo(arvore, p) : undefined;
+    if (no?.reais) {
+      lista.push(...no.reais);
+      continue;
+    }
+    if (p.length > 3) {
+      // Item fundo que sumiu da árvore: não pode virar "sem filtro" (= todas).
+      if (arvore) lista.push({ disciplina: p[0], assunto: p.join(" › ") });
+      continue;
+    }
     lista.push({
       disciplina: p[0],
       assunto: p.length >= 2 ? p[1] : null,

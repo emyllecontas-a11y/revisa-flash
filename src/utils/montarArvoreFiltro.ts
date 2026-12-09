@@ -10,6 +10,8 @@ export interface NoFiltro {
   nome: string;
   qtd: number;
   filhos: NoFiltro[];
+  /** Pares do banco que este item representa, quando a tela reorganiza a árvore. */
+  reais?: import('@/services/bancoQuestoesRemoto').CaminhoTopico[];
 }
 
 /** Ignora maiúsculas, acentos e espaços sobrando. Usado só para comparar a ordem. */

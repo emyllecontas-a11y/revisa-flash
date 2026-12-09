@@ -88,14 +88,14 @@ export function FiltroBanco({
 
   const filtrosV2 = useMemo<FiltrosBancoV2>(
     () => ({
-      caminhos: caminhosDaSelecao(selecao),
+      caminhos: caminhosDaSelecao(selecao, arvore),
       bancas,
       anos,
       tipo: contexto.tipo,
       busca: contexto.busca,
       excluirIds: contexto.excluirIds,
     }),
-    [selecao, bancas, anos, contexto.tipo, contexto.busca, contexto.excluirIds],
+    [selecao, arvore, bancas, anos, contexto.tipo, contexto.busca, contexto.excluirIds],
   );
 
   const { contagem, carregando, erro } = useContagemBanco(filtrosV2, tentarDeNovo);
