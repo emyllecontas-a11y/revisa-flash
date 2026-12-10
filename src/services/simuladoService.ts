@@ -729,9 +729,9 @@ export async function salvarComentarioGeral(
   try {
     const db = await getDb();
     const now = nowIso();
-    const doc = await db.resultados_simulado.findOne({
-      selector: { id: resultadoId, user_id: userId },
-    }).exec();
+    // findOne(id) e não findOne({ selector: { id, ... } }): no RxDB 14.0.0 + Dexie juntar o id com outro campo dá DataError do IDBKeyRange.
+    const found = await db.resultados_simulado.findOne(resultadoId).exec();
+    const doc = found && found.toJSON().user_id === userId ? found : null;
     if (!doc) return { success: false, error: 'Resultado não encontrado' };
 
     await doc.patch({ comentarios_gerais: comentario, updated_at: now });

@@ -35,8 +35,10 @@ function criarColecao(registros: Registro[]) {
     find: ({ selector }: { selector?: Seletor } = {}) => ({
       exec: async () => registros.filter((r) => bate(r, selector)).map(doc),
     }),
-    findOne: ({ selector }: { selector?: Seletor } = {}) => ({
+    // Como no RxDB: findOne("id") busca pela chave primária; findOne({ selector }) filtra.
+    findOne: (arg: string | { selector?: Seletor } = {}) => ({
       exec: async () => {
+        const selector: Seletor | undefined = typeof arg === "string" ? { id: arg } : arg.selector;
         const r = registros.find((x) => bate(x, selector));
         return r ? doc(r) : null;
       },

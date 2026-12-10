@@ -58,6 +58,20 @@ async function assertUserId(): Promise<string> {
   return userId;
 }
 
+/**
+ * Busca um documento pelo id (chave primária) e confere se é do usuário.
+ * NÃO usar findOne({ selector: { id, user_id } }): no RxDB 14.0.0 (versão do
+ * package-lock) com Dexie, juntar o id com outro campo gera
+ * IDBKeyRange.bound(x, x, true, true) e o navegador lança
+ * "DataError: ... lower key and upper key are equal and one of the bounds is open".
+ * findOne(id) usa o atalho de busca por chave primária e não monta esse intervalo.
+ */
+async function findOwnDoc(collection: any, id: string, userId: string): Promise<any | null> {
+  const doc = await collection.findOne(id).exec();
+  if (!doc || doc.toJSON().user_id !== userId) return null;
+  return doc;
+}
+
 // ============================================================
 // STUDY TASKS (Camada 2 - Biblioteca)
 // ============================================================
@@ -85,7 +99,7 @@ export async function updateStudyTask(id: string, data: Partial<Omit<StudyTask, 
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_tasks.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_tasks, id, userId);
   if (!doc) throw new Error('Tarefa não encontrada');
 
   const updated = { ...doc.toJSON(), ...data, updated_at: nowISO() };
@@ -97,7 +111,7 @@ export async function deleteStudyTask(id: string): Promise<void> {
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_tasks.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_tasks, id, userId);
   if (!doc) throw new Error('Tarefa não encontrada');
 
   // Espelha localmente o ON DELETE CASCADE do Supabase: blocos semanais, eventos extras
@@ -279,7 +293,7 @@ export async function updateStudyThemeTimeline(id: string, data: Partial<Omit<St
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_theme_timelines.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_theme_timelines, id, userId);
   if (!doc) throw new Error('Linha do tempo não encontrada');
 
   const updated = { ...doc.toJSON(), ...data, updated_at: nowISO() };
@@ -323,7 +337,7 @@ export async function deleteStudyThemeTimeline(id: string): Promise<void> {
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_theme_timelines.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_theme_timelines, id, userId);
   if (!doc) throw new Error('Linha do tempo não encontrada');
 
   await doc.patch({ isDeleted: true, updated_at: nowISO() });
@@ -394,7 +408,7 @@ export async function updateStudyWeeklyBlock(id: string, data: Partial<Omit<Stud
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_weekly_blocks.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_weekly_blocks, id, userId);
   if (!doc) throw new Error('Bloco semanal não encontrado');
 
   const updated = { ...doc.toJSON(), ...data, updated_at: nowISO() };
@@ -406,7 +420,7 @@ export async function deleteStudyWeeklyBlock(id: string): Promise<void> {
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_weekly_blocks.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_weekly_blocks, id, userId);
   if (!doc) throw new Error('Bloco semanal não encontrado');
 
   await doc.patch({ isDeleted: true, updated_at: nowISO() });
@@ -428,7 +442,7 @@ export async function updateWeeklyBlockSeriesFromToday(
   const now = nowISO();
 
   // Buscar bloco original
-  const originalDoc = await db.study_weekly_blocks.findOne({ selector: { id: blockId, user_id: userId } }).exec();
+  const originalDoc = await findOwnDoc(db.study_weekly_blocks, blockId, userId);
   if (!originalDoc) throw new Error('Bloco semanal não encontrado');
   const original = originalDoc.toJSON() as StudyWeeklyBlock;
 
@@ -479,7 +493,7 @@ export async function closeWeeklyBlockSeriesFromToday(blockId: string): Promise<
   const now = nowISO();
 
   // Buscar bloco original
-  const originalDoc = await db.study_weekly_blocks.findOne({ selector: { id: blockId, user_id: userId } }).exec();
+  const originalDoc = await findOwnDoc(db.study_weekly_blocks, blockId, userId);
   if (!originalDoc) throw new Error('Bloco semanal não encontrado');
   const original = originalDoc.toJSON() as StudyWeeklyBlock;
 
@@ -693,7 +707,7 @@ export async function updateStudyExtraEvent(id: string, data: Partial<Omit<Study
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_extra_events.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_extra_events, id, userId);
   if (!doc) throw new Error('Evento extra não encontrado');
 
   const updated = { ...doc.toJSON(), ...data, updated_at: nowISO() };
@@ -705,7 +719,7 @@ export async function deleteStudyExtraEvent(id: string): Promise<void> {
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_extra_events.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_extra_events, id, userId);
   if (!doc) throw new Error('Evento extra não encontrado');
 
   await doc.patch({ isDeleted: true, updated_at: nowISO() });
@@ -798,7 +812,7 @@ export async function updateStudyOccurrence(id: string, data: Partial<Omit<Study
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_occurrences.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_occurrences, id, userId);
   if (!doc) throw new Error('Ocorrência não encontrada');
 
   const updated = { ...doc.toJSON(), ...data, updated_at: nowISO() };
@@ -814,7 +828,7 @@ export async function deleteStudyOccurrence(id: string): Promise<void> {
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_occurrences.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_occurrences, id, userId);
   if (!doc) throw new Error('Ocorrência não encontrada');
 
   await doc.patch({ isDeleted: true, updated_at: nowISO() });
@@ -1288,7 +1302,7 @@ export async function updateStudyPlanPause(id: string, data: Partial<Omit<StudyP
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_plan_pauses.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_plan_pauses, id, userId);
   if (!doc) throw new Error('Pausa não encontrada');
 
   const updated = { ...doc.toJSON(), ...data, updated_at: nowISO() };
@@ -1303,7 +1317,7 @@ export async function deleteStudyPlanPause(id: string): Promise<void> {
   const userId = await assertUserId();
   const db = await getDb();
 
-  const doc = await db.study_plan_pauses.findOne({ selector: { id, user_id: userId } }).exec();
+  const doc = await findOwnDoc(db.study_plan_pauses, id, userId);
   if (!doc) throw new Error('Pausa não encontrada');
 
   await doc.patch({ isDeleted: true, updated_at: nowISO() });

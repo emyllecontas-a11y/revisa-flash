@@ -248,7 +248,9 @@ export async function updateTopicStatusAndRevisions(
 async function getDisciplineNameById(disciplineId: string, userId: string): Promise<string> {
   try {
     const db = await getDb();
-    const doc = await db.disciplines.findOne({ selector: { id: disciplineId, user_id: userId } }).exec();
+    // findOne(id) e não findOne({ selector: { id, ... } }): no RxDB 14.0.0 + Dexie juntar o id com outro campo dá DataError do IDBKeyRange.
+    const found = await db.disciplines.findOne(disciplineId).exec();
+    const doc = found && found.toJSON().user_id === userId ? found : null;
     if (doc) {
       const data = doc.toJSON();
       return data.name || 'Disciplina';

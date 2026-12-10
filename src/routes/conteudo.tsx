@@ -152,7 +152,10 @@ export default function ConteudoPage() {
       (async () => {
         try {
           const db = await getDb();
-          const topicDoc = await db.topics.findOne({ selector: { id: topicIdFromUrl, user_id: userId, isDeleted: { $ne: true } } }).exec();
+          // findOne(id) e não findOne({ selector: { id, ... } }): no RxDB 14.0.0 + Dexie juntar o id com outro campo dá DataError do IDBKeyRange.
+          const found = await db.topics.findOne(topicIdFromUrl).exec();
+          const foundData = found?.toJSON();
+          const topicDoc = found && foundData.user_id === userId && foundData.isDeleted !== true ? found : null;
           if (topicDoc) {
             const topicData = topicDoc.toJSON() as Topico;
             setSelectedDisciplineId(topicData.discipline_id);

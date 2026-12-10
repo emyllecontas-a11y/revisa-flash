@@ -19,10 +19,10 @@ export class FSRSService {
     try {
       const db = await getDb();
       
-      // Busca o card no RxDB (filtrado pelo user_id)
-      const doc = await db.flashcards.findOne({
-        selector: { id: cardId, user_id: this.userId }
-      }).exec();
+      // Busca o card no RxDB pelo id e confere o user_id
+      // findOne(id) e não findOne({ selector: { id, ... } }): no RxDB 14.0.0 + Dexie juntar o id com outro campo dá DataError do IDBKeyRange.
+      const found = await db.flashcards.findOne(cardId).exec();
+      const doc = found && found.toJSON().user_id === this.userId ? found : null;
 
       if (!doc) {
         console.error('Card não encontrado:', cardId);
