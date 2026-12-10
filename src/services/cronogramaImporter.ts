@@ -122,6 +122,57 @@ export function montarNomeTarefaLegado(activityType: string, disciplina: string)
   return `${activityType.charAt(0).toUpperCase() + activityType.slice(1)} - ${disciplina}`;
 }
 
+/** Como um bloco da aba Rotina vira tarefa na biblioteca. */
+export interface TarefaDoBloco {
+  /** Nome da tarefa que o bloco usa. */
+  nome: string;
+  /** Nomes que importações antigas davam a essa mesma tarefa (para renomear em vez de duplicar). */
+  nomesAntigos: string[];
+  activity_type: string;
+  theme_rule: RegraTema;
+}
+
+/**
+ * Decide o nome e a regra de tema da tarefa de um bloco da Rotina.
+ * - Pausa: nome simples, igual ao escrito na coluna Disciplina ("Almoço", "Pausa"), sem tema.
+ * - Demais: "Teoria - Anatomia", com o tema do período.
+ * A Rotina nunca cria disciplina nem tópico: o texto da coluna Disciplina serve só para dar nome à tarefa.
+ */
+export function tarefaDoBlocoRotina(block: Pick<CronogramaBlock, 'activity_type' | 'discipline'>): TarefaDoBloco {
+  const disciplina = String(block.discipline ?? '').trim();
+
+  if (block.activity_type === 'break') {
+    const nome = disciplina || ACTIVITY_TYPE_LABELS.break;
+    const nomesAntigos = [montarNomeTarefa('break', nome), montarNomeTarefaLegado('break', nome)];
+    return {
+      nome,
+      nomesAntigos: nomesAntigos.filter((n) => n.toLowerCase() !== nome.toLowerCase()),
+      activity_type: 'break',
+      theme_rule: 'none',
+    };
+  }
+
+  const nome = montarNomeTarefa(block.activity_type, disciplina);
+  const antigo = montarNomeTarefaLegado(block.activity_type, disciplina);
+  return {
+    nome,
+    nomesAntigos: antigo.toLowerCase() !== nome.toLowerCase() ? [antigo] : [],
+    activity_type: block.activity_type,
+    theme_rule: 'period',
+  };
+}
+
+/**
+ * O que deve ser conferido contra a aba Conteúdos (para sugerir disciplinas/tópicos novos).
+ * SÓ a aba Temas entra aqui. A aba Rotina fica de fora de propósito:
+ * blocos como Pausa, Almoço, Reforço ou Fechamento não são disciplinas.
+ */
+export function montarEntradasConteudo(
+  validated: Pick<ValidationResult, 'timelines'>,
+): Array<{ disciplina: string; topico?: string }> {
+  return validated.timelines.map((tl) => ({ disciplina: tl.discipline, topico: tl.topic }));
+}
+
 async function readExcelFile(file: File): Promise<{ rotina: any[][]; temas: any[][]; tarefas: any[][] }> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
@@ -343,8 +394,9 @@ export async function validateCronograma(data: CronogramaImportado, userId: stri
   const topicMatches = new Map<string, string>();
   const topicMisses: string[] = [];
 
+  // Só os tópicos da aba Temas são conferidos. Os da Rotina são apenas anotação do bloco
+  // e não podem virar conteúdo novo, então não faz sentido avisar que "não foram encontrados".
   const topicNames = new Set<string>();
-  data.blocks.forEach(b => { if (b.topic) topicNames.add(b.topic); });
   data.timelines.forEach(t => topicNames.add(t.topic));
 
   try {

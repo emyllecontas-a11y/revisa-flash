@@ -3,8 +3,10 @@ import * as XLSX from 'xlsx';
 import {
   parseCronogramaExcel, validateCronograma, buildImportPreview,
   normalizarAtividade, normalizarRegraTema, montarNomeTarefa, montarNomeTarefaLegado,
+  tarefaDoBlocoRotina, montarEntradasConteudo,
 } from './cronogramaImporter';
 import { CRONOGRAMA_IMPORT_PROMPT } from './cronogramaPrompt';
+import { calcularConteudoNovo, normalizarNome } from './conteudoSugestaoService';
 
 vi.mock('@/lib/db', () => ({
   getDb: vi.fn()
@@ -321,5 +323,89 @@ describe('prompt de importação', () => {
 
   it('pede para responder tudo em português', () => {
     expect(CRONOGRAMA_IMPORT_PROMPT).toContain('Responda tudo em português');
+  });
+});
+
+describe('aba Rotina nunca cria disciplina nem tópico', () => {
+  // Rotina parecida com a real: estudo misturado com pausas, almoço, fechamentos etc.
+  const rotinaReal: string[][] = [
+    ['Segunda', '10:00', '10:15', 'Pausa', '', 'Pausa', ''],
+    ['Segunda', '12:00', '13:00', 'Almoço', '', 'Pausa', ''],
+    ['Segunda', '11:30', '12:00', 'Fechamento da manhã', '', 'Revisão', ''],
+    ['Segunda', '17:30', '18:00', 'Fechamento da tarde', '', 'Revisão', ''],
+    ['Terça', '14:00', '15:00', 'Reforço', 'Anatomia dental', 'Questões', ''],
+    ['Terça', '15:00', '15:30', 'Flashcards', '', 'Flashcards', ''],
+    ['Quarta', '08:00', '10:00', 'Odontologia', 'Periodontia', 'Teoria', ''],
+  ];
+
+  it('com o arquivo inteiro: só a aba Temas aparece como conteúdo novo', async () => {
+    const file = createMockExcelFile(rotinaReal, [
+      ['2026-09-28', '2026-10-04', 'semana', 'Odontologia', 'Endodontia'],
+    ]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(parsed.errors).toHaveLength(0);
+
+    const entradas = montarEntradasConteudo(parsed);
+    const novo = calcularConteudoNovo(entradas, [], []);
+
+    // Temas da planilha base (Português/Sílaba) + a linha extra (Odontologia/Endodontia)
+    expect(novo.disciplinasNovas).toEqual(['Português', 'Odontologia']);
+    expect(novo.topicosNovos.map(t => t.nome)).toEqual(['Sílaba', 'Endodontia']);
+    for (const nomeDaRotina of ['Pausa', 'Almoço', 'Fechamento da manhã', 'Fechamento da tarde', 'Reforço', 'Flashcards', 'Revisão']) {
+      expect(novo.disciplinasNovas.map(normalizarNome)).not.toContain(normalizarNome(nomeDaRotina));
+    }
+    // Tópicos escritos só na Rotina também não viram tópico novo
+    expect(novo.topicosNovos.map(t => t.nome)).not.toContain('Periodontia');
+    expect(novo.topicosNovos.map(t => t.nome)).not.toContain('Anatomia dental');
+  });
+
+  it('sem nada na aba Temas, não sugere conteúdo nenhum', () => {
+    const entradas = montarEntradasConteudo({ timelines: [] });
+    expect(entradas).toEqual([]);
+    const novo = calcularConteudoNovo(entradas, [], []);
+    expect(novo.disciplinasNovas).toEqual([]);
+    expect(novo.topicosNovos).toEqual([]);
+  });
+
+  it('a validação não avisa "tópico não encontrado" para tópicos da Rotina', async () => {
+    vi.mocked(getDb).mockResolvedValue({ topics: { find: () => ({ exec: async () => [] }) } } as never);
+    const result = await validateCronograma({
+      tasks: [],
+      timelines: [{ period_type: 'week', period_start: '2026-09-21', discipline: 'Odontologia', topic: 'Endodontia' }],
+      blocks: [{ weekday: 1, start_time: '08:00:00', end_time: '10:00:00', discipline: 'Odontologia', topic: 'Periodontia', activity_type: 'theory' }],
+      warnings: [], errors: [],
+    }, 'u1');
+    expect(result.topicMisses).toEqual(['Endodontia']);
+    expect(result.warnings.some(w => w.includes('Periodontia'))).toBe(false);
+  });
+});
+
+describe('tarefaDoBlocoRotina', () => {
+  it('Pausa vira tarefa com nome simples e regra de tema "nenhum"', () => {
+    expect(tarefaDoBlocoRotina({ activity_type: 'break', discipline: 'Almoço' })).toEqual({
+      nome: 'Almoço',
+      nomesAntigos: ['Pausa - Almoço', 'Break - Almoço'],
+      activity_type: 'break',
+      theme_rule: 'none',
+    });
+    const pausa = tarefaDoBlocoRotina({ activity_type: 'break', discipline: '  Pausa ' });
+    expect(pausa.nome).toBe('Pausa');
+    expect(pausa.theme_rule).toBe('none');
+    expect(pausa.nomesAntigos).toEqual(['Pausa - Pausa', 'Break - Pausa']);
+  });
+
+  it('Pausa sem texto na coluna Disciplina se chama "Pausa"', () => {
+    expect(tarefaDoBlocoRotina({ activity_type: 'break', discipline: '' }).nome).toBe('Pausa');
+  });
+
+  it('os outros tipos continuam "Teoria - Anatomia" com tema do período', () => {
+    expect(tarefaDoBlocoRotina({ activity_type: 'theory', discipline: 'Anatomia' })).toEqual({
+      nome: 'Teoria - Anatomia',
+      nomesAntigos: ['Theory - Anatomia'],
+      activity_type: 'theory',
+      theme_rule: 'period',
+    });
+    expect(tarefaDoBlocoRotina({ activity_type: 'review', discipline: 'Fechamento da manhã' }).nome)
+      .toBe('Revisão - Fechamento da manhã');
   });
 });

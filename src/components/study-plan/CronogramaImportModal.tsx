@@ -2,14 +2,13 @@ import React, { useState } from "react";
 import { Upload, FileSpreadsheet, Copy, Check, ArrowRight, ArrowLeft, X, AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CRONOGRAMA_IMPORT_PROMPT } from "@/services/cronogramaPrompt";
-import { parseCronogramaExcel, validateCronograma, buildImportPreview, montarNomeTarefa, montarNomeTarefaLegado, type ValidationResult, type ImportPreview } from "@/services/cronogramaImporter";
-import { upsertStudyTaskByName, upsertStudyWeeklyBlock, upsertStudyThemeTimeline, findActiveWeeklyBlock, findStudyTaskByName, updateStudyTask } from "@/services/studyPlanService";
+import { parseCronogramaExcel, validateCronograma, buildImportPreview, montarEntradasConteudo, type ValidationResult, type ImportPreview } from "@/services/cronogramaImporter";
+import { gravarCronograma } from "@/services/cronogramaGravacao";
 import {
   carregarConteudoExistente,
   calcularConteudoNovo,
   criarConteudoSelecionado,
   normalizarNome,
-  type EntradaConteudo,
   type ConteudoNovo,
   type SelecaoConteudo,
   type MapaIds,
@@ -87,18 +86,9 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
         setIsLoadingConteudo(true);
         const { disciplinas, topicos } = await carregarConteudoExistente(userId);
 
-        // Construir entradas a partir de timelines e blocks
-        const entradas: EntradaConteudo[] = [];
-
-        // Timelines têm disciplina e tópico
-        for (const tl of validated.timelines) {
-          entradas.push({ disciplina: tl.discipline, topico: tl.topic });
-        }
-
-        // Blocks têm disciplina e tópico opcional
-        for (const bl of validated.blocks) {
-          entradas.push({ disciplina: bl.discipline, topico: bl.topic });
-        }
+        // Só a aba Temas pode propor disciplina/tópico novo.
+        // A aba Rotina (Pausa, Almoço, Reforço, Fechamento...) nunca entra aqui.
+        const entradas = montarEntradasConteudo(validated);
 
         const novo = calcularConteudoNovo(entradas, disciplinas, topicos);
         setConteudoNovo(novo);
@@ -133,18 +123,13 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
     }
     setIsProcessing(true);
     try {
-      let createdTasks = 0, updatedTasks = 0, skippedTasks = 0;
-      let createdTimelines = 0, updatedTimelines = 0, skippedTimelines = 0;
-      let createdBlocks = 0, updatedBlocks = 0, skippedBlocks = 0;
-      let createdDisciplinas = 0, createdTopicos = 0;
-
       // 0. Criar disciplinas e tópicos selecionados (se houver).
       // Chamado sempre: com seleção vazia ele só devolve o mapa do que já existe,
       // e esse mapa é usado para ligar a linha do tempo aos tópicos certos.
       const selecaoParaCriar: SelecaoConteudo = conteudoNovo ? selecaoConteudo : { disciplinas: [], topicos: [] };
       const mapaIds: MapaIds = await criarConteudoSelecionado(userId, selecaoParaCriar);
-      createdDisciplinas = mapaIds.criadas?.disciplinas ?? 0;
-      createdTopicos = mapaIds.criadas?.topicos ?? 0;
+      const createdDisciplinas = mapaIds.criadas?.disciplinas ?? 0;
+      const createdTopicos = mapaIds.criadas?.topicos ?? 0;
 
       // O mapa de tópicos usa a chave `${idDaDisciplina}::${tópicoNormalizado}`
       const buscarTopicoId = (disciplina: string, topico: string): string | undefined => {
@@ -153,100 +138,18 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
         return mapaIds.topicos.get(`${discId}::${normalizarNome(topico)}`);
       };
 
-      // 1. Tasks (biblioteca)
-      for (const task of validatedData.tasks) {
-        const result = await upsertStudyTaskByName({
-          name: task.name,
-          activity_type: task.activity_type,
-          duration_min: task.duration_min,
-          color: task.color,
-          theme_rule: task.theme_rule,
-        });
-        if (result.action === 'created') createdTasks++;
-        else if (result.action === 'updated') updatedTasks++;
-        else skippedTasks++;
-      }
-
-      // 2. Timelines (linha do tempo)
-      // Vários tópicos no mesmo período viram UM período com todos os temas.
-      // (Antes cada linha sobrescrevia a anterior e só o último tópico da semana ficava.)
-      const periodos = new Map<string, { period_type: 'week' | 'month'; period_start: string; themes: string[]; topic_ids: string[] }>();
-      for (const timeline of validatedData.timelines) {
-        const chavePeriodo = `${timeline.period_type}::${timeline.period_start}`;
-        if (!periodos.has(chavePeriodo)) {
-          periodos.set(chavePeriodo, { period_type: timeline.period_type, period_start: timeline.period_start, themes: [], topic_ids: [] });
-        }
-        const periodo = periodos.get(chavePeriodo)!;
-
-        if (!periodo.themes.some(t => normalizarNome(t) === normalizarNome(timeline.topic))) {
-          periodo.themes.push(timeline.topic);
-        }
-
-        // Primeiro pela disciplina + tópico; se não achar, pelo nome exato do tópico
-        const topicId = buscarTopicoId(timeline.discipline, timeline.topic)
-          ?? validatedData.topicMatches.get(timeline.topic);
-        if (topicId && !periodo.topic_ids.includes(topicId)) {
-          periodo.topic_ids.push(topicId);
-        }
-      }
-
-      for (const periodo of periodos.values()) {
-        const result = await upsertStudyThemeTimeline(periodo);
-        if (result.created_at === result.updated_at) createdTimelines++;
-        else updatedTimelines++;
-      }
-
-      // 3. Blocks (rotina semanal) - precisam da task criada/achada
-      const hoje = new Date().toISOString().split('T')[0];
-      for (const block of validatedData.blocks) {
-        // Primeiro garantir que a task existe (pelo nome da disciplina + tipo)
-        const taskName = montarNomeTarefa(block.activity_type, block.discipline);
-
-        // Proteção de legado: importações antigas criaram a tarefa em inglês ("Theory - Anatomia").
-        // Se ela existe e a nova ("Teoria - Anatomia") ainda não, renomeia a antiga em vez de criar outra —
-        // assim os blocos já ligados a ela continuam valendo e nada fica duplicado.
-        const nomeAntigo = montarNomeTarefaLegado(block.activity_type, block.discipline);
-        if (nomeAntigo.toLowerCase() !== taskName.toLowerCase()) {
-          const jaExisteNova = await findStudyTaskByName(userId, taskName);
-          if (!jaExisteNova) {
-            const tarefaAntiga = await findStudyTaskByName(userId, nomeAntigo);
-            if (tarefaAntiga) {
-              await updateStudyTask(tarefaAntiga.id, { name: taskName });
-            }
-          }
-        }
-        const taskResult = await upsertStudyTaskByName({
-          name: taskName,
-          activity_type: block.activity_type,
-          duration_min: Math.round((parseTimeToMinutes(block.end_time) - parseTimeToMinutes(block.start_time)) || 60),
-          color: block.color ?? '#3B82F6',
-          theme_rule: 'period',
-        });
-        if (taskResult.action === 'created') createdTasks++;
-        else if (taskResult.action === 'updated') updatedTasks++;
-        else skippedTasks++;
-
-        // Agora o bloco semanal.
-        // Se já existe um bloco ativo igual (mesma tarefa, dia e horário de início),
-        // reaproveita ele em vez de criar outro — assim importar de novo não duplica a rotina.
-        const startHHMM = block.start_time.slice(0, 5);
-        const ativo = await findActiveWeeklyBlock(taskResult.task.id, block.weekday, startHHMM, hoje);
-        const blockResult = await upsertStudyWeeklyBlock({
-          task_id: taskResult.task.id,
-          weekday: block.weekday,
-          start_time: startHHMM, // HH:MM
-          end_time: block.end_time.slice(0, 5),
-          effective_from: ativo?.effective_from ?? hoje,
-        });
-        if (blockResult.action === 'created') createdBlocks++;
-        else if (blockResult.action === 'updated') updatedBlocks++;
-        else skippedBlocks++;
-      }
+      // 1 a 3. Tarefas, linha do tempo e blocos da rotina (sem criar disciplina/tópico)
+      const c = await gravarCronograma(validatedData, {
+        userId,
+        hoje: new Date().toISOString().split('T')[0],
+        buscarTopicoId,
+        normalizarNome,
+      });
 
       let toastMsg = `Importação concluída! ` +
-        `Tarefas: ${createdTasks}C/${updatedTasks}A/${skippedTasks}P | ` +
-        `Períodos: ${createdTimelines}C/${updatedTimelines}A/${skippedTimelines}P | ` +
-        `Blocos: ${createdBlocks}C/${updatedBlocks}A/${skippedBlocks}P`;
+        `Tarefas: ${c.tarefas.criadas}C/${c.tarefas.atualizadas}A/${c.tarefas.puladas}P | ` +
+        `Períodos: ${c.periodos.criados}C/${c.periodos.atualizados}A/${c.periodos.pulados}P | ` +
+        `Blocos: ${c.blocos.criados}C/${c.blocos.atualizados}A/${c.blocos.pulados}P`;
 
       if (createdDisciplinas > 0 || createdTopicos > 0) {
         toastMsg += ` | Conteúdos: ${createdDisciplinas} disciplinas e ${createdTopicos} tópicos criados`;
@@ -259,11 +162,6 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
     } finally {
       setIsProcessing(false);
     }
-  };
-
-  const parseTimeToMinutes = (time: string): number => {
-    const [h, m] = time.split(':').map(Number);
-    return h * 60 + m;
   };
 
   // Helpers para checkboxes da seção de conteúdos novos
