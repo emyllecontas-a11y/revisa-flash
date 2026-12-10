@@ -4,6 +4,7 @@ import {
   parseCronogramaExcel, validateCronograma, buildImportPreview,
   normalizarAtividade, normalizarRegraTema, montarNomeTarefa, montarNomeTarefaLegado,
   tarefaDoBlocoRotina, montarEntradasConteudo,
+  segundaDaSemana, primeiroDiaDoMes, somarDiasIso, formatarDataBR,
 } from './cronogramaImporter';
 import { CRONOGRAMA_IMPORT_PROMPT } from './cronogramaPrompt';
 import { calcularConteudoNovo, normalizarNome } from './conteudoSugestaoService';
@@ -576,5 +577,144 @@ describe('aba Temas: Revisão, Simulado e Questões são só texto', () => {
     });
     const novo = calcularConteudoNovo(entradas, existentes, []);
     expect(novo.topicosNovos).toEqual([{ disciplina: 'SUS', nome: 'Lei 8080' }]);
+  });
+});
+
+describe('aba Temas: datas normalizadas (semana = segunda-feira, mês = dia 1)', () => {
+  // Cada teste passa SÓ as linhas de Temas que importam; a linha padrão do arquivo de teste (2026-09-21) também vem junto.
+  const temasDe = (parsed: Awaited<ReturnType<typeof parseCronogramaExcel>>) =>
+    parsed.timelines.filter((t) => t.period_start !== '2026-09-21');
+
+  it('semana que começa numa quarta vira a segunda-feira da mesma semana', async () => {
+    const file = createMockExcelFile([], [['2026-12-09', '2026-12-15', 'semana', 'Periodontia', 'Cirurgia']]);
+    const parsed = await parseCronogramaExcel(file);
+    const [tl] = temasDe(parsed);
+    expect(tl.period_type).toBe('week');
+    expect(tl.period_start).toBe('2026-12-07');
+    expect(parsed.errors).toHaveLength(0);
+  });
+
+  it('avisa que moveu a data para a segunda-feira, dizendo o dia original', async () => {
+    const file = createMockExcelFile([], [['2026-12-09', '2026-12-15', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    const aviso = parsed.warnings.find((w) => w.includes('quarta-feira 09/12/2026'));
+    expect(aviso).toBeDefined();
+    expect(aviso).toContain('segunda-feira 07/12/2026');
+  });
+
+  it('semana que já começa na segunda não gera aviso de mudança', async () => {
+    const file = createMockExcelFile([], [['2026-12-07', '2026-12-13', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(temasDe(parsed)[0].period_start).toBe('2026-12-07');
+    expect(parsed.warnings).toHaveLength(0);
+  });
+
+  it('domingo pertence à semana que termina nele (vai para a segunda anterior)', async () => {
+    const file = createMockExcelFile([], [['2026-12-13', '', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(temasDe(parsed)[0].period_start).toBe('2026-12-07');
+  });
+
+  it('funciona com data no formato DD/MM/AAAA', async () => {
+    const file = createMockExcelFile([], [['09/12/2026', '', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(temasDe(parsed)[0].period_start).toBe('2026-12-07');
+  });
+
+  it('funciona com data que vem do Excel como número de série', async () => {
+    const serial = (Date.UTC(2026, 11, 9) - Date.UTC(1899, 11, 30)) / 86400000; // 09/12/2026
+    const file = createMockExcelFile([], [[serial, '', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(temasDe(parsed)[0].period_start).toBe('2026-12-07');
+  });
+
+  it('virada de ano: sexta 2027-01-01 vai para a segunda 2026-12-28', async () => {
+    const file = createMockExcelFile([], [['2027-01-01', '', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(temasDe(parsed)[0].period_start).toBe('2026-12-28');
+  });
+
+  it('linhas de dias diferentes da mesma semana ficam com o MESMO início (viram um período só na gravação)', async () => {
+    const file = createMockExcelFile([], [
+      ['2026-12-07', '2026-12-13', 'semana', 'Periodontia', 'Cirurgia'],
+      ['2026-12-09', '2026-12-15', 'semana', 'Endodontia', 'Canal'],
+      ['2026-12-11', '2026-12-17', 'semana', 'Dentística', 'Resina'],
+    ]);
+    const parsed = await parseCronogramaExcel(file);
+    const inicios = new Set(temasDe(parsed).map((t) => `${t.period_type}::${t.period_start}`));
+    expect(temasDe(parsed)).toHaveLength(3);
+    expect([...inicios]).toEqual(['week::2026-12-07']);
+  });
+
+  it('linha "mês" vai para o dia 1 e não gera aviso de data fim', async () => {
+    const file = createMockExcelFile([], [['2026-12-25', '2026-12-31', 'mês', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    const [tl] = temasDe(parsed);
+    expect(tl.period_type).toBe('month');
+    expect(tl.period_start).toBe('2026-12-01');
+    expect(parsed.warnings).toHaveLength(0);
+  });
+
+  it('data fim que não bate com início + 6 dias gera aviso com as datas em português', async () => {
+    const file = createMockExcelFile([], [['2026-12-07', '2026-12-20', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    const aviso = parsed.warnings.find((w) => w.includes('data fim'));
+    expect(aviso).toBeDefined();
+    expect(aviso).toContain('20/12/2026');
+    expect(aviso).toContain('13/12/2026');
+    expect(aviso).toContain('07/12/2026 a 13/12/2026');
+    expect(parsed.errors).toHaveLength(0);
+  });
+
+  it('data fim certa (início + 6) ou em branco não gera aviso', async () => {
+    const file = createMockExcelFile([], [
+      ['2026-12-07', '2026-12-13', 'semana', 'Periodontia', ''],
+      ['2026-12-14', '', 'semana', 'Endodontia', ''],
+    ]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(parsed.warnings.filter((w) => w.includes('data fim'))).toHaveLength(0);
+  });
+
+  it('data fim inválida vira aviso (não erro) e a linha continua valendo', async () => {
+    const file = createMockExcelFile([], [['2026-12-07', 'amanhã', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(parsed.errors).toHaveLength(0);
+    expect(parsed.warnings.some((w) => w.includes('data fim') && w.includes('amanhã'))).toBe(true);
+    expect(temasDe(parsed)).toHaveLength(1);
+  });
+
+  it('dia que não existe no calendário (30/02) vira erro daquela linha', async () => {
+    const file = createMockExcelFile([], [['2026-02-30', '', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(parsed.errors.some((e) => e.includes('aba Temas') && e.includes('não existe'))).toBe(true);
+    expect(temasDe(parsed)).toHaveLength(0);
+  });
+});
+
+describe('funções de data do importador (sem fuso horário)', () => {
+  it('segundaDaSemana: todos os dias de uma semana dão a mesma segunda', () => {
+    const dias = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
+    for (const d of dias) expect(segundaDaSemana(d)).toBe('2026-12-07');
+    expect(segundaDaSemana('2026-12-14')).toBe('2026-12-14');
+  });
+
+  it('primeiroDiaDoMes', () => {
+    expect(primeiroDiaDoMes('2026-12-25')).toBe('2026-12-01');
+    expect(primeiroDiaDoMes('2027-01-01')).toBe('2027-01-01');
+  });
+
+  it('somarDiasIso atravessa mês e ano e o horário de verão', () => {
+    expect(somarDiasIso('2026-12-28', 6)).toBe('2027-01-03');
+    expect(somarDiasIso('2028-02-28', 2)).toBe('2028-03-01'); // 2028 é bissexto
+    expect(somarDiasIso('2026-10-31', 7)).toBe('2026-11-07');
+  });
+
+  it('formatarDataBR', () => {
+    expect(formatarDataBR('2026-12-07')).toBe('07/12/2026');
+  });
+
+  it('data que não existe lança erro', () => {
+    expect(() => segundaDaSemana('2026-02-30')).toThrow();
+    expect(() => primeiroDiaDoMes('2026-13-01')).toThrow();
   });
 });

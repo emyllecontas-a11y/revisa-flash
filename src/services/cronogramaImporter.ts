@@ -269,6 +269,56 @@ function normalizePeriodType(v: string): 'week' | 'month' | null {
   return null;
 }
 
+const NOMES_DIA_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+
+/** Lê "AAAA-MM-DD" como data em UTC (sem depender do fuso do computador). Lança erro se o dia não existir (ex.: 2026-02-30). */
+function lerDataIso(iso: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) throw new Error(`Data inválida: "${iso}". Use formato YYYY-MM-DD ou DD/MM/YYYY`);
+  const [ano, mes, dia] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const d = new Date(Date.UTC(ano, mes - 1, dia));
+  if (d.getUTCFullYear() !== ano || d.getUTCMonth() !== mes - 1 || d.getUTCDate() !== dia) {
+    throw new Error(`Data inválida: "${iso}". Esse dia não existe no calendário.`);
+  }
+  return d;
+}
+
+function formatarIso(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+}
+
+/** Soma dias a uma data "AAAA-MM-DD" e devolve "AAAA-MM-DD". Cálculo em UTC: não muda de dia por causa do fuso. */
+export function somarDiasIso(iso: string, dias: number): string {
+  const d = lerDataIso(iso);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return formatarIso(d);
+}
+
+/** Segunda-feira da semana da data. Domingo pertence à semana que termina nele (2026-12-13 → 2026-12-07). */
+export function segundaDaSemana(iso: string): string {
+  const d = lerDataIso(iso);
+  const dia = d.getUTCDay(); // 0 = domingo
+  d.setUTCDate(d.getUTCDate() + (dia === 0 ? -6 : 1 - dia));
+  return formatarIso(d);
+}
+
+/** Dia 1 do mês da data (2026-12-25 → 2026-12-01). */
+export function primeiroDiaDoMes(iso: string): string {
+  const d = lerDataIso(iso);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`;
+}
+
+/** "2026-12-07" → "07/12/2026" */
+export function formatarDataBR(iso: string): string {
+  const [a, m, d] = iso.split('-');
+  return `${d}/${m}/${a}`;
+}
+
+function nomeDoDia(iso: string): string {
+  return NOMES_DIA_SEMANA[lerDataIso(iso).getUTCDay()];
+}
+
 /** Linhas de exemplo que já vêm no template — são ignoradas se a pessoa esquecer de apagar. */
 const EXEMPLOS_TEMPLATE = new Set([
   'rotina|segunda|07:15|08:45|português|sílaba e fonética',
@@ -360,9 +410,45 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
       }
 
       try {
+        const inicioDaPlanilha = normalizeDate(periodoInicio);
+        let periodStart: string;
+
+        if (periodType === 'week') {
+          // O app trabalha com semanas de segunda a domingo: qualquer dia vira a segunda-feira da semana.
+          periodStart = segundaDaSemana(inicioDaPlanilha);
+          if (periodStart !== inicioDaPlanilha) {
+            warnings.push(
+              `Linha ${i + 1} da aba Temas: a semana começa em ${nomeDoDia(inicioDaPlanilha)} ${formatarDataBR(inicioDaPlanilha)}; ` +
+              `usei a segunda-feira ${formatarDataBR(periodStart)}.`,
+            );
+          }
+
+          // A data fim não é guardada: o app usa início + 6 dias. Se a planilha diz outra coisa, avisa.
+          if (periodoFim) {
+            let fimDaPlanilha: string | null = null;
+            try {
+              fimDaPlanilha = normalizeDate(periodoFim);
+            } catch {
+              warnings.push(`Linha ${i + 1} da aba Temas: a data fim "${periodoFim}" não é uma data válida — ignorada.`);
+            }
+            if (fimDaPlanilha) {
+              const fimEsperado = somarDiasIso(inicioDaPlanilha, 6);
+              if (fimDaPlanilha !== fimEsperado) {
+                warnings.push(
+                  `Linha ${i + 1} da aba Temas: a data fim (${formatarDataBR(fimDaPlanilha)}) não bate com início + 6 dias (${formatarDataBR(fimEsperado)}). ` +
+                  `O app usa a semana de segunda a domingo (${formatarDataBR(periodStart)} a ${formatarDataBR(somarDiasIso(periodStart, 6))}).`,
+                );
+              }
+            }
+          }
+        } else {
+          // Mês: sempre dia 1.
+          periodStart = primeiroDiaDoMes(inicioDaPlanilha);
+        }
+
         timelines.push({
           period_type: periodType,
-          period_start: normalizeDate(periodoInicio),
+          period_start: periodStart,
           discipline: String(disciplina).trim(),
           topic: topico ? String(topico).trim() : undefined,
         });
