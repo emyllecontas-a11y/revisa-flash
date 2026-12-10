@@ -7,7 +7,6 @@ import {
   segundaDaSemana, primeiroDiaDoMes, somarDiasIso, formatarDataBR,
   resumirPeriodos, descreverContagem,
 } from './cronogramaImporter';
-import { CRONOGRAMA_IMPORT_PROMPT } from './cronogramaPrompt';
 import { calcularConteudoNovo, normalizarNome } from './conteudoSugestaoService';
 
 vi.mock('@/lib/db', () => ({
@@ -315,18 +314,7 @@ describe('montarNomeTarefa', () => {
   });
 });
 
-describe('prompt de importação', () => {
-  it('usa só as palavras em português para atividade e regra de tema', () => {
-    for (const palavra of ['Teoria', 'Questões', 'Revisão', 'Flashcards', 'Simulado', 'Pausa', 'Outro', 'do período', 'todos', 'nenhum']) {
-      expect(CRONOGRAMA_IMPORT_PROMPT).toContain(palavra);
-    }
-    expect(CRONOGRAMA_IMPORT_PROMPT).not.toMatch(/\b(theory|questions|review|cards|exam|break|other|period|all|none)\b/i);
-  });
-
-  it('pede para responder tudo em português', () => {
-    expect(CRONOGRAMA_IMPORT_PROMPT).toContain('Responda tudo em português');
-  });
-});
+// Os testes do prompt de importação ficam em cronogramaPrompt.test.ts.
 
 describe('aba Rotina nunca cria disciplina nem tópico', () => {
   // Rotina parecida com a real: estudo misturado com pausas, almoço, fechamentos etc.

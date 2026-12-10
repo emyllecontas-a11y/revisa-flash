@@ -330,6 +330,8 @@ const EXEMPLOS_TEMPLATE = new Set([
   'rotina|terça|09:00|10:15|raciocínio lógico|estruturas lógicas',
   'temas|2026-09-21|semana|português|sílaba e fonética',
   'temas|2026-09-21|mês|matemática|teoria dos conjuntos',
+  // Template novo: o exemplo de mês começa no dia 1 (o de cima é do template antigo).
+  'temas|2026-09-01|mês|matemática|teoria dos conjuntos',
 ]);
 const chaveExemplo = (...partes: any[]) => partes.map(p => String(p ?? '').toLowerCase().trim()).join('|');
 

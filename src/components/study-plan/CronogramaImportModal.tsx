@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Upload, FileSpreadsheet, Copy, Check, ArrowRight, ArrowLeft, X, AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { CRONOGRAMA_IMPORT_PROMPT } from "@/services/cronogramaPrompt";
+import { montarPromptCronograma, nomesDisciplinasParaPrompt } from "@/services/cronogramaPrompt";
 import { parseCronogramaExcel, validateCronograma, buildImportPreview, montarEntradasConteudo, resumirPeriodos, descreverContagem, type ValidationResult, type ImportPreview } from "@/services/cronogramaImporter";
 import { gravarCronograma } from "@/services/cronogramaGravacao";
 import { localDateStr } from "@/utils/date";
@@ -50,13 +50,50 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
   const [selecaoConteudo, setSelecaoConteudo] = useState<SelecaoConteudo>({ disciplinas: [], topicos: [] });
   const [isLoadingConteudo, setIsLoadingConteudo] = useState(false);
 
+  // Nomes das disciplinas do app para o "Copiar prompt de IA".
+  // null = ainda lendo (ou a leitura falhou). Lidos ao abrir o modal, para a cópia ser
+  // imediata no clique (no iPhone/Safari a cópia pode falhar se esperar o banco depois do clique).
+  const [disciplinasPrompt, setDisciplinasPrompt] = useState<string[] | null>(null);
+  const leituraDisciplinas = useRef<Promise<string[] | null> | null>(null);
+
+  const lerDisciplinasPrompt = (): Promise<string[] | null> => {
+    if (!leituraDisciplinas.current) {
+      leituraDisciplinas.current = carregarConteudoExistente(userId)
+        .then(({ disciplinas }) => {
+          const nomes = nomesDisciplinasParaPrompt(disciplinas.map((d) => d.name));
+          setDisciplinasPrompt(nomes);
+          return nomes;
+        })
+        .catch((e) => {
+          console.warn("Não foi possível ler as disciplinas para o prompt:", e);
+          leituraDisciplinas.current = null; // tenta de novo no próximo clique
+          return null;
+        });
+    }
+    return leituraDisciplinas.current;
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    leituraDisciplinas.current = null; // relê ao abrir: as disciplinas podem ter mudado
+    setDisciplinasPrompt(null);
+    void lerDisciplinasPrompt();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, userId]);
+
   if (!isOpen) return null;
 
   const copyPrompt = async () => {
+    // Já lidas: copia na hora. Senão, espera a leitura (ou copia sem a lista, se falhar).
+    const nomes = disciplinasPrompt ?? (await lerDisciplinasPrompt());
     try {
-      await navigator.clipboard.writeText(CRONOGRAMA_IMPORT_PROMPT);
+      await navigator.clipboard.writeText(montarPromptCronograma(nomes ?? []));
       setCopied(true);
-      toast.success("Prompt copiado!");
+      if (nomes === null) {
+        toast.warning("Prompt copiado, mas sem a lista das suas disciplinas (não consegui lê-las).");
+      } else {
+        toast.success("Prompt copiado!");
+      }
       setTimeout(() => setCopied(false), 2000);
     } catch {
       toast.error("Não foi possível copiar o prompt");
@@ -303,6 +340,13 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
             <button onClick={copyPrompt} className={`${outline} w-full`}>
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} Copiar prompt de IA
             </button>
+            <p className="text-center text-xs text-muted-foreground">
+              {disciplinasPrompt === null
+                ? "Lendo suas disciplinas…"
+                : disciplinasPrompt.length === 0
+                  ? "Você ainda não tem disciplinas cadastradas: o prompt vai sem lista."
+                  : `O prompt inclui ${disciplinasPrompt.length === 1 ? "sua 1 disciplina" : `suas ${disciplinasPrompt.length} disciplinas`} e pede para a IA usar só esses nomes.`}
+            </p>
             <div className="flex justify-end pt-2">
               <button onClick={() => setStep(1)} className={primary}>Próximo <ArrowRight className="h-4 w-4" /></button>
             </div>
