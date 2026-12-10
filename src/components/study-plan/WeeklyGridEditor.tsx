@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import {
   X,
   Trash2,
@@ -61,6 +61,13 @@ interface EditingBlockData {
   task: StudyTask;
 }
 
+interface BlockFormState {
+  taskId: string;
+  weekday: Weekday;
+  startTime: string;
+  endTime: string;
+}
+
 export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
   const { tasks, reload: reloadTasks } = useStudyTasks(userId);
   const [blocks, setBlocks] = useState<StudyWeeklyBlock[]>([]);
@@ -72,6 +79,8 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
   const [editingBlock, setEditingBlock] = useState<EditingBlockData | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  // Valores do formulário do modal (Weekday real: 0=Dom..6=Sáb)
+  const [form, setForm] = useState<BlockFormState | null>(null);
 
   // DnD state
   const [draggedTask, setDraggedTask] = useState<StudyTask | null>(null);
@@ -248,6 +257,14 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
   const handleBlockClick = (block: StudyWeeklyBlock) => {
     const task = tasks.find((t) => t.id === block.task_id);
     if (task) {
+      // O formulário é preenchido no mesmo clique (state, não ref), para que a
+      // primeira renderização do modal já mostre os dados do bloco clicado.
+      setForm({
+        taskId: block.task_id,
+        weekday: block.weekday,
+        startTime: block.start_time,
+        endTime: block.end_time,
+      });
       setEditingBlock({ block, task });
       setIsModalOpen(true);
     }
@@ -256,13 +273,14 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
   const handleCloseModal = () => {
     setIsModalOpen(false);
     setEditingBlock(null);
+    setForm(null);
   };
 
   const handleSaveBlock = async () => {
     if (!editingBlock) return;
 
-    const { block, task } = editingBlock;
-    const formData = editingBlockFormData.current;
+    const { block } = editingBlock;
+    const formData = form;
     if (!formData) return;
 
     setIsSaving(true);
@@ -291,11 +309,11 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
   const handleDeleteBlock = async () => {
     if (!editingBlock) return;
 
-    const { block } = editingBlock;
+    const { block, task } = editingBlock;
 
     const ok = await confirmDialog({
       title: "Excluir série de blocos?",
-      description: `O padrão "${block.task_id}" será encerrado a partir de hoje. Ocorrências passadas serão preservadas.`,
+      description: `O padrão "${task.name}" será encerrado a partir de hoje. Ocorrências passadas serão preservadas.`,
       confirmText: "Sim, excluir série",
       cancelText: "Cancelar",
       destructive: true,
@@ -313,38 +331,9 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
     }
   };
 
-  // Ref para armazenar dados do formulário do modal
-  const editingBlockFormData = useRef<{
-    taskId: string;
-    weekday: Weekday;
-    startTime: string;
-    endTime: string;
-  }>({
-    taskId: "",
-    weekday: 1,
-    startTime: "19:00",
-    endTime: "21:00",
-  });
-
-  const handleFormChange = (field: keyof typeof editingBlockFormData.current, value: any) => {
-    editingBlockFormData.current = {
-      ...editingBlockFormData.current,
-      [field]: value,
-    };
+  const handleFormChange = <K extends keyof BlockFormState>(field: K, value: BlockFormState[K]) => {
+    setForm((f) => (f ? { ...f, [field]: value } : f));
   };
-
-  // Inicializar form data quando modal abre
-  useEffect(() => {
-    if (editingBlock && isModalOpen) {
-      // Guardar o Weekday real (0=Dom) - o dropdown e botões usam valores reais
-      editingBlockFormData.current = {
-        taskId: editingBlock.block.task_id,
-        weekday: editingBlock.block.weekday,
-        startTime: editingBlock.block.start_time,
-        endTime: editingBlock.block.end_time,
-      };
-    }
-  }, [editingBlock, isModalOpen]);
 
   // ===== RENDER =====
 
@@ -516,7 +505,7 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
       </div>
 
       {/* Modal Editar Bloco */}
-      {isModalOpen && editingBlock && (
+      {isModalOpen && editingBlock && form && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4"
           onClick={handleCloseModal}
@@ -557,7 +546,7 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
                 <select
                   id="modal-task"
                   className="block-modal__select"
-                  value={editingBlockFormData.current?.taskId || editingBlock.block.task_id}
+                  value={form.taskId}
                   onChange={(e) => handleFormChange("taskId", e.target.value)}
                 >
                   {tasks.map((t) => (
@@ -576,8 +565,8 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
                   <select
                     id="modal-weekday"
                     className="block-modal__select"
-                    value={editingBlockFormData.current?.weekday ?? editingBlock.block.weekday}
-                    onChange={(e) => handleFormChange("weekday", Number(e.target.value))}
+                    value={form.weekday}
+                    onChange={(e) => handleFormChange("weekday", Number(e.target.value) as Weekday)}
                   >
                     {WEEKDAY_NAMES.map((name, displayIdx) => {
                       const weekday = DISPLAY_IDX_TO_WEEKDAY[displayIdx];
@@ -598,7 +587,7 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
                     id="modal-start"
                     type="time"
                     className="block-modal__input"
-                    value={editingBlockFormData.current?.startTime || editingBlock.block.start_time}
+                    value={form.startTime}
                     onChange={(e) => handleFormChange("startTime", e.target.value)}
                     min="06:00"
                     max="23:00"
@@ -615,7 +604,7 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
                   id="modal-end"
                   type="time"
                   className="block-modal__input"
-                  value={editingBlockFormData.current?.endTime || editingBlock.block.end_time}
+                  value={form.endTime}
                   onChange={(e) => handleFormChange("endTime", e.target.value)}
                   min="06:30"
                   max="23:59"
@@ -628,7 +617,7 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
                 <div className="block-modal__weekdays">
                   {WEEKDAY_NAMES.map((name, displayIdx) => {
                     const weekday = DISPLAY_IDX_TO_WEEKDAY[displayIdx];
-                    const selected = editingBlockFormData.current?.weekday === weekday;
+                    const selected = form.weekday === weekday;
                     return (
                       <button
                         key={displayIdx}

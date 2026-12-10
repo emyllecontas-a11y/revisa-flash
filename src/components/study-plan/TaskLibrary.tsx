@@ -234,7 +234,7 @@ export function TaskLibrary({ userId }: { userId: string }) {
                   type="text"
                   value={formData.name}
                   onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder="Ex: Teoria - Direito Constitucional"
+                  placeholder="Ex: Direito Constitucional - Teoria"
                   className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   autoFocus
                 />

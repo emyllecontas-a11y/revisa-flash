@@ -83,6 +83,8 @@ export function OccurrenceModal({
   event,
 }: OccurrenceModalProps) {
   const toast = useToast();
+  // Todos os hooks precisam ficar antes do "return null" abaixo (regra dos hooks / React #310)
+  const navigate = useNavigate();
 
   const [status, setStatus] = useState<OccurrenceStatus>("pending");
   const [scope, setScope] = useState<"single" | "series_from_today">("single");
@@ -107,7 +109,6 @@ export function OccurrenceModal({
 
   const durationText = calculateDurationText(startTime, endTime);
   const isBlock = event.sourceType === "block";
-  const navigate = useNavigate();
 
   const routeForActivity = ACTIVITY_TYPE_ROUTE_MAP[event.activityType] ?? null;
   const hasRoute = routeForActivity !== null;

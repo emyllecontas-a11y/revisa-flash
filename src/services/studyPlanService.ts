@@ -100,6 +100,30 @@ export async function deleteStudyTask(id: string): Promise<void> {
   const doc = await db.study_tasks.findOne({ selector: { id, user_id: userId } }).exec();
   if (!doc) throw new Error('Tarefa não encontrada');
 
+  // Espelha localmente o ON DELETE CASCADE do Supabase: blocos semanais, eventos extras
+  // e ocorrências futuras dessa tarefa saem da grade (senão ficam "órfãos" no RxDB).
+  // Só local: não mexe em updated_at nem enfileira nada, para o sync não reenviar ao
+  // servidor filhos de uma tarefa que lá já foi apagada (o CASCADE remoto cuida deles).
+  // Ocorrências passadas ficam como histórico (já guardam task_name/task_color).
+  const hoje = new Date();
+  hoje.setHours(0, 0, 0, 0);
+  const hojeStr = hoje.toISOString().split('T')[0];
+
+  const filhos = [
+    ...(await db.study_weekly_blocks.find({
+      selector: { user_id: userId, task_id: id, isDeleted: { $ne: true } },
+    }).exec()),
+    ...(await db.study_extra_events.find({
+      selector: { user_id: userId, task_id: id, isDeleted: { $ne: true } },
+    }).exec()),
+    ...(await db.study_occurrences.find({
+      selector: { user_id: userId, task_id: id, isDeleted: { $ne: true } },
+    }).exec()).filter((o: any) => String(o.get('occurrence_date') ?? '') >= hojeStr),
+  ];
+  for (const filho of filhos) {
+    await filho.patch({ isDeleted: true });
+  }
+
   await doc.patch({ isDeleted: true, updated_at: nowISO() });
   await enqueueOperation('delete', 'study_tasks', { id });
 }

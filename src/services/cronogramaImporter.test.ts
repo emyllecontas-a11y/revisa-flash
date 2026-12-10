@@ -2,7 +2,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 import * as XLSX from 'xlsx';
 import {
   parseCronogramaExcel, validateCronograma, buildImportPreview,
-  normalizarAtividade, normalizarRegraTema, montarNomeTarefa, montarNomeTarefaLegado,
+  normalizarAtividade, normalizarRegraTema, montarNomeTarefa, montarNomeTarefaLegado, montarNomeTarefaAnterior,
   tarefaDoBlocoRotina, montarEntradasConteudo,
   segundaDaSemana, primeiroDiaDoMes, somarDiasIso, formatarDataBR,
   resumirPeriodos, descreverContagem, topicoRepeteDisciplina,
@@ -297,14 +297,27 @@ describe('normalizarAtividade / normalizarRegraTema', () => {
 });
 
 describe('montarNomeTarefa', () => {
-  it('monta o nome em português: "Teoria - Anatomia"', () => {
-    expect(montarNomeTarefa('theory', 'Anatomia')).toBe('Teoria - Anatomia');
-    expect(montarNomeTarefa('questions', 'Anatomia')).toBe('Questões - Anatomia');
-    expect(montarNomeTarefa('review', 'Anatomia')).toBe('Revisão - Anatomia');
-    expect(montarNomeTarefa('cards', 'Anatomia')).toBe('Flashcards - Anatomia');
-    expect(montarNomeTarefa('exam', 'Anatomia')).toBe('Simulado - Anatomia');
-    expect(montarNomeTarefa('break', 'Anatomia')).toBe('Pausa - Anatomia');
-    expect(montarNomeTarefa('other', 'Anatomia')).toBe('Outro - Anatomia');
+  it('monta o nome em português com a disciplina antes: "Anatomia - Teoria"', () => {
+    expect(montarNomeTarefa('theory', 'Anatomia')).toBe('Anatomia - Teoria');
+    expect(montarNomeTarefa('questions', 'Anatomia')).toBe('Anatomia - Questões');
+    expect(montarNomeTarefa('review', 'Anatomia')).toBe('Anatomia - Revisão');
+    expect(montarNomeTarefa('cards', 'Anatomia')).toBe('Anatomia - Flashcards');
+    expect(montarNomeTarefa('exam', 'Anatomia')).toBe('Anatomia - Simulado');
+    expect(montarNomeTarefa('break', 'Anatomia')).toBe('Anatomia - Pausa');
+    expect(montarNomeTarefa('other', 'Anatomia')).toBe('Anatomia - Outro');
+  });
+
+  it('se a disciplina é a própria atividade, usa só o rótulo (sem "Revisão - Revisão")', () => {
+    expect(montarNomeTarefa('review', 'Revisão')).toBe('Revisão');
+    expect(montarNomeTarefa('review', '  revisao ')).toBe('Revisão');
+    expect(montarNomeTarefa('exam', 'Simulado')).toBe('Simulado');
+    expect(montarNomeTarefa('cards', 'Revisão')).toBe('Revisão - Flashcards');
+  });
+
+  it('o formato anterior ("Teoria - Anatomia") continua disponível só para achar tarefas já criadas', () => {
+    expect(montarNomeTarefaAnterior('theory', 'Anatomia')).toBe('Teoria - Anatomia');
+    expect(montarNomeTarefaAnterior('review', 'Revisão')).toBe('Revisão - Revisão');
+    expect(montarNomeTarefaAnterior('exam', 'Simulado')).toBe('Simulado - Simulado');
   });
 
   it('o nome antigo (inglês) continua disponível só para achar tarefas já criadas', () => {
@@ -388,15 +401,24 @@ describe('tarefaDoBlocoRotina', () => {
     expect(tarefaDoBlocoRotina({ activity_type: 'break', discipline: '' }).nome).toBe('Pausa');
   });
 
-  it('os outros tipos continuam "Teoria - Anatomia" com tema do período', () => {
+  it('os outros tipos viram "Anatomia - Teoria" com tema do período', () => {
     expect(tarefaDoBlocoRotina({ activity_type: 'theory', discipline: 'Anatomia' })).toEqual({
-      nome: 'Teoria - Anatomia',
-      nomesAntigos: ['Theory - Anatomia'],
+      nome: 'Anatomia - Teoria',
+      nomesAntigos: ['Teoria - Anatomia', 'Theory - Anatomia'],
       activity_type: 'theory',
       theme_rule: 'period',
     });
     expect(tarefaDoBlocoRotina({ activity_type: 'review', discipline: 'Fechamento da manhã' }).nome)
-      .toBe('Revisão - Fechamento da manhã');
+      .toBe('Fechamento da manhã - Revisão');
+  });
+
+  it('"Revisão" + revisão vira "Revisão" e acha a antiga "Revisão - Revisão"', () => {
+    expect(tarefaDoBlocoRotina({ activity_type: 'review', discipline: 'Revisão' })).toEqual({
+      nome: 'Revisão',
+      nomesAntigos: ['Revisão - Revisão', 'Review - Revisão'],
+      activity_type: 'review',
+      theme_rule: 'period',
+    });
   });
 });
 

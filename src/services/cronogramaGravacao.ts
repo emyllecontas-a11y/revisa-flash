@@ -109,7 +109,8 @@ export async function gravarCronograma(
     const tarefa = tarefaDoBlocoRotina(block);
 
     // Proteção de legado: importações antigas davam outro nome à mesma tarefa
-    // ("Theory - Anatomia", "Pausa - Almoço", "Break - Almoço").
+    // ("Teoria - Anatomia", "Theory - Anatomia", "Pausa - Almoço", "Break - Almoço").
+    // Tenta todos os nomes antigos, em ordem, e renomeia a primeira tarefa encontrada.
     // Se a antiga existe e a nova ainda não, renomeia a antiga em vez de criar outra —
     // assim os blocos já ligados a ela continuam valendo e nada fica duplicado.
     if (tarefa.nomesAntigos.length > 0) {

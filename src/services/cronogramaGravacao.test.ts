@@ -158,8 +158,8 @@ describe("gravarCronograma", () => {
     const porNome = (n: string) => banco.study_tasks.registros.find((t) => t.name === n);
     expect(porNome("Pausa")).toMatchObject({ activity_type: "break", theme_rule: "none" });
     expect(porNome("Almoço")).toMatchObject({ activity_type: "break", theme_rule: "none" });
-    expect(porNome("Teoria - Odontologia")).toMatchObject({ theme_rule: "period" });
-    expect(porNome("Revisão - Fechamento da tarde")).toBeDefined();
+    expect(porNome("Odontologia - Teoria")).toMatchObject({ theme_rule: "period" });
+    expect(porNome("Fechamento da tarde - Revisão")).toBeDefined();
     expect(porNome("Pausa - Almoço")).toBeUndefined();
     // Almoço aparece em 2 dias, mas é UMA tarefa só, com 2 blocos
     const almoco = porNome("Almoço")!;
@@ -173,7 +173,7 @@ describe("gravarCronograma", () => {
     vi.mocked(getDb).mockResolvedValue(banco as never);
 
     const primeira = await gravarCronograma(arquivoValidado(), opcoes);
-    expect(primeira.tarefas.criadas).toBe(5); // Teoria, Teoria - Odontologia, Pausa, Almoço, Revisão - Fechamento da tarde
+    expect(primeira.tarefas.criadas).toBe(5); // Teoria, Odontologia - Teoria, Pausa, Almoço, Fechamento da tarde - Revisão
     expect(primeira.blocos.criados).toBe(5);
     expect(primeira.periodos.criados).toBe(1); // 2 tópicos na mesma semana = 1 período
 
@@ -330,6 +330,51 @@ describe("gravarCronograma", () => {
     ]);
     expect(banco.study_weekly_blocks.registros[0].task_id).toBe("nova");
   });
+
+  it.each([
+    ["Teoria - Informática", "theory", "Informática", "Informática - Teoria"],
+    ["Theory - Informática", "theory", "Informática", "Informática - Teoria"],
+    ["Revisão - Revisão", "review", "Revisão", "Revisão"],
+    ["Simulado - Simulado", "exam", "Simulado", "Simulado"],
+  ])(
+    'tarefa antiga "%s" é renomeada (não duplica) ao reimportar',
+    async (nomeAntigo, atividade, disciplina, nomeNovo) => {
+      const banco = criarBanco({
+        tarefas: [
+          {
+            id: "antiga-1",
+            user_id: USER,
+            name: nomeAntigo,
+            activity_type: atividade,
+            default_duration_min: 60,
+            color: "#3B82F6",
+            theme_rule: "period",
+            created_at: "2026-11-01T00:00:00Z",
+            updated_at: "2026-11-01T00:00:00Z",
+            isDeleted: false,
+          },
+        ],
+      });
+      vi.mocked(getDb).mockResolvedValue(banco as never);
+
+      const arquivo = arquivoValidado();
+      arquivo.tasks = [];
+      arquivo.blocks = [
+        {
+          weekday: 2,
+          start_time: "08:00:00",
+          end_time: "09:00:00",
+          discipline: disciplina,
+          activity_type: atividade,
+        },
+      ];
+      const c = await gravarCronograma(arquivo, opcoes);
+
+      expect(banco.study_tasks.registros).toHaveLength(1);
+      expect(banco.study_tasks.registros[0]).toMatchObject({ id: "antiga-1", name: nomeNovo });
+      expect(c.tarefas.criadas).toBe(0);
+    },
+  );
 });
 
 describe("gravarCronograma: aba Temas sem Tópico e com atividades", () => {

@@ -25,7 +25,7 @@ export type EditScope = 'single' | 'series_from_today';
 
 /**
  * Tarefa de estudo (biblioteca de atividades)
- * Ex: "Teoria - Direito Constitucional", "Questões - Português", "Revisão - Flashcards"
+ * Ex: "Direito Constitucional - Teoria", "Português - Questões", "Revisão - Flashcards"
  */
 export interface StudyTask {
   id: string;
@@ -58,7 +58,7 @@ export interface StudyThemeTimeline {
 
 /**
  * Blocos semanais recorrentes (Camada 3 - Padrão)
- * Ex: "Segunda-feira 19h-21h: Teoria - Direito Constitucional"
+ * Ex: "Segunda-feira 19h-21h: Direito Constitucional - Teoria"
  */
 export interface StudyWeeklyBlock {
   id: string;

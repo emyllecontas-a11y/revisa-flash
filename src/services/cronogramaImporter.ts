@@ -118,8 +118,20 @@ export function normalizarRegraTema(valor: unknown, padrao?: RegraTema): RegraTe
   return REGRA_TEMA_POR_PALAVRA.get(chave) ?? null;
 }
 
-/** Nome da tarefa criada para um bloco da Rotina, em português: "Teoria - Anatomia". */
+/**
+ * Nome da tarefa criada para um bloco da Rotina, em português: "Anatomia - Teoria".
+ * Se a disciplina é a própria atividade ("Revisão" + revisão, "Simulado" + simulado),
+ * devolve só o rótulo, para não gerar "Revisão - Revisão".
+ */
 export function montarNomeTarefa(activityType: string, disciplina: string): string {
+  const rotulo = ACTIVITY_TYPE_LABELS[activityType as ActivityType] ?? activityType;
+  const disc = String(disciplina ?? '').trim();
+  if (disc === '' || normalizarTexto(disc) === normalizarTexto(rotulo)) return rotulo;
+  return `${disc} - ${rotulo}`;
+}
+
+/** Formato português anterior (atividade antes): "Teoria - Anatomia", "Revisão - Revisão". Só para achar tarefas antigas. */
+export function montarNomeTarefaAnterior(activityType: string, disciplina: string): string {
   const rotulo = ACTIVITY_TYPE_LABELS[activityType as ActivityType] ?? activityType;
   return `${rotulo} - ${disciplina}`;
 }
@@ -142,7 +154,7 @@ export interface TarefaDoBloco {
 /**
  * Decide o nome e a regra de tema da tarefa de um bloco da Rotina.
  * - Pausa: nome simples, igual ao escrito na coluna Disciplina ("Almoço", "Pausa"), sem tema.
- * - Demais: "Teoria - Anatomia", com o tema do período.
+ * - Demais: "Anatomia - Teoria", com o tema do período.
  * A Rotina nunca cria disciplina nem tópico: o texto da coluna Disciplina serve só para dar nome à tarefa.
  */
 export function tarefaDoBlocoRotina(block: Pick<CronogramaBlock, 'activity_type' | 'discipline'>): TarefaDoBloco {
@@ -150,23 +162,39 @@ export function tarefaDoBlocoRotina(block: Pick<CronogramaBlock, 'activity_type'
 
   if (block.activity_type === 'break') {
     const nome = disciplina || ACTIVITY_TYPE_LABELS.break;
-    const nomesAntigos = [montarNomeTarefa('break', nome), montarNomeTarefaLegado('break', nome)];
+    const nomesAntigos = [montarNomeTarefaAnterior('break', nome), montarNomeTarefaLegado('break', nome)];
     return {
       nome,
-      nomesAntigos: nomesAntigos.filter((n) => n.toLowerCase() !== nome.toLowerCase()),
+      nomesAntigos: filtrarNomesAntigos(nome, nomesAntigos),
       activity_type: 'break',
       theme_rule: 'none',
     };
   }
 
   const nome = montarNomeTarefa(block.activity_type, disciplina);
-  const antigo = montarNomeTarefaLegado(block.activity_type, disciplina);
+  const nomesAntigos = [
+    montarNomeTarefaAnterior(block.activity_type, disciplina),
+    montarNomeTarefaLegado(block.activity_type, disciplina),
+  ];
   return {
     nome,
-    nomesAntigos: antigo.toLowerCase() !== nome.toLowerCase() ? [antigo] : [],
+    nomesAntigos: filtrarNomesAntigos(nome, nomesAntigos),
     activity_type: block.activity_type,
     theme_rule: 'period',
   };
+}
+
+/** Tira dos nomes antigos os que são iguais ao novo (sem diferenciar maiúsculas) e os repetidos. */
+function filtrarNomesAntigos(nome: string, antigos: string[]): string[] {
+  const vistos = new Set<string>([nome.toLowerCase()]);
+  const resultado: string[] = [];
+  for (const antigo of antigos) {
+    const chave = antigo.toLowerCase();
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    resultado.push(antigo);
+  }
+  return resultado;
 }
 
 /**
