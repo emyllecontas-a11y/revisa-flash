@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import { getDb } from '@/lib/db';
 import { ACTIVITY_TYPE_LABELS, type ActivityType } from '@/types/study-plan';
+import { ehGrupo, ehAtividade, resolverApelido, mensagemErroGrupo } from '@/lib/cronogramaApelidos';
 
 export interface CronogramaTask {
   name: string;
@@ -14,7 +15,8 @@ export interface CronogramaTimeline {
   period_type: 'week' | 'month';
   period_start: string;
   discipline: string;
-  topic: string;
+  /** Opcional: quando a disciplina já é o tema da semana (ex.: Periodontia), fica vazio. */
+  topic?: string;
 }
 
 export interface CronogramaBlock {
@@ -170,7 +172,30 @@ export function tarefaDoBlocoRotina(block: Pick<CronogramaBlock, 'activity_type'
 export function montarEntradasConteudo(
   validated: Pick<ValidationResult, 'timelines'>,
 ): Array<{ disciplina: string; topico?: string }> {
-  return validated.timelines.map((tl) => ({ disciplina: tl.discipline, topico: tl.topic }));
+  const entradas: Array<{ disciplina: string; topico?: string }> = [];
+  for (const tl of validated.timelines) {
+    // Grupo (Odontologia, SUS/EBSERH...) nunca vira disciplina. O erro aparece no preview.
+    if (ehGrupo(tl.discipline)) continue;
+    // Linha de atividade (revisão, simulado, questões) é só texto do tema: nunca vira conteúdo novo.
+    if (ehAtividade(tl.discipline)) continue;
+
+    const topico = tl.topic?.trim();
+    entradas.push({
+      disciplina: resolverApelido(tl.discipline),
+      topico: topico && !ehAtividade(topico) ? topico : undefined,
+    });
+  }
+  return entradas;
+}
+
+/** A linha da aba Temas é só texto do tema (revisão, simulado, questões...)? Então não liga a nenhum tópico. */
+export function temaEhSoTexto(tl: Pick<CronogramaTimeline, 'discipline' | 'topic'>): boolean {
+  return ehAtividade(tl.discipline) || ehAtividade(tl.topic);
+}
+
+/** Texto do tema da semana/mês: o Tópico, ou a própria disciplina quando não há Tópico. */
+export function textoDoTema(tl: Pick<CronogramaTimeline, 'discipline' | 'topic'>): string {
+  return tl.topic?.trim() || tl.discipline;
 }
 
 async function readExcelFile(file: File): Promise<{ rotina: any[][]; temas: any[][]; tarefas: any[][] }> {
@@ -317,7 +342,8 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
       if (!row || row.length === 0) continue;
       const [periodoInicio, periodoFim, tipo, disciplina, topico] = row;
 
-      if (!periodoInicio || !tipo || !disciplina || !topico) {
+      // O Tópico é opcional: a linha vale só com início, tipo e disciplina.
+      if (!periodoInicio || !tipo || !disciplina) {
         warnings.push(`Linha ${i + 1} da aba Temas: campos obrigatórios faltando`);
         continue;
       }
@@ -338,7 +364,7 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
           period_type: periodType,
           period_start: normalizeDate(periodoInicio),
           discipline: String(disciplina).trim(),
-          topic: String(topico).trim(),
+          topic: topico ? String(topico).trim() : undefined,
         });
       } catch (err: any) {
         errors.push(`Linha ${i + 1} da aba Temas: ${err.message}`);
@@ -396,8 +422,23 @@ export async function validateCronograma(data: CronogramaImportado, userId: stri
 
   // Só os tópicos da aba Temas são conferidos. Os da Rotina são apenas anotação do bloco
   // e não podem virar conteúdo novo, então não faz sentido avisar que "não foram encontrados".
+  // Linhas de atividade (revisão, simulado, questões) e linhas sem Tópico não entram na conferência.
   const topicNames = new Set<string>();
-  data.timelines.forEach(t => topicNames.add(t.topic));
+  data.timelines.forEach(t => {
+    if (t.topic && t.topic.trim() && !temaEhSoTexto(t)) topicNames.add(t.topic);
+  });
+
+  // Aba Temas: grupo na coluna Disciplina é ERRO; apelido vira o nome real da disciplina.
+  const errosDeGrupo = new Set<string>();
+  const timelines = data.timelines.map(t => {
+    if (ehGrupo(t.discipline)) {
+      errosDeGrupo.add(mensagemErroGrupo(t.discipline, t.period_start));
+      return t;
+    }
+    if (ehAtividade(t.discipline)) return t;
+    return { ...t, discipline: resolverApelido(t.discipline) };
+  });
+  errosDeGrupo.forEach(msg => errors.push(msg));
 
   try {
     const db = await getDb();
@@ -423,7 +464,7 @@ export async function validateCronograma(data: CronogramaImportado, userId: stri
     errors.push(`Erro ao buscar tópicos: ${err.message}`);
   }
 
-  return { tasks: data.tasks, timelines: data.timelines, blocks: data.blocks, warnings, errors, topicMatches, topicMisses };
+  return { tasks: data.tasks, timelines, blocks: data.blocks, warnings, errors, topicMatches, topicMisses };
 }
 
 export function buildImportPreview(validated: ValidationResult): ImportPreview {

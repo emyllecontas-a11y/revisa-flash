@@ -340,7 +340,7 @@ describe('aba Rotina nunca cria disciplina nem tópico', () => {
 
   it('com o arquivo inteiro: só a aba Temas aparece como conteúdo novo', async () => {
     const file = createMockExcelFile(rotinaReal, [
-      ['2026-09-28', '2026-10-04', 'semana', 'Odontologia', 'Endodontia'],
+      ['2026-09-28', '2026-10-04', 'semana', 'Periodontia', 'Raspagem'],
     ]);
     const parsed = await parseCronogramaExcel(file);
     expect(parsed.errors).toHaveLength(0);
@@ -348,9 +348,9 @@ describe('aba Rotina nunca cria disciplina nem tópico', () => {
     const entradas = montarEntradasConteudo(parsed);
     const novo = calcularConteudoNovo(entradas, [], []);
 
-    // Temas da planilha base (Português/Sílaba) + a linha extra (Odontologia/Endodontia)
-    expect(novo.disciplinasNovas).toEqual(['Português', 'Odontologia']);
-    expect(novo.topicosNovos.map(t => t.nome)).toEqual(['Sílaba', 'Endodontia']);
+    // Temas da planilha base (Português/Sílaba) + a linha extra (Periodontia/Raspagem)
+    expect(novo.disciplinasNovas).toEqual(['Português', 'Periodontia']);
+    expect(novo.topicosNovos.map(t => t.nome)).toEqual(['Sílaba', 'Raspagem']);
     for (const nomeDaRotina of ['Pausa', 'Almoço', 'Fechamento da manhã', 'Fechamento da tarde', 'Reforço', 'Flashcards', 'Revisão']) {
       expect(novo.disciplinasNovas.map(normalizarNome)).not.toContain(normalizarNome(nomeDaRotina));
     }
@@ -371,7 +371,7 @@ describe('aba Rotina nunca cria disciplina nem tópico', () => {
     vi.mocked(getDb).mockResolvedValue({ topics: { find: () => ({ exec: async () => [] }) } } as never);
     const result = await validateCronograma({
       tasks: [],
-      timelines: [{ period_type: 'week', period_start: '2026-09-21', discipline: 'Odontologia', topic: 'Endodontia' }],
+      timelines: [{ period_type: 'week', period_start: '2026-09-21', discipline: 'Periodontia', topic: 'Endodontia' }],
       blocks: [{ weekday: 1, start_time: '08:00:00', end_time: '10:00:00', discipline: 'Odontologia', topic: 'Periodontia', activity_type: 'theory' }],
       warnings: [], errors: [],
     }, 'u1');
@@ -407,5 +407,174 @@ describe('tarefaDoBlocoRotina', () => {
     });
     expect(tarefaDoBlocoRotina({ activity_type: 'review', discipline: 'Fechamento da manhã' }).nome)
       .toBe('Revisão - Fechamento da manhã');
+  });
+});
+
+describe('aba Temas: grupos não são disciplina', () => {
+  const semBanco = () =>
+    vi.mocked(getDb).mockResolvedValue({ topics: { find: () => ({ exec: async () => [] }) } } as never);
+  const linha = (discipline: string, topic?: string) =>
+    ({ period_type: 'week' as const, period_start: '2026-09-28', discipline, topic });
+  const dados = (timelines: ReturnType<typeof linha>[]) =>
+    ({ tasks: [], timelines, blocks: [], warnings: [], errors: [] });
+
+  it.each(['Odontologia', 'SUS/EBSERH', 'SUS e EBSERH'])('"%s" na coluna Disciplina dá erro claro no preview', async (grupo) => {
+    semBanco();
+    const result = await validateCronograma(dados([linha(grupo, 'Periodontia')]), 'u1');
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain(`"${grupo}"`);
+    expect(result.errors[0]).toContain('grupo');
+    expect(result.errors[0]).toContain('disciplina específica');
+    expect(buildImportPreview(result).errors).toHaveLength(1);
+  });
+
+  it.each(['Odontologia', 'SUS/EBSERH', 'SUS e EBSERH'])('"%s" nunca é proposto como disciplina nova nem como tópico', (grupo) => {
+    const entradas = montarEntradasConteudo({ timelines: [linha(grupo, 'Periodontia')] });
+    expect(entradas).toEqual([]);
+    const novo = calcularConteudoNovo(entradas, [], []);
+    expect(novo.disciplinasNovas).toEqual([]);
+    expect(novo.topicosNovos).toEqual([]);
+  });
+
+  it('mesmo que a disciplina "Odontologia" já exista no app, continua sendo erro', async () => {
+    semBanco();
+    const result = await validateCronograma(dados([linha('odontologia', 'Cirurgia')]), 'u1');
+    expect(result.errors.some(e => e.includes('grupo'))).toBe(true);
+  });
+
+  it('o mesmo grupo repetido no mesmo período gera um erro só', async () => {
+    semBanco();
+    const result = await validateCronograma(dados([linha('Odontologia', 'A'), linha('Odontologia', 'B')]), 'u1');
+    expect(result.errors).toHaveLength(1);
+  });
+
+  it('com a disciplina específica não há erro', async () => {
+    semBanco();
+    const result = await validateCronograma(dados([linha('Periodontia'), linha('SUS')]), 'u1');
+    expect(result.errors).toEqual([]);
+  });
+});
+
+describe('aba Temas: apelidos', () => {
+  it('o apelido vira o nome real da disciplina na validação', async () => {
+    vi.mocked(getDb).mockResolvedValue({ topics: { find: () => ({ exec: async () => [] }) } } as never);
+    const result = await validateCronograma({
+      tasks: [], blocks: [], warnings: [], errors: [],
+      timelines: [
+        { period_type: 'week', period_start: '2026-09-28', discipline: 'Patologia' },
+        { period_type: 'week', period_start: '2026-09-28', discipline: 'EBSERH' },
+      ],
+    }, 'u1');
+    expect(result.timelines.map(t => t.discipline)).toEqual(['Patologia oral', 'Legislação EBSERH']);
+  });
+
+  it('o conteúdo novo é calculado com o nome real, e acha a disciplina que já existe', () => {
+    const entradas = montarEntradasConteudo({
+      timelines: [{ period_type: 'week', period_start: '2026-09-28', discipline: 'Patologia' }],
+    });
+    expect(entradas).toEqual([{ disciplina: 'Patologia oral', topico: undefined }]);
+    const novo = calcularConteudoNovo(
+      entradas,
+      [{ id: 'd1', name: 'Patologia oral', normName: normalizarNome('Patologia oral') }],
+      [],
+    );
+    expect(novo.disciplinasNovas).toEqual([]);
+    expect(novo.mapaExistentes.get('patologia oral')).toBe('d1');
+  });
+});
+
+describe('aba Temas: Tópico é opcional', () => {
+  it('a linha vale só com a disciplina (sem aviso de campo faltando)', async () => {
+    const file = createMockExcelFile([], [['2026-09-28', '2026-10-04', 'semana', 'Periodontia', '']]);
+    const parsed = await parseCronogramaExcel(file);
+    expect(parsed.timelines).toHaveLength(2);
+    expect(parsed.timelines[1].discipline).toBe('Periodontia');
+    expect(parsed.timelines[1].topic).toBeUndefined();
+    expect(parsed.warnings.some(w => w.includes('aba Temas'))).toBe(false);
+    expect(parsed.errors).toHaveLength(0);
+  });
+
+  it('sem Tópico a linha não pede conferência de tópico nem aviso de "não encontrado"', async () => {
+    vi.mocked(getDb).mockResolvedValue({ topics: { find: () => ({ exec: async () => [] }) } } as never);
+    const result = await validateCronograma({
+      tasks: [], blocks: [], warnings: [], errors: [],
+      timelines: [{ period_type: 'week', period_start: '2026-09-28', discipline: 'Periodontia' }],
+    }, 'u1');
+    expect(result.topicMisses).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('sem Tópico, só a disciplina é conferida (propõe nova só se não existir)', () => {
+    const entradas = montarEntradasConteudo({
+      timelines: [{ period_type: 'week', period_start: '2026-09-28', discipline: 'Periodontia' }],
+    });
+    expect(entradas).toEqual([{ disciplina: 'Periodontia', topico: undefined }]);
+    const novo = calcularConteudoNovo(entradas, [{ id: 'd1', name: 'Periodontia', normName: 'periodontia' }], []);
+    expect(novo.disciplinasNovas).toEqual([]);
+    expect(novo.topicosNovos).toEqual([]);
+  });
+});
+
+describe('aba Temas: Revisão, Simulado e Questões são só texto', () => {
+  const periodo = '2026-09-28';
+  const existentes = [
+    { id: 'sus', name: 'SUS', normName: 'sus' },
+    { id: 'mat', name: 'Matemática', normName: 'matematica' },
+  ];
+
+  it('"Revisão geral da semana" como disciplina não vira disciplina nem tópico', () => {
+    const entradas = montarEntradasConteudo({
+      timelines: [{ period_type: 'week', period_start: periodo, discipline: 'Revisão geral da semana' }],
+    });
+    expect(entradas).toEqual([]);
+  });
+
+  it('"Revisão geral..." como tópico não é proposto como tópico novo', () => {
+    const entradas = montarEntradasConteudo({
+      timelines: [{ period_type: 'week', period_start: periodo, discipline: 'SUS', topic: 'Revisão geral do SUS' }],
+    });
+    expect(entradas).toEqual([{ disciplina: 'SUS', topico: undefined }]);
+    const novo = calcularConteudoNovo(entradas, existentes, []);
+    expect(novo.topicosNovos).toEqual([]);
+    expect(novo.disciplinasNovas).toEqual([]);
+  });
+
+  it('os casos reais (Simulado final, Questões e revisão, alternado) não geram nada novo', () => {
+    const entradas = montarEntradasConteudo({
+      timelines: [
+        { period_type: 'week', period_start: periodo, discipline: 'SUS', topic: 'Simulado final SUS/EBSERH' },
+        { period_type: 'week', period_start: periodo, discipline: 'Matemática', topic: 'Questões e revisão' },
+        { period_type: 'week', period_start: periodo, discipline: 'SUS', topic: 'alternado' },
+        { period_type: 'week', period_start: periodo, discipline: 'SUS', topic: 'Revisão SUS (1/2): leis, decretos, PNAB, RAS' },
+      ],
+    });
+    const novo = calcularConteudoNovo(entradas, existentes, []);
+    expect(novo.disciplinasNovas).toEqual([]);
+    expect(novo.topicosNovos).toEqual([]);
+  });
+
+  it('a validação não avisa "tópico não encontrado" para esses textos', async () => {
+    vi.mocked(getDb).mockResolvedValue({ topics: { find: () => ({ exec: async () => [] }) } } as never);
+    const result = await validateCronograma({
+      tasks: [], blocks: [], warnings: [], errors: [],
+      timelines: [
+        { period_type: 'week', period_start: periodo, discipline: 'Matemática', topic: 'Questões e revisão' },
+        { period_type: 'week', period_start: periodo, discipline: 'Revisão geral da semana' },
+      ],
+    }, 'u1');
+    expect(result.topicMisses).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(result.errors).toEqual([]);
+  });
+
+  it('um assunto de verdade ao lado continua sendo proposto normalmente', () => {
+    const entradas = montarEntradasConteudo({
+      timelines: [
+        { period_type: 'week', period_start: periodo, discipline: 'SUS', topic: 'Questões e revisão' },
+        { period_type: 'week', period_start: periodo, discipline: 'SUS', topic: 'Lei 8080' },
+      ],
+    });
+    const novo = calcularConteudoNovo(entradas, existentes, []);
+    expect(novo.topicosNovos).toEqual([{ disciplina: 'SUS', nome: 'Lei 8080' }]);
   });
 });

@@ -6,6 +6,7 @@ import {
   normalizarNome,
   calcularConteudoNovo,
   montarEntradasDaTaxonomia,
+  escolherDisciplinaPorNome,
   EntradaConteudo,
   DisciplinaExistente,
   TopicoExistente,
@@ -324,5 +325,39 @@ describe('conteudoSugestaoService', () => {
         { disciplina: 'Materia A', topico: 'Topico A1' },
       ]);
     });
+  });
+});
+
+describe('disciplinas com o mesmo nome', () => {
+  const d = (id: string, name: string) => ({ id, name, normName: normalizarNome(name) });
+  const t = (id: string, discipline_id: string) => ({ id, name: id, discipline_id, normName: id });
+
+  it('escolhe a que tem mais tópicos, em qualquer ordem da lista', () => {
+    const topicos = [t('a1', 'info-grande'), t('a2', 'info-grande'), t('a3', 'info-grande'), t('b1', 'info-pequena')];
+    for (const lista of [
+      [d('info-grande', 'Informática'), d('info-pequena', 'Informática')],
+      [d('info-pequena', 'Informática'), d('info-grande', 'Informática')],
+    ]) {
+      expect(escolherDisciplinaPorNome(lista, topicos).get('informatica')?.id).toBe('info-grande');
+    }
+  });
+
+  it('empate fica com a primeira da lista', () => {
+    const lista = [d('x', 'Informática'), d('y', 'Informática')];
+    expect(escolherDisciplinaPorNome(lista, []).get('informatica')?.id).toBe('x');
+  });
+
+  it('calcularConteudoNovo avisa do nome repetido e usa a disciplina escolhida', () => {
+    const lista = [d('info-pequena', 'Informática'), d('info-grande', 'Informática')];
+    const topicos = [t('a1', 'info-grande'), t('a2', 'info-grande'), t('b1', 'info-pequena')];
+    const novo = calcularConteudoNovo([{ disciplina: 'Informática' }], lista, topicos);
+    expect(novo.disciplinasRepetidas).toEqual(['Informática']);
+    expect(novo.mapaExistentes.get('informatica')).toBe('info-grande');
+    expect(novo.disciplinasNovas).toEqual([]);
+  });
+
+  it('sem nome repetido, a lista de avisos vem vazia', () => {
+    const novo = calcularConteudoNovo([{ disciplina: 'SUS' }], [d('s', 'SUS')], []);
+    expect(novo.disciplinasRepetidas).toEqual([]);
   });
 });

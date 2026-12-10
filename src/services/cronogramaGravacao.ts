@@ -3,7 +3,7 @@
 // Saiu de dentro do CronogramaImportModal para poder ser testado (inclusive "importar duas vezes").
 // Não cria disciplinas nem tópicos — isso é feito antes, só a partir da aba Temas.
 
-import { tarefaDoBlocoRotina, type ValidationResult } from "./cronogramaImporter";
+import { tarefaDoBlocoRotina, temaEhSoTexto, textoDoTema, type ValidationResult } from "./cronogramaImporter";
 import {
   upsertStudyTaskByName,
   upsertStudyWeeklyBlock,
@@ -80,9 +80,14 @@ export async function gravarCronograma(
     }
     const periodo = periodos.get(chavePeriodo)!;
 
-    if (!periodo.themes.some((t) => normalizarNome(t) === normalizarNome(timeline.topic))) {
-      periodo.themes.push(timeline.topic);
+    // Sem Tópico, o tema é a própria disciplina. Revisão/simulado/questões entram só como texto.
+    const textoTema = textoDoTema(timeline);
+    if (!periodo.themes.some((t) => normalizarNome(t) === normalizarNome(textoTema))) {
+      periodo.themes.push(textoTema);
     }
+
+    // Só liga a um tópico quando há Tópico e ele não é uma atividade.
+    if (!timeline.topic || temaEhSoTexto(timeline)) continue;
 
     // Primeiro pela disciplina + tópico; se não achar, pelo nome exato do tópico
     const topicId =

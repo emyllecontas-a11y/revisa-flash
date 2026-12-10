@@ -331,3 +331,41 @@ describe("gravarCronograma", () => {
     expect(banco.study_weekly_blocks.registros[0].task_id).toBe("nova");
   });
 });
+
+describe("gravarCronograma: aba Temas sem Tópico e com atividades", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => (k === "revisaflash_user_id" ? USER : null),
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("sem Tópico o tema da semana é a disciplina; revisão e simulado entram só como texto, sem ligar a tópico", async () => {
+    const banco = criarBanco();
+    vi.mocked(getDb).mockResolvedValue(banco as never);
+
+    await gravarCronograma(
+      {
+        tasks: [],
+        blocks: [],
+        topicMatches: new Map([["Simulado final SUS/EBSERH", "id-que-nao-deve-ser-usado"]]),
+        timelines: [
+          { period_type: "week", period_start: "2026-12-14", discipline: "Periodontia" },
+          { period_type: "week", period_start: "2026-12-14", discipline: "SUS", topic: "Simulado final SUS/EBSERH" },
+          { period_type: "week", period_start: "2026-12-14", discipline: "Revisão geral da semana" },
+        ],
+      },
+      { ...opcoes, buscarTopicoId: () => "id-que-nao-deve-ser-usado" },
+    );
+
+    const periodo = banco.study_theme_timelines.registros[0];
+    expect(banco.study_theme_timelines.registros).toHaveLength(1);
+    expect(periodo.themes).toEqual(["Periodontia", "Simulado final SUS/EBSERH", "Revisão geral da semana"]);
+    expect(periodo.topic_ids ?? []).toEqual([]);
+  });
+});

@@ -21,6 +21,8 @@ export interface ConteudoNovo {
   disciplinasNovas: string[]; // nomes das disciplinas (primeira ocorrência, sem repetição por nome normalizado)
   topicosNovos: Array<{ disciplina: string; nome: string }>; // tópicos novos, sem repetição
   mapaExistentes: Map<string, string>; // chave -> id (disciplina: normDisc; tópico: `${normDisc}::${normTopico}`)
+  /** Nomes (do arquivo) que existem mais de uma vez no seu app. Vale a que tem mais tópicos; o preview avisa. */
+  disciplinasRepetidas?: string[];
 }
 
 export interface DisciplinaExistente {
@@ -70,6 +72,32 @@ export function normalizarNome(s: string): string {
 }
 
 // ============================================================
+// DISCIPLINAS COM O MESMO NOME
+// ============================================================
+
+/**
+ * Quando há duas disciplinas com o mesmo nome (ex.: duas "Informática"), escolhe UMA de forma fixa:
+ * a que tem mais tópicos; empate fica com a primeira da lista.
+ * Assim o preview e a gravação sempre usam a mesma.
+ */
+export function escolherDisciplinaPorNome(
+  disciplinas: DisciplinaExistente[],
+  topicos: TopicoExistente[],
+): Map<string, DisciplinaExistente> {
+  const qtdTopicos = new Map<string, number>();
+  for (const t of topicos) qtdTopicos.set(t.discipline_id, (qtdTopicos.get(t.discipline_id) ?? 0) + 1);
+
+  const escolhidas = new Map<string, DisciplinaExistente>();
+  for (const d of disciplinas) {
+    const atual = escolhidas.get(d.normName);
+    if (!atual || (qtdTopicos.get(d.id) ?? 0) > (qtdTopicos.get(atual.id) ?? 0)) {
+      escolhidas.set(d.normName, d);
+    }
+  }
+  return escolhidas;
+}
+
+// ============================================================
 // FUNÇÃO PURA: CALCULAR CONTEÚDO NOVO
 // ============================================================
 
@@ -83,10 +111,10 @@ export function calcularConteudoNovo(
   disciplinasExistentes: DisciplinaExistente[],
   topicosExistentes: TopicoExistente[]
 ): ConteudoNovo {
-  const mapaDisciplinas = new Map<string, DisciplinaExistente>();
-  for (const d of disciplinasExistentes) {
-    mapaDisciplinas.set(d.normName, d);
-  }
+  const mapaDisciplinas = escolherDisciplinaPorNome(disciplinasExistentes, topicosExistentes);
+  const contagemPorNome = new Map<string, number>();
+  for (const d of disciplinasExistentes) contagemPorNome.set(d.normName, (contagemPorNome.get(d.normName) ?? 0) + 1);
+  const disciplinasRepetidas: string[] = [];
 
   const mapaTopicos = new Map<string, TopicoExistente>();
   for (const t of topicosExistentes) {
@@ -105,6 +133,10 @@ export function calcularConteudoNovo(
 
     // Disciplina
     const disciplinaExistente = mapaDisciplinas.get(normDisc);
+    if (disciplinaExistente && (contagemPorNome.get(normDisc) ?? 0) > 1
+      && !disciplinasRepetidas.some(n => normalizarNome(n) === normDisc)) {
+      disciplinasRepetidas.push(entrada.disciplina);
+    }
     if (!disciplinaExistente) {
       if (!disciplinasVistas.has(normDisc)) {
         disciplinasNovas.push(entrada.disciplina);
@@ -142,7 +174,7 @@ export function calcularConteudoNovo(
     }
   }
 
-  return { disciplinasNovas, topicosNovos, mapaExistentes };
+  return { disciplinasNovas, topicosNovos, mapaExistentes, disciplinasRepetidas };
 }
 
 // ============================================================
@@ -307,8 +339,9 @@ export async function criarConteudoSelecionado(
   // 1. Primeiro, carregar o que já existe no RxDB para idempotência
   const { disciplinas: disciplinasExistentes, topicos: topicosExistentes } = await carregarConteudoExistente(userId);
 
-  for (const d of disciplinasExistentes) {
-    mapaIds.disciplinas.set(d.normName, d.id);
+  // Se houver duas com o mesmo nome, usa a mesma que o preview escolheu (a com mais tópicos)
+  for (const [normName, d] of escolherDisciplinaPorNome(disciplinasExistentes, topicosExistentes)) {
+    mapaIds.disciplinas.set(normName, d.id);
   }
   for (const t of topicosExistentes) {
     const chave = `${t.discipline_id}::${t.normName}`;

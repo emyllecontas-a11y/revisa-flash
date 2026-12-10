@@ -93,13 +93,8 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
         const novo = calcularConteudoNovo(entradas, disciplinas, topicos);
         setConteudoNovo(novo);
 
-        // Inicializar seleção com tudo marcado
-        if (novo.disciplinasNovas.length > 0 || novo.topicosNovos.length > 0) {
-          setSelecaoConteudo({
-            disciplinas: [...novo.disciplinasNovas],
-            topicos: novo.topicosNovos.map(t => ({ disciplina: t.disciplina, nome: t.nome })),
-          });
-        }
+        // Tudo começa DESMARCADO: nada é criado no seu app sem você marcar.
+        setSelecaoConteudo({ disciplinas: [], topicos: [] });
       } catch (err) {
         // Se falhar, segue sem a seção de sugestão
         console.warn('[CronogramaImportModal] Falha ao calcular conteúdos novos:', err);
@@ -108,7 +103,11 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
         setIsLoadingConteudo(false);
       }
 
-      toast.success("Validação concluída!");
+      if (validated.errors.length > 0) {
+        toast.error("Há erros no arquivo. Veja a caixa vermelha no preview e corrija a planilha.");
+      } else {
+        toast.success("Validação concluída!");
+      }
     } catch (err: any) {
       toast.error(`Erro ao validar: ${err.message}`);
     } finally {
@@ -353,6 +352,20 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
                 ))
               )}
             </div>
+            {preview && preview.errors.length > 0 && (
+              <div className="rounded-xl border-2 border-red-500 bg-red-50 p-3 text-red-900 dark:bg-red-950/40 dark:text-red-100" role="alert">
+                <p className="mb-2 text-sm font-bold">
+                  Corrija a planilha antes de importar ({preview.errors.length} erro{preview.errors.length > 1 ? "s" : ""})
+                </p>
+                {preview.errors.map((e, i) => (
+                  <div key={i} className="mt-1 flex items-start gap-2 text-sm">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                    <span>{e}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {(preview && (preview.topicMissCount > 0 || preview.warnings.length > 0)) && (
               <div className="rounded-xl border border-border bg-muted/40 p-3">
                 {preview.topicMissCount > 0 && (
@@ -373,6 +386,23 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
             {/* Seção: Conteúdos novos para a aba Conteúdos */}
             {conteudoNovo && (conteudoNovo.disciplinasNovas.length > 0 || conteudoNovo.topicosNovos.length > 0) && (
               <div className="rounded-xl border border-border bg-muted/40 p-4">
+                <div className="mb-3 rounded-lg border-2 border-amber-500 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100" role="note">
+                  <p className="font-bold">Atenção: nada aqui vem marcado.</p>
+                  <p className="mt-1">
+                    Marque só o que é conteúdo realmente novo. Cada item marcado CRIA uma disciplina ou tópico no seu app.
+                    Se o nome é de algo que você já tem (com outro nome), não marque: volte e corrija o nome na planilha.
+                    Sem marcar, o tema fica só como texto no cronograma.
+                  </p>
+                </div>
+                {conteudoNovo.disciplinasRepetidas && conteudoNovo.disciplinasRepetidas.length > 0 && (
+                  <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500 p-2 text-sm">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                    <span>
+                      Você tem mais de uma disciplina chamada {conteudoNovo.disciplinasRepetidas.map(n => `"${n}"`).join(", ")}.
+                      O app usa a que tem mais tópicos.
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between mb-3">
                   <h4 className="font-medium text-foreground">Conteúdos novos para a aba Conteúdos</h4>
                   <div className="flex items-center gap-2">
@@ -448,7 +478,8 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
               <button onClick={() => setStep(1)} className={outline}><ArrowLeft className="h-4 w-4" /> Voltar</button>
               <button
                 onClick={handleImport}
-                disabled={isProcessing}
+                disabled={isProcessing || (preview?.errors.length ?? 0) > 0}
+                title={(preview?.errors.length ?? 0) > 0 ? "Corrija os erros da planilha primeiro" : undefined}
                 className={`${primary} disabled:opacity-50`}
               >
                 {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
