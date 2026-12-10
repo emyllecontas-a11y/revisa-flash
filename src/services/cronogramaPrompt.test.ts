@@ -223,4 +223,10 @@ describe("template do cronograma", () => {
     expect(prompt).toContain("Tópico não é a disciplina");
     expect(prompt).toContain("Período fim (YYYY-MM-DD) | Tipo | Disciplina | Tópico (opcional)");
   });
+
+  it("manda separar assuntos juntos e listar as dúvidas de separação", () => {
+    const prompt = montarPromptCronograma(["SUS"]);
+    expect(prompt).toContain('Cada linha da aba "Temas" é UM único tópico');
+    expect(prompt).toContain("Dúvidas de separação");
+  });
 });

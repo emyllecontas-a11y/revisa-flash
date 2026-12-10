@@ -51,6 +51,7 @@ REGRAS IMPORTANTES
 - As semanas começam na segunda-feira. Na aba "Temas", o "Período início" de uma semana é sempre uma segunda-feira e o "Período fim" é o domingo seguinte. Um mês começa no dia 1.
 - Pausa, almoço e fechamentos (fechamento da manhã, da tarde, do dia) são blocos da aba "Rotina" e NÃO são disciplinas. Nunca coloque esses itens na aba "Temas".
 - Tópico não é a disciplina: se meu cronograma só cita a matéria da semana (ex.: "Periodontia") e não traz um assunto específico, deixe a coluna Tópico EM BRANCO na aba "Temas". Nunca repita o nome da disciplina na coluna Tópico e nunca invente um assunto.
+- Cada linha da aba "Temas" é UM único tópico. Se meu cronograma junta vários assuntos na mesma célula ou linha (separados por vírgula, "e", "+", "/" ou quebra de linha), crie uma linha para cada assunto, repetindo período, tipo e disciplina. Só mantenha junto quando for o nome de um único tópico (ex.: "Matrizes e determinantes"). Se ficar na dúvida, mantenha junto e liste o item numa seção "Dúvidas de separação" no fim da resposta, para eu decidir.
 - Revisão e simulado vão no tema: na aba "Temas", escreva-os na coluna Tópico começando pela palavra "Revisão" ou "Simulado" (ex.: Revisão de Periodontia). Se a revisão ou o simulado for de várias disciplinas, escreva "Revisão" ou "Simulado" na coluna Disciplina. Nunca trate revisão ou simulado como disciplina nova.
 
 O template tem 3 abas:
