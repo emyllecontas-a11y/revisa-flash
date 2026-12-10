@@ -1,9 +1,15 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Plus, Trash2, X, Calendar, CalendarDays, AlertCircle, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { useThemeTimeline } from "@/hooks/useThemeTimeline";
 import { ContentTreeSelector } from "./ContentTreeSelector";
 import { type StudyThemeTimeline, type PeriodType, PERIOD_TYPE_LABELS } from "@/types/study-plan";
+import {
+  inicioDoPeriodo,
+  fimDoPeriodo,
+  moverPeriodo,
+  escolherTipoInicial,
+} from "@/utils/periodoTemas";
 
 interface ThemeChipProps {
   theme: string;
@@ -40,36 +46,9 @@ function PeriodSelector({
   onAddTheme: () => void;
   themes: string[];
 }) {
-  // Calculate period boundaries for navigation
-  const getPeriodStart = (date: Date, type: PeriodType): string => {
-    const d = new Date(date);
-    if (type === "month") {
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
-    } else {
-      // week: Monday
-      const day = d.getDay();
-      const diff = day === 0 ? -6 : 1 - day; // Sunday -> -6, Monday -> 0, etc.
-      d.setDate(d.getDate() + diff);
-      return d.toISOString().split("T")[0];
-    }
-  };
-
-  const getPeriodEnd = (startStr: string, type: PeriodType): string => {
-    const start = new Date(startStr + "T12:00:00");
-    if (type === "month") {
-      const end = new Date(start);
-      end.setMonth(end.getMonth() + 1);
-      end.setDate(end.getDate() - 1);
-      return end.toISOString().split("T")[0];
-    } else {
-      const end = new Date(start);
-      end.setDate(end.getDate() + 6);
-      return end.toISOString().split("T")[0];
-    }
-  };
-
-  const periodStart = currentPeriodStart || getPeriodStart(new Date(), periodType);
-  const periodEnd = getPeriodEnd(periodStart, periodType);
+  // Datas sempre em horário local (src/utils/periodoTemas.ts), nunca em UTC.
+  const periodStart = currentPeriodStart || inicioDoPeriodo(new Date(), periodType);
+  const periodEnd = fimDoPeriodo(periodStart, periodType);
 
   const formatPeriodLabel = (start: string, end: string, type: PeriodType) => {
     const s = new Date(start + "T12:00:00");
@@ -81,13 +60,7 @@ function PeriodSelector({
   };
 
   const navigate = (delta: number) => {
-    const date = new Date(periodStart + "T12:00:00");
-    if (periodType === "month") {
-      date.setMonth(date.getMonth() + delta);
-    } else {
-      date.setDate(date.getDate() + delta * 7);
-    }
-    onPeriodChange(getPeriodStart(date, periodType));
+    onPeriodChange(moverPeriodo(periodStart, periodType, delta));
   };
 
   return (
@@ -295,7 +268,7 @@ export function ThemeTimeline({ userId }: { userId: string }) {
   const { timelines, isLoading, upsert, reload, getThemesForPeriod } = useThemeTimeline(userId);
   const toast = useToast();
 
-  const [periodType, setPeriodType] = useState<PeriodType>("month");
+  const [periodType, setPeriodType] = useState<PeriodType>("week");
   const [currentPeriodStart, setCurrentPeriodStart] = useState<string>("");
   const [editingThemes, setEditingThemes] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
@@ -304,36 +277,26 @@ export function ThemeTimeline({ userId }: { userId: string }) {
   const [modalInitialThemes, setModalInitialThemes] = useState<string[]>([]);
   const [modalIsLegacy, setModalIsLegacy] = useState(false);
 
-  // Initialize current period to current month/week
-  const getCurrentPeriodStart = useCallback((type: PeriodType): string => {
-    const now = new Date();
-    if (type === "month") {
-      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-    } else {
-      const day = now.getDay();
-      const diff = day === 0 ? -6 : 1 - day;
-      const monday = new Date(now);
-      monday.setDate(now.getDate() + diff);
-      return monday.toISOString().split("T")[0];
-    }
-  }, []);
-
   // Load themes when period changes
   const themes = useMemo(() => {
     if (!currentPeriodStart) return [];
     return getThemesForPeriod(periodType, currentPeriodStart);
   }, [periodType, currentPeriodStart, getThemesForPeriod]);
 
-  // Initialize on mount
+  // Ao abrir: escolhe o tipo que tem dados e vai para o período de hoje (uma vez só por usuária,
+  // para não desfazer o que ela escolher depois).
+  const iniciouParaUsuaria = useRef<string | null>(null);
   useEffect(() => {
-    if (timelines.length > 0 && !currentPeriodStart) {
-      setCurrentPeriodStart(getCurrentPeriodStart(periodType));
-    }
-  }, [timelines, currentPeriodStart, periodType, getCurrentPeriodStart]);
+    if (isLoading || iniciouParaUsuaria.current === userId) return;
+    iniciouParaUsuaria.current = userId;
+    const tipo = escolherTipoInicial(timelines);
+    setPeriodType(tipo);
+    setCurrentPeriodStart(inicioDoPeriodo(new Date(), tipo));
+  }, [isLoading, timelines, userId]);
 
   const handlePeriodTypeChange = (type: PeriodType) => {
     setPeriodType(type);
-    setCurrentPeriodStart(getCurrentPeriodStart(type));
+    setCurrentPeriodStart(inicioDoPeriodo(new Date(), type));
     setEditingThemes([]);
     setShowThemeModal(false);
   };
