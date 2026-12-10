@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { getDb } from '@/lib/db';
+import { ACTIVITY_TYPE_LABELS, type ActivityType } from '@/types/study-plan';
 
 export interface CronogramaTask {
   name: string;
@@ -68,8 +69,58 @@ const DIA_TO_WEEKDAY: Record<string, number> = {
   'sexta': 5, 'sexta-feira': 5, 'sabado': 6, 'sábado': 6,
 };
 
-const VALID_ACTIVITY_TYPES = new Set(['theory', 'questions', 'review', 'cards', 'exam', 'break', 'other']);
-const VALID_THEME_RULES = new Set(['period', 'all', 'none']);
+type RegraTema = 'period' | 'all' | 'none';
+
+/** Minúsculas, sem acento e com espaços colapsados — "  Questões " e "questoes" viram a mesma coisa. */
+function normalizarTexto(v: unknown): string {
+  return String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+// Palavras aceitas na planilha (já normalizadas). Os valores internos continuam em inglês.
+// O inglês antigo (theory, questions...) segue aceito para não quebrar planilhas já preenchidas.
+// Usa Map (e não objeto) para que palavras como "constructor" não casem por engano.
+const ATIVIDADE_POR_PALAVRA = new Map<string, ActivityType>([
+  ['teoria', 'theory'], ['questoes', 'questions'], ['questao', 'questions'], ['revisao', 'review'],
+  ['flashcards', 'cards'], ['flashcard', 'cards'], ['simulado', 'exam'], ['pausa', 'break'],
+  ['outro', 'other'], ['outra', 'other'],
+  ['theory', 'theory'], ['questions', 'questions'], ['review', 'review'], ['cards', 'cards'],
+  ['exam', 'exam'], ['break', 'break'], ['other', 'other'],
+]);
+
+const REGRA_TEMA_POR_PALAVRA = new Map<string, RegraTema>([
+  ['do periodo', 'period'], ['periodo', 'period'], ['tema do periodo', 'period'],
+  ['todos', 'all'], ['todas', 'all'], ['todos os temas', 'all'],
+  ['nenhum', 'none'], ['nenhuma', 'none'], ['sem tema', 'none'],
+  ['period', 'period'], ['all', 'all'], ['none', 'none'],
+]);
+
+const DICA_ATIVIDADES = 'Use: Teoria, Questões, Revisão, Flashcards, Simulado, Pausa ou Outro.';
+const DICA_REGRA_TEMA = 'Use: do período, todos ou nenhum.';
+
+/** Converte a palavra da planilha para o valor interno. Vazio usa o padrão (se houver); desconhecido devolve null. */
+export function normalizarAtividade(valor: unknown, padrao?: ActivityType): ActivityType | null {
+  const chave = normalizarTexto(valor);
+  if (chave === '') return padrao ?? null;
+  return ATIVIDADE_POR_PALAVRA.get(chave) ?? null;
+}
+
+/** Idem para a regra de tema. Vazio usa o padrão (se houver); desconhecido devolve null. */
+export function normalizarRegraTema(valor: unknown, padrao?: RegraTema): RegraTema | null {
+  const chave = normalizarTexto(valor);
+  if (chave === '') return padrao ?? null;
+  return REGRA_TEMA_POR_PALAVRA.get(chave) ?? null;
+}
+
+/** Nome da tarefa criada para um bloco da Rotina, em português: "Teoria - Anatomia". */
+export function montarNomeTarefa(activityType: string, disciplina: string): string {
+  const rotulo = ACTIVITY_TYPE_LABELS[activityType as ActivityType] ?? activityType;
+  return `${rotulo} - ${disciplina}`;
+}
+
+/** Nome que o importador usava antes (inglês, capitalizado): "Theory - Anatomia". Só para achar tarefas antigas. */
+export function montarNomeTarefaLegado(activityType: string, disciplina: string): string {
+  return `${activityType.charAt(0).toUpperCase() + activityType.slice(1)} - ${disciplina}`;
+}
 
 async function readExcelFile(file: File): Promise<{ rotina: any[][]; temas: any[][]; tarefas: any[][] }> {
   const buffer = await file.arrayBuffer();
@@ -183,9 +234,9 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
         continue;
       }
 
-      const activityType = String(atividade || 'theory').toLowerCase().trim();
-      if (!VALID_ACTIVITY_TYPES.has(activityType)) {
-        errors.push(`Linha ${i + 1} da aba Rotina: atividade inválida "${atividade}".`);
+      const activityType = normalizarAtividade(atividade, 'theory');
+      if (!activityType) {
+        errors.push(`Linha ${i + 1} da aba Rotina: atividade inválida "${atividade}". ${DICA_ATIVIDADES}`);
         continue;
       }
 
@@ -253,15 +304,15 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
         continue;
       }
 
-      const activityType = String(tipo).toLowerCase().trim();
-      if (!VALID_ACTIVITY_TYPES.has(activityType)) {
-        errors.push(`Linha ${i + 1} da aba Tarefas: tipo inválido "${tipo}".`);
+      const activityType = normalizarAtividade(tipo);
+      if (!activityType) {
+        errors.push(`Linha ${i + 1} da aba Tarefas: tipo inválido "${tipo}". ${DICA_ATIVIDADES}`);
         continue;
       }
 
-      const themeRule = String(regraTema || 'period').toLowerCase().trim();
-      if (!VALID_THEME_RULES.has(themeRule)) {
-        errors.push(`Linha ${i + 1} da aba Tarefas: regra de tema inválida "${regraTema}".`);
+      const themeRule = normalizarRegraTema(regraTema, 'period');
+      if (!themeRule) {
+        errors.push(`Linha ${i + 1} da aba Tarefas: regra de tema inválida "${regraTema}". ${DICA_REGRA_TEMA}`);
         continue;
       }
 

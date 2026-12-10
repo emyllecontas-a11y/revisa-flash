@@ -2,8 +2,8 @@ import React, { useState } from "react";
 import { Upload, FileSpreadsheet, Copy, Check, ArrowRight, ArrowLeft, X, AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CRONOGRAMA_IMPORT_PROMPT } from "@/services/cronogramaPrompt";
-import { parseCronogramaExcel, validateCronograma, buildImportPreview, type ValidationResult, type ImportPreview } from "@/services/cronogramaImporter";
-import { upsertStudyTaskByName, upsertStudyWeeklyBlock, upsertStudyThemeTimeline, findActiveWeeklyBlock } from "@/services/studyPlanService";
+import { parseCronogramaExcel, validateCronograma, buildImportPreview, montarNomeTarefa, montarNomeTarefaLegado, type ValidationResult, type ImportPreview } from "@/services/cronogramaImporter";
+import { upsertStudyTaskByName, upsertStudyWeeklyBlock, upsertStudyThemeTimeline, findActiveWeeklyBlock, findStudyTaskByName, updateStudyTask } from "@/services/studyPlanService";
 import {
   carregarConteudoExistente,
   calcularConteudoNovo,
@@ -200,7 +200,21 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
       const hoje = new Date().toISOString().split('T')[0];
       for (const block of validatedData.blocks) {
         // Primeiro garantir que a task existe (pelo nome da disciplina + tipo)
-        const taskName = `${block.activity_type.charAt(0).toUpperCase() + block.activity_type.slice(1)} - ${block.discipline}`;
+        const taskName = montarNomeTarefa(block.activity_type, block.discipline);
+
+        // Proteção de legado: importações antigas criaram a tarefa em inglês ("Theory - Anatomia").
+        // Se ela existe e a nova ("Teoria - Anatomia") ainda não, renomeia a antiga em vez de criar outra —
+        // assim os blocos já ligados a ela continuam valendo e nada fica duplicado.
+        const nomeAntigo = montarNomeTarefaLegado(block.activity_type, block.discipline);
+        if (nomeAntigo.toLowerCase() !== taskName.toLowerCase()) {
+          const jaExisteNova = await findStudyTaskByName(userId, taskName);
+          if (!jaExisteNova) {
+            const tarefaAntiga = await findStudyTaskByName(userId, nomeAntigo);
+            if (tarefaAntiga) {
+              await updateStudyTask(tarefaAntiga.id, { name: taskName });
+            }
+          }
+        }
         const taskResult = await upsertStudyTaskByName({
           name: taskName,
           activity_type: block.activity_type,

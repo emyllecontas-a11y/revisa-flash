@@ -1,12 +1,14 @@
 export const CRONOGRAMA_IMPORT_PROMPT = `Converta meu cronograma de estudos abaixo para o formato do template Excel do Una Vox.
 
+Responda tudo em português do Brasil. Nas colunas Atividade, Tipo e Regra de tema, use somente as palavras em português listadas abaixo — não traduza nem use outras palavras.
+
 O template tem 3 abas:
 
 ABA 1 — "Rotina" (blocos semanais recorrentes):
 Colunas: Dia | Início | Fim | Disciplina | Tópico (opcional) | Atividade | Cor (hex, opcional)
-Exemplo: Segunda | 07:15 | 08:45 | Português | Sílaba e fonética | theory | #3B82F6
+Exemplo: Segunda | 07:15 | 08:45 | Português | Sílaba e fonética | Teoria | #3B82F6
 Dropdown Dia: Segunda, Terça, Quarta, Quinta, Sexta, Sábado, Domingo
-Dropdown Atividade: theory, questions, review, cards, exam, break, other
+Dropdown Atividade: Teoria, Questões, Revisão, Flashcards, Simulado, Pausa, Outro
 
 ABA 2 — "Temas" (cronograma de temas por período):
 Colunas: Período início (YYYY-MM-DD) | Período fim (YYYY-MM-DD) | Tipo | Disciplina | Tópico
@@ -15,9 +17,9 @@ Dropdown Tipo: semana, mês
 
 ABA 3 — "Tarefas" (biblioteca genérica — OPCIONAL):
 Colunas: Nome | Tipo | Duração (min) | Cor (hex) | Regra de tema
-Exemplo: Teoria | theory | 90 | #3B82F6 | period
-Dropdown Tipo: theory, questions, review, cards, exam, break, other
-Dropdown Regra de tema: period, all, none
+Exemplo: Teoria | Teoria | 90 | #3B82F6 | do período
+Dropdown Tipo: Teoria, Questões, Revisão, Flashcards, Simulado, Pausa, Outro
+Dropdown Regra de tema: do período, todos, nenhum
 
 Regras:
 - Se meu cronograma tem horários fixos todos os dias, coloque na aba "Rotina".
