@@ -49,7 +49,12 @@ export interface ValidationResult {
 
 export interface ImportPreview {
   taskCount: number;
+  /** Número de LINHAS da aba Temas (um período com vários tópicos ocupa várias linhas). */
   timelineCount: number;
+  /** Número de períodos DISTINTOS (semana/mês) da aba Temas. */
+  periodCount: number;
+  /** Ex.: "15 semanas, de 07/12/2026 a 21/03/2027". */
+  periodSummary: string;
   blockCount: number;
   topicMatchCount: number;
   topicMissCount: number;
@@ -553,10 +558,92 @@ export async function validateCronograma(data: CronogramaImportado, userId: stri
   return { tasks: data.tasks, timelines, blocks: data.blocks, warnings, errors, topicMatches, topicMisses };
 }
 
+export interface ResumoPeriodos {
+  semanas: number;
+  meses: number;
+  /** semanas + meses (períodos distintos). */
+  total: number;
+  /** Texto pronto para mostrar. */
+  texto: string;
+}
+
+/** Último dia do mês da data "AAAA-MM-DD" (2026-12-01 → 2026-12-31). */
+function ultimoDiaDoMesIso(iso: string): string {
+  const d = lerDataIso(iso);
+  return formatarIso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)));
+}
+
+/**
+ * Resume os períodos da aba Temas contando períodos DISTINTOS (não linhas).
+ * Semana: de segunda do primeiro período até o domingo do último. Mês: do dia 1 até o último dia do mês.
+ * Ex.: "15 semanas, de 07/12/2026 a 21/03/2027".
+ */
+export function resumirPeriodos(
+  timelines: ReadonlyArray<Pick<CronogramaTimeline, 'period_type' | 'period_start'>>,
+): ResumoPeriodos {
+  const semanas = new Set<string>();
+  const meses = new Set<string>();
+  for (const t of timelines) {
+    (t.period_type === 'month' ? meses : semanas).add(t.period_start);
+  }
+
+  const partes: string[] = [];
+
+  if (semanas.size > 0) {
+    const ordenadas = [...semanas].sort();
+    const primeira = ordenadas[0];
+    const ultima = ordenadas[ordenadas.length - 1];
+    const esperadas = Math.round((lerDataIso(ultima).getTime() - lerDataIso(primeira).getTime()) / (7 * 86400000)) + 1;
+    const n = semanas.size;
+    partes.push(
+      `${n} ${n === 1 ? 'semana' : 'semanas'}, de ${formatarDataBR(primeira)} a ${formatarDataBR(somarDiasIso(ultima, 6))}` +
+        (esperadas > n ? ' (há semanas sem tema no meio)' : ''),
+    );
+  }
+
+  if (meses.size > 0) {
+    const ordenados = [...meses].sort();
+    const primeiro = ordenados[0];
+    const ultimo = ordenados[ordenados.length - 1];
+    const a = lerDataIso(primeiro);
+    const b = lerDataIso(ultimo);
+    const esperados = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth()) + 1;
+    const n = meses.size;
+    partes.push(
+      `${n} ${n === 1 ? 'mês' : 'meses'}, de ${formatarDataBR(primeiro)} a ${formatarDataBR(ultimoDiaDoMesIso(ultimo))}` +
+        (esperados > n ? ' (há meses sem tema no meio)' : ''),
+    );
+  }
+
+  return {
+    semanas: semanas.size,
+    meses: meses.size,
+    total: semanas.size + meses.size,
+    texto: partes.length > 0 ? partes.join('; ') : 'Nenhum período de temas na planilha',
+  };
+}
+
+/**
+ * Conta o que a importação fez, em português: "3 novas, 1 atualizada, 2 sem mudança".
+ * genero "f" = tarefas (novas/atualizadas); "m" = períodos e blocos (novos/atualizados).
+ */
+export function descreverContagem(criados: number, atualizados: number, pulados: number, genero: 'm' | 'f'): string {
+  const fem = genero === 'f';
+  const flexionar = (n: number, raiz: string) => `${n} ${raiz}${fem ? 'a' : 'o'}${n === 1 ? '' : 's'}`;
+  const partes: string[] = [];
+  if (criados > 0) partes.push(flexionar(criados, 'nov'));
+  if (atualizados > 0) partes.push(flexionar(atualizados, 'atualizad'));
+  if (pulados > 0) partes.push(`${pulados} sem mudança`);
+  return partes.length > 0 ? partes.join(', ') : 'nenhum';
+}
+
 export function buildImportPreview(validated: ValidationResult): ImportPreview {
+  const resumo = resumirPeriodos(validated.timelines);
   return {
     taskCount: validated.tasks.length,
     timelineCount: validated.timelines.length,
+    periodCount: resumo.total,
+    periodSummary: resumo.texto,
     blockCount: validated.blocks.length,
     topicMatchCount: validated.topicMatches.size,
     topicMissCount: validated.topicMisses.length,

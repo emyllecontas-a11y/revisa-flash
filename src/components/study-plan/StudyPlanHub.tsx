@@ -464,6 +464,10 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
               userId={userId}
               isOpen={importModalOpen}
               onClose={() => setImportModalOpen(false)}
+              onVerTemas={() => {
+                setImportModalOpen(false);
+                setActiveTab("temas");
+              }}
             />
           )}
 

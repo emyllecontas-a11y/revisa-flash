@@ -5,6 +5,7 @@ import {
   normalizarAtividade, normalizarRegraTema, montarNomeTarefa, montarNomeTarefaLegado,
   tarefaDoBlocoRotina, montarEntradasConteudo,
   segundaDaSemana, primeiroDiaDoMes, somarDiasIso, formatarDataBR,
+  resumirPeriodos, descreverContagem,
 } from './cronogramaImporter';
 import { CRONOGRAMA_IMPORT_PROMPT } from './cronogramaPrompt';
 import { calcularConteudoNovo, normalizarNome } from './conteudoSugestaoService';
@@ -716,5 +717,120 @@ describe('funções de data do importador (sem fuso horário)', () => {
   it('data que não existe lança erro', () => {
     expect(() => segundaDaSemana('2026-02-30')).toThrow();
     expect(() => primeiroDiaDoMes('2026-13-01')).toThrow();
+  });
+});
+
+describe('resumirPeriodos: resumo dos períodos da aba Temas', () => {
+  const semana = (inicio: string) => ({ period_type: 'week' as const, period_start: inicio });
+  const mes = (inicio: string) => ({ period_type: 'month' as const, period_start: inicio });
+  const semanasSeguidas = (inicio: string, quantas: number) =>
+    Array.from({ length: quantas }, (_, i) => semana(somarDiasIso(inicio, i * 7)));
+
+  it('15 semanas seguidas: "15 semanas, de 07/12/2026 a 21/03/2027" (fim = domingo da última semana)', () => {
+    const r = resumirPeriodos(semanasSeguidas('2026-12-07', 15));
+    expect(r.texto).toBe('15 semanas, de 07/12/2026 a 21/03/2027');
+    expect(r.semanas).toBe(15);
+    expect(r.meses).toBe(0);
+    expect(r.total).toBe(15);
+  });
+
+  it('conta períodos DISTINTOS, não linhas (vários tópicos na mesma semana)', () => {
+    const linhas = [semana('2026-12-07'), semana('2026-12-07'), semana('2026-12-07'), semana('2026-12-14')];
+    const r = resumirPeriodos(linhas);
+    expect(r.total).toBe(2);
+    expect(r.texto).toBe('2 semanas, de 07/12/2026 a 20/12/2026');
+  });
+
+  it('uma só semana fica no singular', () => {
+    expect(resumirPeriodos([semana('2026-12-07')]).texto).toBe('1 semana, de 07/12/2026 a 13/12/2026');
+  });
+
+  it('não depende da ordem das linhas', () => {
+    const r = resumirPeriodos([semana('2026-12-21'), semana('2026-12-07'), semana('2026-12-14')]);
+    expect(r.texto).toBe('3 semanas, de 07/12/2026 a 27/12/2026');
+  });
+
+  it('avisa quando há semanas sem tema no meio', () => {
+    const r = resumirPeriodos([semana('2026-12-07'), semana('2026-12-21')]);
+    expect(r.total).toBe(2);
+    expect(r.texto).toBe('2 semanas, de 07/12/2026 a 27/12/2026 (há semanas sem tema no meio)');
+  });
+
+  it('atravessa a virada de ano', () => {
+    const r = resumirPeriodos(semanasSeguidas('2026-12-28', 2));
+    expect(r.texto).toBe('2 semanas, de 28/12/2026 a 10/01/2027');
+  });
+
+  it('meses: fim é o último dia do mês (inclui fevereiro de ano bissexto)', () => {
+    expect(resumirPeriodos([mes('2026-12-01'), mes('2027-01-01'), mes('2027-02-01')]).texto)
+      .toBe('3 meses, de 01/12/2026 a 28/02/2027');
+    expect(resumirPeriodos([mes('2028-02-01')]).texto).toBe('1 mês, de 01/02/2028 a 29/02/2028');
+  });
+
+  it('avisa quando há meses sem tema no meio', () => {
+    expect(resumirPeriodos([mes('2026-12-01'), mes('2027-02-01')]).texto)
+      .toBe('2 meses, de 01/12/2026 a 28/02/2027 (há meses sem tema no meio)');
+  });
+
+  it('semanas e meses juntos aparecem separados por ponto e vírgula', () => {
+    const r = resumirPeriodos([...semanasSeguidas('2026-12-07', 2), mes('2026-12-01')]);
+    expect(r.texto).toBe('2 semanas, de 07/12/2026 a 20/12/2026; 1 mês, de 01/12/2026 a 31/12/2026');
+    expect(r.total).toBe(3);
+  });
+
+  it('sem períodos', () => {
+    const r = resumirPeriodos([]);
+    expect(r.total).toBe(0);
+    expect(r.texto).toBe('Nenhum período de temas na planilha');
+  });
+
+  it('planilha com 3 linhas em dias diferentes da mesma semana vira 1 semana (junto com a normalização)', async () => {
+    const file = createMockExcelFile([], [
+      ['2026-12-07', '', 'semana', 'Periodontia', 'Cirurgia'],
+      ['2026-12-09', '', 'semana', 'Endodontia', 'Canal'],
+      ['2026-12-11', '', 'semana', 'Dentística', 'Resina'],
+    ]);
+    const parsed = await parseCronogramaExcel(file);
+    const doTeste = parsed.timelines.filter((t) => t.period_start !== '2026-09-21');
+    expect(doTeste).toHaveLength(3);
+    expect(resumirPeriodos(doTeste).texto).toBe('1 semana, de 07/12/2026 a 13/12/2026');
+  });
+
+  it('buildImportPreview devolve número de períodos distintos e o texto do resumo', () => {
+    const validated = {
+      tasks: [],
+      timelines: [
+        { period_type: 'week' as const, period_start: '2026-12-07', discipline: 'Periodontia', topic: 'A' },
+        { period_type: 'week' as const, period_start: '2026-12-07', discipline: 'Endodontia', topic: 'B' },
+        { period_type: 'week' as const, period_start: '2026-12-14', discipline: 'Periodontia', topic: 'C' },
+      ],
+      blocks: [], warnings: [], errors: [],
+      topicMatches: new Map(), topicMisses: [],
+    };
+    const preview = buildImportPreview(validated);
+    expect(preview.timelineCount).toBe(3);
+    expect(preview.periodCount).toBe(2);
+    expect(preview.periodSummary).toBe('2 semanas, de 07/12/2026 a 20/12/2026');
+  });
+});
+
+describe('descreverContagem: o que a importação fez, em português', () => {
+  it('feminino (tarefas): novas e atualizadas, no singular e no plural', () => {
+    expect(descreverContagem(3, 1, 0, 'f')).toBe('3 novas, 1 atualizada');
+    expect(descreverContagem(1, 2, 0, 'f')).toBe('1 nova, 2 atualizadas');
+  });
+
+  it('masculino (períodos e blocos): novos e atualizados', () => {
+    expect(descreverContagem(12, 3, 0, 'm')).toBe('12 novos, 3 atualizados');
+    expect(descreverContagem(1, 1, 0, 'm')).toBe('1 novo, 1 atualizado');
+  });
+
+  it('itens iguais ao que já existia aparecem como "sem mudança"', () => {
+    expect(descreverContagem(0, 0, 4, 'm')).toBe('4 sem mudança');
+    expect(descreverContagem(2, 0, 1, 'f')).toBe('2 novas, 1 sem mudança');
+  });
+
+  it('tudo zero', () => {
+    expect(descreverContagem(0, 0, 0, 'm')).toBe('nenhum');
   });
 });

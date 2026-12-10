@@ -2,8 +2,9 @@ import React, { useState } from "react";
 import { Upload, FileSpreadsheet, Copy, Check, ArrowRight, ArrowLeft, X, AlertTriangle, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CRONOGRAMA_IMPORT_PROMPT } from "@/services/cronogramaPrompt";
-import { parseCronogramaExcel, validateCronograma, buildImportPreview, montarEntradasConteudo, type ValidationResult, type ImportPreview } from "@/services/cronogramaImporter";
+import { parseCronogramaExcel, validateCronograma, buildImportPreview, montarEntradasConteudo, resumirPeriodos, descreverContagem, type ValidationResult, type ImportPreview } from "@/services/cronogramaImporter";
 import { gravarCronograma } from "@/services/cronogramaGravacao";
+import { localDateStr } from "@/utils/date";
 import {
   carregarConteudoExistente,
   calcularConteudoNovo,
@@ -18,11 +19,23 @@ interface CronogramaImportModalProps {
   userId: string;
   isOpen: boolean;
   onClose: () => void;
+  /** Se informado, a tela de conclusão mostra o botão "Abrir Cronograma de temas". */
+  onVerTemas?: () => void;
+}
+
+/** Texto já pronto da tela "Importação concluída". */
+interface ResultadoImportacao {
+  resumoTemas: string;
+  temPeriodos: boolean;
+  tarefas: string;
+  periodos: string;
+  blocos: string;
+  conteudos: string | null;
 }
 
 const STEPS = ["Pegue o template", "Envie o Excel", "Preview e confirmar"];
 
-export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImportModalProps) {
+export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: CronogramaImportModalProps) {
   const [step, setStep] = useState(0);
   const [file, setFile] = useState<File | null>(null);
   const [copied, setCopied] = useState(false);
@@ -30,6 +43,7 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
   const [validatedData, setValidatedData] = useState<ValidationResult | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [concluido, setConcluido] = useState<ResultadoImportacao | null>(null);
 
   // Novos estados para sugestão de criação de disciplinas/tópicos
   const [conteudoNovo, setConteudoNovo] = useState<ConteudoNovo | null>(null);
@@ -140,22 +154,28 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
       // 1 a 3. Tarefas, linha do tempo e blocos da rotina (sem criar disciplina/tópico)
       const c = await gravarCronograma(validatedData, {
         userId,
-        hoje: new Date().toISOString().split('T')[0],
+        hoje: localDateStr(),
         buscarTopicoId,
         normalizarNome,
       });
 
-      let toastMsg = `Importação concluída! ` +
-        `Tarefas: ${c.tarefas.criadas}C/${c.tarefas.atualizadas}A/${c.tarefas.puladas}P | ` +
-        `Períodos: ${c.periodos.criados}C/${c.periodos.atualizados}A/${c.periodos.pulados}P | ` +
-        `Blocos: ${c.blocos.criados}C/${c.blocos.atualizados}A/${c.blocos.pulados}P`;
+      const resumo = resumirPeriodos(validatedData.timelines);
+      const conteudos =
+        createdDisciplinas > 0 || createdTopicos > 0
+          ? `${createdDisciplinas} ${createdDisciplinas === 1 ? "disciplina" : "disciplinas"} e ${createdTopicos} ${createdTopicos === 1 ? "tópico" : "tópicos"} criados`
+          : null;
 
-      if (createdDisciplinas > 0 || createdTopicos > 0) {
-        toastMsg += ` | Conteúdos: ${createdDisciplinas} disciplinas e ${createdTopicos} tópicos criados`;
-      }
-
-      toast.success(toastMsg);
-      onClose();
+      setConcluido({
+        resumoTemas: resumo.texto,
+        temPeriodos: resumo.total > 0,
+        tarefas: descreverContagem(c.tarefas.criadas, c.tarefas.atualizadas, c.tarefas.puladas, "f"),
+        periodos: descreverContagem(c.periodos.criados, c.periodos.atualizados, c.periodos.pulados, "m"),
+        blocos: descreverContagem(c.blocos.criados, c.blocos.atualizados, c.blocos.pulados, "m"),
+        conteudos,
+      });
+      // Passo 3 = tela "Importação concluída" (o indicador de passos mostra tudo como feito).
+      setStep(3);
+      toast.success("Importação concluída!");
     } catch (err: any) {
       toast.error(`Erro ao importar: ${err.message}`);
     } finally {
@@ -331,7 +351,7 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
               {preview ? (
                 [
                   [String(preview.taskCount), "tarefas"],
-                  [String(preview.timelineCount), "períodos de temas"],
+                  [String(preview.periodCount), "períodos de temas"],
                   [String(preview.blockCount), "blocos semanais"],
                 ].map(([n, l]) => (
                   <div key={l} className="rf-card rounded-xl border border-border p-3 text-center">
@@ -352,6 +372,9 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
                 ))
               )}
             </div>
+            {preview && preview.periodCount > 0 && (
+              <p className="text-sm text-muted-foreground">Temas: {preview.periodSummary}</p>
+            )}
             {preview && preview.errors.length > 0 && (
               <div className="rounded-xl border-2 border-red-500 bg-red-50 p-3 text-red-900 dark:bg-red-950/40 dark:text-red-100" role="alert">
                 <p className="mb-2 text-sm font-bold">
@@ -485,6 +508,30 @@ export function CronogramaImportModal({ userId, isOpen, onClose }: CronogramaImp
                 {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                 Importar tudo
               </button>
+            </div>
+          </div>
+        )}
+
+        {step === 3 && concluido && (
+          <div className="space-y-4" role="status">
+            <div className="flex items-center gap-2">
+              <Check className="h-5 w-5 text-green-600" />
+              <h3 className="font-display text-base font-bold">Importação concluída</h3>
+            </div>
+            <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3 text-sm">
+              <p><span className="font-medium">Temas:</span> {concluido.resumoTemas}</p>
+              <p><span className="font-medium">Períodos:</span> {concluido.periodos}</p>
+              <p><span className="font-medium">Tarefas:</span> {concluido.tarefas}</p>
+              <p><span className="font-medium">Blocos da rotina:</span> {concluido.blocos}</p>
+              {concluido.conteudos && <p><span className="font-medium">Conteúdos:</span> {concluido.conteudos}</p>}
+            </div>
+            <div className="flex justify-between gap-2 pt-2">
+              <button onClick={onClose} className={outline}>Fechar</button>
+              {onVerTemas && concluido.temPeriodos && (
+                <button onClick={onVerTemas} className={primary}>
+                  Abrir Cronograma de temas <ArrowRight className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
         )}
