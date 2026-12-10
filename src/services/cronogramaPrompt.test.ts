@@ -217,4 +217,10 @@ describe("template do cronograma", () => {
     const validated = await validateCronograma(parsed, "u1");
     expect(validated.errors).toEqual([]);
   });
+
+  it("manda deixar o Tópico em branco quando o cronograma só cita a disciplina", () => {
+    const prompt = montarPromptCronograma(["Periodontia"]);
+    expect(prompt).toContain("Tópico não é a disciplina");
+    expect(prompt).toContain("Período fim (YYYY-MM-DD) | Tipo | Disciplina | Tópico (opcional)");
+  });
 });

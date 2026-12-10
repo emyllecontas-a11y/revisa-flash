@@ -50,6 +50,7 @@ REGRAS IMPORTANTES
 - Odontologia e SUS/EBSERH são grupos, NÃO são disciplinas. Nunca escreva "Odontologia", "SUS/EBSERH" ou "SUS e EBSERH" na coluna Disciplina: use a disciplina específica.
 - As semanas começam na segunda-feira. Na aba "Temas", o "Período início" de uma semana é sempre uma segunda-feira e o "Período fim" é o domingo seguinte. Um mês começa no dia 1.
 - Pausa, almoço e fechamentos (fechamento da manhã, da tarde, do dia) são blocos da aba "Rotina" e NÃO são disciplinas. Nunca coloque esses itens na aba "Temas".
+- Tópico não é a disciplina: se meu cronograma só cita a matéria da semana (ex.: "Periodontia") e não traz um assunto específico, deixe a coluna Tópico EM BRANCO na aba "Temas". Nunca repita o nome da disciplina na coluna Tópico e nunca invente um assunto.
 - Revisão e simulado vão no tema: na aba "Temas", escreva-os na coluna Tópico começando pela palavra "Revisão" ou "Simulado" (ex.: Revisão de Periodontia). Se a revisão ou o simulado for de várias disciplinas, escreva "Revisão" ou "Simulado" na coluna Disciplina. Nunca trate revisão ou simulado como disciplina nova.
 
 O template tem 3 abas:
@@ -62,7 +63,7 @@ Dropdown Dia: Segunda, Terça, Quarta, Quinta, Sexta, Sábado, Domingo
 Dropdown Atividade: Teoria, Questões, Revisão, Flashcards, Simulado, Pausa, Outro
 
 ABA 2 — "Temas" (cronograma de temas por período):
-Colunas: Período início (YYYY-MM-DD) | Período fim (YYYY-MM-DD) | Tipo | Disciplina | Tópico
+Colunas: Período início (YYYY-MM-DD) | Período fim (YYYY-MM-DD) | Tipo | Disciplina | Tópico (opcional)
 Exemplo de semana (segunda a domingo): 2026-09-21 | 2026-09-27 | semana | Português | Sílaba e fonética
 Exemplo de mês (dia 1 ao último dia): 2026-09-01 | 2026-09-30 | mês | Matemática | Teoria dos conjuntos
 Dropdown Tipo: semana, mês

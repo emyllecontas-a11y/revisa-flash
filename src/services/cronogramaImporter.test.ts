@@ -5,7 +5,7 @@ import {
   normalizarAtividade, normalizarRegraTema, montarNomeTarefa, montarNomeTarefaLegado,
   tarefaDoBlocoRotina, montarEntradasConteudo,
   segundaDaSemana, primeiroDiaDoMes, somarDiasIso, formatarDataBR,
-  resumirPeriodos, descreverContagem,
+  resumirPeriodos, descreverContagem, topicoRepeteDisciplina,
 } from './cronogramaImporter';
 import { calcularConteudoNovo, normalizarNome } from './conteudoSugestaoService';
 
@@ -820,5 +820,18 @@ describe('descreverContagem: o que a importação fez, em português', () => {
 
   it('tudo zero', () => {
     expect(descreverContagem(0, 0, 0, 'm')).toBe('nenhum');
+  });
+});
+
+describe('topicoRepeteDisciplina', () => {
+  it('detecta tópico igual à disciplina, ignorando maiúsculas e acentos', () => {
+    expect(topicoRepeteDisciplina('Periodontia', 'Periodontia')).toBe(true);
+    expect(topicoRepeteDisciplina('  periodontia ', 'Periodontia')).toBe(true);
+    expect(topicoRepeteDisciplina('Emergencias', 'Emergências')).toBe(true);
+  });
+  it('não mexe em tópicos de verdade nem em tópico vazio', () => {
+    expect(topicoRepeteDisciplina('Lei 8080', 'SUS')).toBe(false);
+    expect(topicoRepeteDisciplina('Trauma dentoalveolar', 'Traumatologia bucomaxilofacial')).toBe(false);
+    expect(topicoRepeteDisciplina('', 'SUS')).toBe(false);
   });
 });

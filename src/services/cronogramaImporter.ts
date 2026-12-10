@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import { getDb } from '@/lib/db';
 import { ACTIVITY_TYPE_LABELS, type ActivityType } from '@/types/study-plan';
-import { ehGrupo, ehAtividade, resolverApelido, mensagemErroGrupo } from '@/lib/cronogramaApelidos';
+import { ehGrupo, ehAtividade, resolverApelido, mensagemErroGrupo, normalizarChave } from '@/lib/cronogramaApelidos';
 
 export interface CronogramaTask {
   name: string;
@@ -191,6 +191,13 @@ export function montarEntradasConteudo(
     });
   }
   return entradas;
+}
+
+/** O Tópico só repete o nome da disciplina (ignora maiúsculas, acentos e apelidos)? Então não é um assunto de verdade. */
+export function topicoRepeteDisciplina(topico: string, disciplina: string): boolean {
+  const t = normalizarChave(topico);
+  if (!t) return false;
+  return t === normalizarChave(disciplina) || t === normalizarChave(resolverApelido(disciplina));
 }
 
 /** A linha da aba Temas é só texto do tema (revisão, simulado, questões...)? Então não liga a nenhum tópico. */
@@ -457,7 +464,11 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
           period_type: periodType,
           period_start: periodStart,
           discipline: String(disciplina).trim(),
-          topic: topico ? String(topico).trim() : undefined,
+          // Tópico igual ao nome da disciplina (ex.: Periodontia / Periodontia) não é um assunto:
+          // vira tema só da disciplina, em vez de sugerir um "tópico novo" com o mesmo nome.
+          topic: topico && !topicoRepeteDisciplina(String(topico), String(disciplina))
+            ? String(topico).trim()
+            : undefined,
         });
       } catch (err: any) {
         errors.push(`Linha ${i + 1} da aba Temas: ${err.message}`);
