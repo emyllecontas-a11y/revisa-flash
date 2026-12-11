@@ -3,6 +3,7 @@
 import { getDb } from '@/lib/db';
 import { supabase, getSupabaseWithToken } from '@/lib/supabaseClient';
 import { uid, gerenciarRevisao } from '@/utils/helpers';
+import { parseLocalDate } from '@/utils/date';
 import { enqueueOperation } from './queueService';
 
 /**
@@ -36,7 +37,7 @@ export async function updateTopicStatusAndRevisions(
     console.log('📄 [topicService] Tópico encontrado:', topicoData);
 
     // 🔥 Define a data base: se studyDate for fornecido, usa ela; senão, usa hoje
-    const baseDate = studyDate ? new Date(studyDate) : new Date();
+    const baseDate = studyDate ? parseLocalDate(studyDate) : new Date();
     const now = baseDate.toISOString();
     console.log(`📅 [topicService] Data base para revisões: ${now}`);
 

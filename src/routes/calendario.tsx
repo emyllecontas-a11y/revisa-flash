@@ -28,7 +28,7 @@ import { CheckinDayPanel } from "@/components/study-rats/CheckinDayPanel";
 import { CheckinDetailViewer } from "@/components/study-rats/CheckinDetailViewer";
 import { useNavigate } from "react-router-dom";
 import type { StudyCalendarEntry } from "@/types/studyRats";
-import { localDateStr } from "@/utils/date";
+import { localDateStr, parseLocalDate } from "@/utils/date";
 
 interface Revisao {
   id: string;
@@ -359,7 +359,7 @@ export default function CalendarioPage() {
 
   const registrosDoDia = dataSelecionada ? getRecordsForDate(dataSelecionada) : [];
   const dataFormatada = dataSelecionada
-    ? new Date(dataSelecionada).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
+    ? parseLocalDate(dataSelecionada).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
     : '';
 
   const revisoesDoDia: RevisaoUnificada[] = useMemo(() => {

@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useMemo, ReactNode, useCallback, useEffect } from 'react';
 import { uid } from '@/utils/helpers';
+import { parseLocalDate } from '@/utils/date';
 import { getDb } from '@/lib/db';
 import { supabase, getSupabaseWithToken } from '@/lib/supabaseClient';
 import { CAMPOS, TIPOS_ESTUDO } from '@/constants';
@@ -305,7 +306,7 @@ export const StudyProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           console.log(`ℹ️ [StudyContext] Nenhum registro restante. Status será "nao_estudado".`);
         } else {
           newStatus = 'estudando';
-          const sorted = remainingRecords.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+          const sorted = remainingRecords.sort((a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime());
           studyDate = sorted[0]?.date;
           console.log(`ℹ️ [StudyContext] ${remainingRecords.length} registros restantes. Status será "estudando". Data base: ${studyDate || 'hoje'}`);
         }

@@ -101,7 +101,7 @@ export default function DashboardPage() {
             }
             if (profile.prova_nome) provaNomeTemp = profile.prova_nome;
             if (profile.prova_data) {
-              const date = new Date(profile.prova_data);
+              const date = parseLocalDate(profile.prova_data);
               if (!isNaN(date.getTime())) provaDataTemp = date;
             }
           } else {
@@ -114,7 +114,7 @@ export default function DashboardPage() {
           const savedProvaData = localStorage.getItem('offline_prova_data');
           if (savedProvaNome) provaNomeTemp = savedProvaNome;
           if (savedProvaData) {
-            const date = new Date(savedProvaData);
+            const date = parseLocalDate(savedProvaData);
             if (!isNaN(date.getTime())) provaDataTemp = date;
           }
         }
