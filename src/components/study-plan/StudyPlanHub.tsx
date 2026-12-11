@@ -56,6 +56,14 @@ function useIsMobile(): boolean {
 }
 
 const WEEKDAY_NAMES = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+
+// Grade semanal: 1 coluna de rótulo (turno) + 7 colunas de dias
+const WEEK_GRID_COLS = "grid grid-cols-[88px_repeat(7,minmax(0,1fr))]";
+const SHIFTS = [
+  { id: "morning", label: "Manhã", icon: <Sun className="h-3.5 w-3.5" /> },
+  { id: "afternoon", label: "Tarde", icon: <Sunset className="h-3.5 w-3.5" /> },
+  { id: "evening", label: "Noite", icon: <Moon className="h-3.5 w-3.5" /> },
+] as const;
 const WEEKDAY_FULL = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
 
 /**
@@ -537,7 +545,8 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
           {/* Grade semanal - 7 colunas × 3 turnos */}
           <div className="rf-card overflow-hidden">
             {/* Cabeçalho dos dias */}
-            <div className="grid grid-cols-7 border-b border-border bg-muted/50">
+            <div className={`${WEEK_GRID_COLS} border-b border-border bg-muted/50`}>
+              <div className="border-r border-border bg-muted/50" />
               {WEEKDAY_NAMES.map((dayName, dayIdx) => {
                 const date = new Date(weekSchedule.weekStart + "T00:00:00");
                 date.setDate(date.getDate() + dayIdx);
@@ -558,47 +567,30 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
               })}
             </div>
 
-            {/* Linhas de turno: Manhã, Tarde, Noite */}
-            <div className="grid grid-cols-7">
-              {/* Coluna de rótulos dos turnos */}
-              <div className="col-span-1 flex flex-col">
-                {([
-                  { id: "morning", label: "Manhã", icon: <Sun className="h-3.5 w-3.5" /> },
-                  { id: "afternoon", label: "Tarde", icon: <Sunset className="h-3.5 w-3.5" /> },
-                  { id: "evening", label: "Noite", icon: <Moon className="h-3.5 w-3.5" /> },
-                ] as const).map((shift) => (
-                  <div
-                    key={shift.id}
-                    className="flex items-center justify-center p-2 border-b border-border border-r border-border bg-muted/30 min-h-[120px]"
-                    style={{ minHeight: "120px" }}
-                  >
+            {/* Linhas de turno: Manhã, Tarde, Noite (rótulo + 7 dias por linha) */}
+            <div>
+              {SHIFTS.map((shift) => (
+                <div key={shift.id} className={WEEK_GRID_COLS}>
+                  <div className="flex items-center justify-center p-2 border-b border-r border-border bg-muted/30 min-h-[120px]">
                     <div className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
                       {shift.icon}
                       <span className="font-medium">{shift.label}</span>
                     </div>
                   </div>
-                ))}
-              </div>
 
-              {/* Células dos dias por turno */}
-              {weekSchedule.days.map((day, dayIdx) => (
-                <React.Fragment key={dayIdx}>
-                  {([
-                    { id: "morning", events: day.morning },
-                    { id: "afternoon", events: day.afternoon },
-                    { id: "evening", events: day.evening },
-                  ] as const).map((shift) => (
-                    <div
-                      key={shift.id}
-                      className={`relative border-b border-border border-r border-border min-h-[120px] p-1.5 ${day.isPast ? "bg-muted/20" : ""} ${day.isToday ? "ring-1 ring-inset ring-primary/30" : ""}`}
-                      style={{ minHeight: "120px" }}
-                    >
-                      {shift.events.length === 0 ? (
-                        <div className="text-center text-muted-foreground/50 text-xs h-full flex items-center justify-center">
-                          {day.isPast ? "—" : "Nada marcado"}
-                        </div>
-                      ) : (
-                        shift.events.map((event, eventIdx) => {
+                  {weekSchedule.days.map((day, dayIdx) => {
+                    const events = day[shift.id];
+                    return (
+                      <div
+                        key={dayIdx}
+                        className={`relative border-b border-r border-border min-h-[120px] p-1.5 ${day.isPast ? "bg-muted/20" : ""} ${day.isToday ? "ring-1 ring-inset ring-primary/30" : ""}`}
+                      >
+                        {events.length === 0 ? (
+                          <div className="text-center text-muted-foreground/50 text-xs h-full flex items-center justify-center">
+                            {day.isPast ? "—" : "Nada marcado"}
+                          </div>
+                        ) : (
+                          events.map((event, eventIdx) => {
                           const isDone = event.status === "done";
                           const isMissed = event.status === "missed";
                           const isOverdue = event.date < todayStr && event.status === "pending";
@@ -680,11 +672,12 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
                               </div>
                             </div>
                           );
-                        })
-                      )}
-                    </div>
-                  ))}
-                </React.Fragment>
+                          })
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               ))}
             </div>
           </div>
