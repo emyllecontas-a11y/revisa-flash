@@ -385,6 +385,15 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
       if (!row || row.length === 0) continue;
       const [dia, inicio, fim, disciplina, topico, atividade, cor] = row;
 
+      if (dia && inicio && fim && !disciplina) {
+        // Antes era só aviso amarelo e o bloco sumia em silêncio. Agora é erro vermelho.
+        errors.push(
+          `Linha ${i + 1} da aba Rotina: a Disciplina está vazia. Escreva a disciplina do bloco ` +
+            `(para Odontologia, escreva "Odontologia" na coluna Disciplina). Sem isso o bloco não seria importado.`,
+        );
+        continue;
+      }
+
       if (!dia || !inicio || !fim || !disciplina) {
         warnings.push(`Linha ${i + 1} da aba Rotina: campos obrigatórios faltando`);
         continue;

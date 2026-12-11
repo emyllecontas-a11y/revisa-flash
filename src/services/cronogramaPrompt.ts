@@ -33,7 +33,7 @@ Ainda não tenho disciplinas cadastradas no app. Use os nomes de disciplina do m
 ${disciplinas.map((d) => `- ${d}`).join("\n")}
 
 Na coluna Disciplina da aba "Temas", use SOMENTE estes nomes de disciplina. Não invente, não traduza e não abrevie nomes.
-Se um assunto do meu cronograma não se encaixar em nenhuma disciplina da lista, NÃO crie um nome novo: coloque-o numa lista "Assuntos sem disciplina" no fim da resposta para eu decidir.`;
+Se um assunto do meu cronograma não se encaixar em nenhuma disciplina da lista, NÃO o tire da tabela e NÃO troque por um assunto parecido: mantenha o assunto na aba "Temas" com o nome exatamente como está no meu cronograma e avise, no fim da resposta, que é uma disciplina nova (o app vai mostrá-la em "Conteúdos novos" para eu decidir).`;
 }
 
 /** Monta o prompt completo com a lista das disciplinas reais do app. */
@@ -47,7 +47,8 @@ Responda tudo em português do Brasil. Nas colunas Atividade, Tipo e Regra de te
 ${blocoDisciplinas(disciplinas)}
 
 REGRAS IMPORTANTES
-- Odontologia e SUS/EBSERH são grupos, NÃO são disciplinas. Nunca escreva "Odontologia", "SUS/EBSERH" ou "SUS e EBSERH" na coluna Disciplina: use a disciplina específica.
+- Odontologia e SUS/EBSERH são grupos, NÃO são disciplinas na aba "Temas". Na aba "Temas", nunca escreva "Odontologia", "SUS/EBSERH" ou "SUS e EBSERH" na coluna Disciplina: use a disciplina específica.
+- Na aba "Rotina" é diferente: "Odontologia", "SUS" e "EBSERH" SÃO permitidos na coluna Disciplina (ali só dão nome ao bloco do horário). Nunca deixe a coluna Disciplina vazia na aba "Rotina": se o bloco é de Odontologia, escreva "Odontologia" na Disciplina (e, se quiser, o detalhe na coluna Tópico).
 - As semanas começam na segunda-feira. Na aba "Temas", o "Período início" de uma semana é sempre uma segunda-feira e o "Período fim" é o domingo seguinte. Um mês começa no dia 1.
 - Pausa, almoço e fechamentos (fechamento da manhã, da tarde, do dia) são blocos da aba "Rotina" e NÃO são disciplinas. Nunca coloque esses itens na aba "Temas".
 - Tópico não é a disciplina: se meu cronograma só cita a matéria da semana (ex.: "Periodontia") e não traz um assunto específico, deixe a coluna Tópico EM BRANCO na aba "Temas". Nunca repita o nome da disciplina na coluna Tópico e nunca invente um assunto.

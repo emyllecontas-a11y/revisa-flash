@@ -59,8 +59,13 @@ describe("montarPromptCronograma: com as disciplinas reais", () => {
   });
 
   it("pede para não inventar nome e separar o que não encaixar", () => {
-    expect(prompt).toContain("NÃO crie um nome novo");
-    expect(prompt).toContain("Assuntos sem disciplina");
+    expect(prompt).toContain("NÃO o tire da tabela");
+    expect(prompt).toContain("com o nome exatamente como está no meu cronograma");
+    expect(prompt).toContain("é uma disciplina nova");
+  });
+
+  it("não manda mais jogar assunto numa lista \"Assuntos sem disciplina\"", () => {
+    expect(prompt).not.toContain("Assuntos sem disciplina");
   });
 });
 
@@ -101,6 +106,14 @@ describe.each([
 
   it("diz que Odontologia e SUS/EBSERH são grupos, não disciplinas", () => {
     expect(prompt).toContain("Odontologia e SUS/EBSERH são grupos, NÃO são disciplinas");
+  });
+
+  it("separa Rotina de Temas: Odontologia/SUS/EBSERH são permitidos na Rotina e proibidos só nos Temas", () => {
+    expect(prompt).toContain('NÃO são disciplinas na aba "Temas"');
+    expect(prompt).toContain('Na aba "Rotina" é diferente');
+    expect(prompt).toContain('"Odontologia", "SUS" e "EBSERH" SÃO permitidos na coluna Disciplina');
+    expect(prompt).toContain('Nunca deixe a coluna Disciplina vazia na aba "Rotina"');
+    expect(prompt).not.toContain('Nunca escreva "Odontologia", "SUS/EBSERH" ou "SUS e EBSERH" na coluna Disciplina: use');
   });
 
   it("diz que a semana começa na segunda-feira e o mês no dia 1", () => {

@@ -39,7 +39,7 @@ describe('apelidos', () => {
     expect(resolverApelido('Patologia')).toBe('Patologia oral');
     expect(resolverApelido('  patologia ')).toBe('Patologia oral');
     expect(resolverApelido('EMERGENCIAS MEDICAS')).toBe('Emergências');
-    expect(resolverApelido('EBSERH')).toBe('Legislação EBSERH');
+    expect(resolverApelido('EBSERH')).toBe('Legislação da EBSERH');
   });
 
   it('nome sem apelido volta como veio (só sem espaços nas pontas)', () => {

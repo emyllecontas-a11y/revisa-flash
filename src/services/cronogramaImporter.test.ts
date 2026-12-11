@@ -72,9 +72,25 @@ describe('parseCronogramaExcel', () => {
     expect(result.errors.some(e => e.toLowerCase().includes('horário inválido'))).toBe(true);
   });
 
-  it('deve gerar warning para disciplina ausente', async () => {
-    const file = createMockExcelFile([['Segunda', '07:15', '08:45', '', '', 'theory', '']]);
+  it('Rotina sem Disciplina vira erro vermelho (não mais só aviso) e o bloco não entra', async () => {
+    const file = createMockExcelFile([['Terça', '10:00', '11:00', '', '', 'theory', '']]);
     const result = await parseCronogramaExcel(file);
+    expect(result.errors.some(e => e.includes('aba Rotina') && e.includes('Disciplina está vazia'))).toBe(true);
+    expect(result.errors.some(e => e.includes('"Odontologia"'))).toBe(true);
+    expect(result.blocks.some(b => b.start_time.startsWith('10:00'))).toBe(false);
+  });
+
+  it('Rotina com "Odontologia" na Disciplina é aceita, sem erro de grupo', async () => {
+    const file = createMockExcelFile([['Segunda', '14:45', '15:30', 'Odontologia', 'Ordem por peso FGV', 'theory', '']]);
+    const result = await parseCronogramaExcel(file);
+    expect(result.errors).toEqual([]);
+    expect(result.blocks.filter(b => b.discipline === 'Odontologia')).toHaveLength(1);
+  });
+
+  it('linha da Rotina com outros campos faltando continua só como aviso', async () => {
+    const file = createMockExcelFile([['Segunda', '', '', 'Português', '', 'theory', '']]);
+    const result = await parseCronogramaExcel(file);
+    expect(result.errors).toEqual([]);
     expect(result.warnings.some(w => w.includes('obrigatório'))).toBe(true);
   });
 });
@@ -477,7 +493,7 @@ describe('aba Temas: apelidos', () => {
         { period_type: 'week', period_start: '2026-09-28', discipline: 'EBSERH' },
       ],
     }, 'u1');
-    expect(result.timelines.map(t => t.discipline)).toEqual(['Patologia oral', 'Legislação EBSERH']);
+    expect(result.timelines.map(t => t.discipline)).toEqual(['Patologia oral', 'Legislação da EBSERH']);
   });
 
   it('o conteúdo novo é calculado com o nome real, e acha a disciplina que já existe', () => {

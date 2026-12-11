@@ -51,7 +51,7 @@ export const APELIDOS_DISCIPLINA: Readonly<Record<string, string>> = {
   'Patologia': 'Patologia oral',
   'Emergências Médicas': 'Emergências',
   'Trauma Dentoalveolar': 'Traumatologia bucomaxilofacial',
-  'EBSERH': 'Legislação EBSERH',
+  'EBSERH': 'Legislação da EBSERH',
   // Com dúvida — desligados até você confirmar (tire as barras // para ligar):
   // 'Anatomia/Oclusão': 'Anatomia',
   // 'Pac. Sist. Comprometidos': 'Odontologia hospitalar',
