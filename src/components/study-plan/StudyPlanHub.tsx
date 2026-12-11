@@ -39,6 +39,7 @@ import {
 } from "./index";
 import type { WeekSchedule, DaySchedule, StudyPlanEvent } from "@/utils/generateWeekSchedule";
 import "./study-plan.css";
+import { localDateStr } from "@/utils/date";
 
 /**
  * Hook para detectar se a tela é mobile (< 768px)
@@ -129,7 +130,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [weekStart, setWeekStart] = useState<string>(() => {
     const today = new Date();
-    return getWeekStart(today).toISOString().split("T")[0];
+    return localDateStr(getWeekStart(today));
   });
   const [viewMode, setViewMode] = useState<"week" | "month">("week");
   const [monthViewDate, setMonthViewDate] = useState<Date>(new Date());
@@ -165,15 +166,15 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
       start = weekSchedule.weekStart;
       const d = new Date(start + 'T00:00:00');
       d.setDate(d.getDate() + 6);
-      end = d.toISOString().split('T')[0];
+      end = localDateStr(d);
     } else {
       // Mês: primeira e última semana do mês mostrado
       const firstWeek = getMonthWeeks(monthViewDate.getFullYear(), monthViewDate.getMonth())[0];
-      start = firstWeek.toISOString().split('T')[0];
+      start = localDateStr(firstWeek);
       const lastWeek = getMonthWeeks(monthViewDate.getFullYear(), monthViewDate.getMonth()).pop()!;
       const d = new Date(lastWeek);
       d.setDate(d.getDate() + 6);
-      end = d.toISOString().split('T')[0];
+      end = localDateStr(d);
     }
     setStatsPeriod({ start, end });
   }, [viewMode, weekSchedule, monthViewDate]);
@@ -186,7 +187,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
   }, [userId, statsPeriod.start, statsPeriod.end]);
 
   // Verifica se há pausa ativa hoje
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = localDateStr();
   const todayDate = new Date(todayStr + "T12:00:00");
   todayDate.setHours(0, 0, 0, 0);
 
@@ -206,7 +207,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
     for (let i = 0; i <= 60; i++) {
       const d = new Date(today);
       d.setDate(d.getDate() + i);
-      dates.push(d.toISOString().split("T")[0]);
+      dates.push(localDateStr(d));
     }
     return dates;
   }, []);
@@ -215,12 +216,12 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
   const navigateWeek = (delta: number) => {
     const current = new Date(weekStart + "T00:00:00");
     current.setDate(current.getDate() + delta * 7);
-    setWeekStart(current.toISOString().split("T")[0]);
+    setWeekStart(localDateStr(current));
   };
 
   const goToToday = () => {
     const today = new Date();
-    setWeekStart(getWeekStart(today).toISOString().split("T")[0]);
+    setWeekStart(localDateStr(getWeekStart(today)));
   };
 
   // Navegação de mês
@@ -287,8 +288,8 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
     const tomorrow = new Date(today);
     tomorrow.setDate(tomorrow.getDate() + 1);
     setPauseForm({
-      startDate: today.toISOString().split("T")[0],
-      endDate: tomorrow.toISOString().split("T")[0],
+      startDate: localDateStr(today),
+      endDate: localDateStr(tomorrow),
       reason: "",
     });
     setIsPauseModalOpen(true);
@@ -540,7 +541,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
               {WEEKDAY_NAMES.map((dayName, dayIdx) => {
                 const date = new Date(weekSchedule.weekStart + "T00:00:00");
                 date.setDate(date.getDate() + dayIdx);
-                const isToday = date.toISOString().split("T")[0] === todayStr;
+                const isToday = localDateStr(date) === todayStr;
                 const dayNumber = date.getDate();
                 return (
                   <div
@@ -828,11 +829,11 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
             {/* Semanas do mês */}
             <div className="grid grid-cols-7">
               {monthWeeks.map((weekStartDate, weekIdx) => {
-                const weekStartStr = weekStartDate.toISOString().split("T")[0];
+                const weekStartStr = localDateStr(weekStartDate);
                 return WEEKDAY_NAMES.map((_, dayIdx) => {
                   const cellDate = new Date(weekStartDate);
                   cellDate.setDate(cellDate.getDate() + dayIdx);
-                  const cellDateStr = cellDate.toISOString().split("T")[0];
+                  const cellDateStr = localDateStr(cellDate);
                   const isCurrentMonth = cellDate.getMonth() === monthViewDate.getMonth();
                   const isToday = cellDateStr === todayStr;
                   const isCurrentWeek = weekStartStr === weekSchedule?.weekStart;

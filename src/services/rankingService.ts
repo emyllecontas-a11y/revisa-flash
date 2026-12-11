@@ -2,6 +2,7 @@
 import { getDb } from '@/lib/db';
 import { getSupabaseWithToken } from '@/lib/supabaseClient';
 import type { UserIndicators, Medal } from '@/components/ranking/types';
+import { localDateStr } from '@/utils/date';
 
 export interface RankingUser {
   id: string;
@@ -31,7 +32,7 @@ function getPeriodos() {
   semanaInicio.setDate(agora.getDate() - dia + 1); semanaInicio.setHours(0, 0, 0, 0);
   const mesInicio = new Date(agora.getFullYear(), agora.getMonth(), 1);
 
-  const dataRefIso = hojeInicio.toISOString().split('T')[0];
+  const dataRefIso = localDateStr(hojeInicio);
 
   return {
     hojeIso: hojeInicio.toISOString(),

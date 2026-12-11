@@ -14,6 +14,7 @@ import {
   ProgressoPlayer,
   ResultadoSimulado,
 } from '@/lib/simulados-types';
+import { localDateStr } from '@/utils/date';
 
 // ============================================================
 // HELPERS
@@ -352,7 +353,7 @@ export async function finalizarSimulado(
     const simDoc = await db.simulados.findOne({ selector: { id: simuladoId } }).exec();
     const sim: any = simDoc ? simDoc.toJSON() : { titulo: 'Simulado', area: 'Não categorizada' };
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDateStr();
     const studyRecord = {
       id: crypto.randomUUID(),
       user_id: userId,

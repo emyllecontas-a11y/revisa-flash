@@ -17,6 +17,7 @@ import {
 } from "@/services/studyPlanService";
 import type { StudyTask, StudyWeeklyBlock, Weekday } from "@/types/study-plan";
 import "./study-plan.css";
+import { localDateStr } from "@/utils/date";
 
 const WEEKDAY_NAMES = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const WEEKDAY_FULL = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
@@ -94,7 +95,7 @@ export function WeeklyGridEditor({ userId, weekStart }: WeeklyGridEditorProps) {
       // Filter blocks that apply to this week (effective_from <= weekStart+6 and (no effective_until or effective_until >= weekStart))
       const weekEnd = new Date(weekStart + "T00:00:00");
       weekEnd.setDate(weekEnd.getDate() + 6);
-      const weekEndStr = weekEnd.toISOString().split("T")[0];
+      const weekEndStr = localDateStr(weekEnd);
 
       const filtered = allBlocks.filter((b) => {
         if (b.effective_from > weekEndStr) return false;

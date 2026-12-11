@@ -21,6 +21,7 @@ import {
 } from "@/services/studyPlanService";
 import type { StudyTask, StudyExtraEvent, StudyWeeklyBlock, Weekday } from "@/types/study-plan";
 import "./study-plan.css";
+import { localDateStr } from "@/utils/date";
 
 const WEEKDAY_NAMES = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const WEEKDAY_FULL = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
@@ -138,7 +139,7 @@ export function ExceptionsManager({ userId }: ExceptionsManagerProps) {
   const monthWeekStarts = useMemo(() => getMonthWeekStarts(currentMonth.getFullYear(), currentMonth.getMonth()), [currentMonth]);
 
   // Week starts como strings ISO
-  const monthWeekStartsStr = useMemo(() => monthWeekStarts.map((d) => d.toISOString().split("T")[0]), [monthWeekStarts]);
+  const monthWeekStartsStr = useMemo(() => monthWeekStarts.map((d) => localDateStr(d)), [monthWeekStarts]);
 
   // Blocos ativos para cada semana do mês (para tabela "O padrão da semana neste mês")
   const activeBlocksPerWeek = useMemo(() => {
@@ -146,7 +147,7 @@ export function ExceptionsManager({ userId }: ExceptionsManagerProps) {
     monthWeekStartsStr.forEach((weekStart) => {
       const weekEnd = new Date(weekStart + "T00:00:00");
       weekEnd.setDate(weekEnd.getDate() + 6);
-      const weekEndStr = weekEnd.toISOString().split("T")[0];
+      const weekEndStr = localDateStr(weekEnd);
 
       result[weekStart] = weeklyBlocks.filter((b) => {
         if (b.isDeleted) return false;

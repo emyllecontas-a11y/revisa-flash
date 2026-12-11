@@ -4,6 +4,7 @@ import { criarCadernoComIdFixo } from '@/services/cadernoService';
 import { garantirQuestoesLocais } from '@/services/bancoQuestoesRemoto';
 import { getLastClosedWeek, formatDDMM } from '@/utils/dateHelpers';
 import { generateWeeklyErrorNotebookId, generateCadernoQuestaoLinkId } from '@/utils/helpers';
+import { localDateStr } from '@/utils/date';
 
 // ============================================================
 // 🔒 CONCORRÊNCIA: proteção contra chamadas simultâneas no mesmo dispositivo
@@ -28,7 +29,7 @@ export async function generateWeeklyErrorNotebookIfNeeded(
 ): Promise<{ created: boolean; count: number; reason?: string }> {
   // 1. Calcular a semana fechada mais recente
   const { weekStart, weekEnd } = getLastClosedWeek(now);
-  const weekStartStr = weekStart.toISOString().split('T')[0]; // 'YYYY-MM-DD'
+  const weekStartStr = localDateStr(weekStart); // 'YYYY-MM-DD'
 
   // 2. Chave de concorrência: userId + weekStart
   const concurrencyKey = `${userId}:${weekStartStr}`;

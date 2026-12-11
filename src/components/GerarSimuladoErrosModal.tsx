@@ -7,6 +7,7 @@ import {
   erroTemDadosCompletos,
 } from '@/services/gerarSimuladoErrosService';
 import type { ErrorRecord } from '@/contexts/ErrorContext';
+import { localDateStr } from '@/utils/date';
 
 type Filtro = 'semana' | 'mes' | 'personalizado';
 
@@ -19,7 +20,7 @@ interface Props {
 }
 
 function toIsoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
+  return localDateStr(d);
 }
 
 function formatarData(iso: string): string {

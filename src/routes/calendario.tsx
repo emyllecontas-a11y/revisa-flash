@@ -28,6 +28,7 @@ import { CheckinDayPanel } from "@/components/study-rats/CheckinDayPanel";
 import { CheckinDetailViewer } from "@/components/study-rats/CheckinDetailViewer";
 import { useNavigate } from "react-router-dom";
 import type { StudyCalendarEntry } from "@/types/studyRats";
+import { localDateStr } from "@/utils/date";
 
 interface Revisao {
   id: string;
@@ -108,7 +109,7 @@ export default function CalendarioPage() {
     : null;
 
   const [formData, setFormData] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: localDateStr(),
     duration: 90,
     discipline: 'Patologia Oral e Maxilofacial',
     topic: 'Lesões fundamentais',

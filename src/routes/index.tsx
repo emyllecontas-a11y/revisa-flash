@@ -12,6 +12,7 @@ import { useAppUser } from "@/contexts/UserContext";
 import { getDb, syncWithSupabase, readLastSync } from "@/lib/db";
 import { getSupabaseWithToken } from "@/lib/supabaseClient";
 import { PlanoDiaCard } from "@/components/PlanoDiaCard";
+import { localDateStr, parseLocalDate } from "@/utils/date";
 
 interface ProximaRevisao {
   id: string;
@@ -134,15 +135,15 @@ export default function DashboardPage() {
         if (studyRecords.length > 0) {
           const datas = [...new Set(studyRecords.map(r => r.date))].sort();
           if (datas.length > 0) {
-            const hojeStr = new Date().toISOString().split('T')[0];
+            const hojeStr = localDateStr();
             let streakCount = 0;
             let dataAtual = hojeStr;
             for (let i = datas.length - 1; i >= 0; i--) {
               if (datas[i] === dataAtual) {
                 streakCount++;
-                const dataAnterior = new Date(dataAtual);
+                const dataAnterior = parseLocalDate(dataAtual);
                 dataAnterior.setDate(dataAnterior.getDate() - 1);
-                dataAtual = dataAnterior.toISOString().split('T')[0];
+                dataAtual = localDateStr(dataAnterior);
               } else break;
             }
             setStreak(streakCount);
@@ -179,7 +180,7 @@ export default function DashboardPage() {
 
         try {
           const db = await getDb();
-          const hojeStr = new Date().toISOString().split('T')[0];
+          const hojeStr = localDateStr();
           const revisoesResult = await db.revisoes.find({
             selector: { user_id: clerkUserId }
           }).exec();

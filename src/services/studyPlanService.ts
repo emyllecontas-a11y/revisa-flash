@@ -19,6 +19,7 @@ import type {
   SourceType,
   Weekday,
 } from '@/types/study-plan';
+import { localDateStr } from '@/utils/date';
 
 // Re-export types for consumers
 export type {
@@ -121,7 +122,7 @@ export async function deleteStudyTask(id: string): Promise<void> {
   // Ocorrências passadas ficam como histórico (já guardam task_name/task_color).
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
-  const hojeStr = hoje.toISOString().split('T')[0];
+  const hojeStr = localDateStr(hoje);
 
   const filhos = [
     ...(await db.study_weekly_blocks.find({
@@ -449,12 +450,12 @@ export async function updateWeeklyBlockSeriesFromToday(
   // Data de hoje (sem horário)
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
-  const hojeStr = hoje.toISOString().split('T')[0];
+  const hojeStr = localDateStr(hoje);
 
   // Ontem
   const ontem = new Date(hoje);
   ontem.setDate(ontem.getDate() - 1);
-  const ontemStr = ontem.toISOString().split('T')[0];
+  const ontemStr = localDateStr(ontem);
 
   // 1. Encerrar versão antiga: definir effective_until = ontem
   const oldUpdated = { ...original, effective_until: ontemStr, updated_at: now };
@@ -500,12 +501,12 @@ export async function closeWeeklyBlockSeriesFromToday(blockId: string): Promise<
   // Data de hoje (sem horário)
   const hoje = new Date();
   hoje.setHours(0, 0, 0, 0);
-  const hojeStr = hoje.toISOString().split('T')[0];
+  const hojeStr = localDateStr(hoje);
 
   // Ontem
   const ontem = new Date(hoje);
   ontem.setDate(ontem.getDate() - 1);
-  const ontemStr = ontem.toISOString().split('T')[0];
+  const ontemStr = localDateStr(ontem);
 
   // Encerrar versão antiga: effective_until = ontem + isDeleted = true
   const closedVersion = { ...original, effective_until: ontemStr, isDeleted: true, updated_at: now };
@@ -861,8 +862,8 @@ export async function getStudyOccurrencesForWeek(userId: string, weekStart: stri
   end.setDate(end.getDate() + 6);
   end.setHours(23, 59, 59, 999);
 
-  const startStr = start.toISOString().split('T')[0];
-  const endStr = end.toISOString().split('T')[0];
+  const startStr = localDateStr(start);
+  const endStr = localDateStr(end);
 
   return getStudyOccurrencesForDateRange(userId, startStr, endStr);
 }
@@ -1379,14 +1380,14 @@ export async function resumeStudyPlanNow(): Promise<void> {
   hoje.setHours(0, 0, 0, 0);
   const ontem = new Date(hoje);
   ontem.setDate(ontem.getDate() - 1);
-  const ontemStr = ontem.toISOString().split('T')[0];
+  const ontemStr = localDateStr(ontem);
 
   const pausas = await db.study_plan_pauses.find({
     selector: {
       user_id: userId,
       isDeleted: { $ne: true },
-      start_date: { $lte: hoje.toISOString().split('T')[0] },
-      end_date: { $gte: hoje.toISOString().split('T')[0] },
+      start_date: { $lte: localDateStr(hoje) },
+      end_date: { $gte: localDateStr(hoje) },
     },
   }).exec();
 

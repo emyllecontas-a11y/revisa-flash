@@ -22,6 +22,7 @@ import type { StudyPlanEvent, WeekSchedule } from "@/utils/generateWeekSchedule"
 import { WEEKDAY_NAMES_FULL } from "@/types/study-plan";
 import { OccurrenceModal } from "./index";
 import "./study-plan.css";
+import { localDateStr } from "@/utils/date";
 
 const WEEKDAY_NAMES = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
@@ -102,17 +103,17 @@ export function DailyListView({
   onToggleStatus,
 }: DailyListViewProps) {
   const toast = useToast();
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = localDateStr();
 
   const navigateWeek = (delta: number) => {
     const current = new Date(weekStart + "T00:00:00");
     current.setDate(current.getDate() + delta * 7);
-    onWeekChange(current.toISOString().split("T")[0]);
+    onWeekChange(localDateStr(current));
   };
 
   const goToToday = () => {
     const today = new Date();
-    onWeekChange(getWeekStart(today).toISOString().split("T")[0]);
+    onWeekChange(localDateStr(getWeekStart(today)));
   };
 
   // Flatten all events grouped by day

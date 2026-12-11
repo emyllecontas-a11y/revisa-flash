@@ -8,6 +8,7 @@ import { FSRSScheduler } from '@/lib/fsrs/scheduler';
 import type { CardState, Rating } from '@/lib/fsrs/types';
 import { enqueueOperation } from '@/services/queueService';
 import { findUserByEmail } from '@/services/clerkService';
+import { localDateStr } from '@/utils/date';
 
 // ============================================================
 // TIPOS
@@ -615,9 +616,9 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
 
   const stats = useMemo(() => {
     const totalCards = dueCards.length;
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localDateStr();
     const reviewedToday = dueCards.filter(c =>
-      c.lastReview && c.lastReview.startsWith(todayStr)
+      c.lastReview && localDateStr(new Date(c.lastReview)) === todayStr
     ).length;
     const dueCount = dueCards.length;
     const avgRetrievability = dueCards.length > 0
@@ -633,9 +634,9 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
   }, [dueCards]);
 
   const getCardsReviewedToday = useCallback(() => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = localDateStr();
     return allFlashcards.filter(c =>
-      c.lastReview && c.lastReview.startsWith(todayStr)
+      c.lastReview && localDateStr(new Date(c.lastReview)) === todayStr
     ).length;
   }, [allFlashcards]);
 

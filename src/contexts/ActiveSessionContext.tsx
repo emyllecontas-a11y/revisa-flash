@@ -9,6 +9,7 @@ import React, {
   createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode, useRef,
 } from 'react';
 import { useStudy, StudyType } from './StudyContext';
+import { localDateStr } from '@/utils/date';
 
 export type SessionStatus = 'idle' | 'running' | 'paused';
 
@@ -195,7 +196,7 @@ export const ActiveSessionProvider: React.FC<{ children: ReactNode }> = ({ child
     }
     const minutes = Math.max(1, Math.round(totalSeconds / 60)); // mínimo 1 minuto
     const dateSource = state.startedAtWallClock ? new Date(state.startedAtWallClock) : new Date();
-    const date = dateSource.toISOString().split('T')[0];
+    const date = localDateStr(dateSource);
 
     await addRecord({
       date,

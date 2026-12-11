@@ -19,6 +19,7 @@ import type {
   DaySchedule,
   StudyPlanEvent,
 } from '@/types/study-plan';
+import { localDateStr } from '@/utils/date';
 
 /**
  * Input para o motor de geração da semana
@@ -173,7 +174,7 @@ function extraAppliesOnDate(extra: StudyExtraEvent, date: Date): boolean {
 
   // week_starts contém a segunda-feira da semana da data
   const weekStart = getWeekStart(date);
-  const weekStartStr = weekStart.toISOString().split('T')[0];
+  const weekStartStr = localDateStr(weekStart);
 
   if (!extra.week_starts.includes(weekStartStr)) return false;
 
@@ -346,7 +347,7 @@ export function generateWeekSchedule(input: GenerateWeekScheduleInput): WeekSche
   for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
     const date = new Date(weekStartDate);
     date.setDate(date.getDate() + dayOffset);
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = localDateStr(date);
     const weekday = date.getDay(); // 0=Dom..6=Sáb
 
     const events: StudyPlanEvent[] = [];
@@ -447,7 +448,7 @@ export function generateWeekSchedule(input: GenerateWeekScheduleInput): WeekSche
       date: dateStr,
       dayName: dayNames[weekday],
       dayNumber: date.getDate(),
-      isToday: dateStr === today.toISOString().split('T')[0],
+      isToday: dateStr === localDateStr(today),
       isPast: date < today,
       isFuture: date > today,
       morning,

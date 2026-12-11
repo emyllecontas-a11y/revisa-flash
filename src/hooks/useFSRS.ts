@@ -5,6 +5,7 @@ import { useState, useCallback, useMemo, useEffect } from 'react';
 import { FSRSService } from '../lib/fsrs/service';
 import { CardState, Rating, FSRSStats } from '../lib/fsrs/types';
 import { getDb } from '@/lib/db';
+import { localDateStr } from '@/utils/date';
 
 export function useFSRS(userId: string | null, version: number = 0) {
   const [service, setService] = useState<FSRSService | null>(null);
@@ -75,9 +76,9 @@ export function useFSRS(userId: string | null, version: number = 0) {
   // Estatísticas derivadas
   const stats = useMemo(() => {
     const totalCards = dueCards.length;
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDateStr();
     const reviewedToday = dueCards.filter(c => 
-      c.lastReview && c.lastReview.startsWith(today)
+      c.lastReview && localDateStr(new Date(c.lastReview)) === today
     ).length;
     const dueCount = dueCards.filter(c => c.due ? new Date(c.due) <= new Date() : false).length;
     const avgRetrievability = dueCards.length > 0

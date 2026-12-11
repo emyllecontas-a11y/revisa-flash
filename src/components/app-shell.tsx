@@ -26,6 +26,7 @@ import { NotificacoesBell } from "@/components/NotificacoesBell";
 import { UserAvatar } from "@/components/ui/UserAvatar"; 
 import { NewOnboarding } from "@/components/NewOnboarding";
 import { GuidedTour } from "@/components/GuidedTour";
+import { localDateStr, parseLocalDate } from "@/utils/date";
 
 function LoadingScreen() {
   return (
@@ -204,15 +205,15 @@ function AppShellInner({
       setStreak(0);
       return;
     }
-    const hoje = new Date().toISOString().split('T')[0];
+    const hoje = localDateStr();
     let streakCount = 0;
     let dataAtual = hoje;
     for (let i = datas.length - 1; i >= 0; i--) {
       if (datas[i] === dataAtual) {
         streakCount++;
-        const dataAnterior = new Date(dataAtual);
+        const dataAnterior = parseLocalDate(dataAtual);
         dataAnterior.setDate(dataAnterior.getDate() - 1);
-        dataAtual = dataAnterior.toISOString().split('T')[0];
+        dataAtual = localDateStr(dataAnterior);
       } else {
         break;
       }
