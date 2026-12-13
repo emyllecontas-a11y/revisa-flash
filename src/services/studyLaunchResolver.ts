@@ -4,7 +4,8 @@
 // (minúsculas, sem acento, espaços colapsados), porque disciplina e tópico
 // são ligados por TEXTO, não por ID.
 
-import { chaveDisciplina } from '@/lib/cronogramaApelidos';
+import { chaveDisciplina, disciplinaDaTarefaCasaComTema } from '@/lib/cronogramaApelidos';
+import { disciplinaDaTarefa } from '@/utils/temaDoDia';
 
 /** Minúsculas, sem acentos, sem pontuação solta, espaços colapsados. */
 export function normalizar(txt: string | null | undefined): string {
@@ -96,6 +97,22 @@ export function candidatosDeTopico(evento: EventoParaAula): string[] {
       ...pedacos(evento.lessonTopic),
       ...pedacosDoTema(evento.theme),
     ]),
+  );
+}
+
+/**
+ * O evento é de Odontologia (a tarefa "Odontologia" ou qualquer disciplina do grupo:
+ * Periodontia, Cirurgia, Endodontia...)? Nesses casos o cronômetro recebe só a disciplina,
+ * sem tópico. Olha a disciplina do evento e a que foi achada no app.
+ */
+export function ehOdontologia(
+  evento: Pick<EventoParaAula, 'discipline' | 'taskName'>,
+  nomeDisciplinaAchada?: string | null,
+): boolean {
+  // "Odontologia - Teoria" (nome da tarefa) vira "Odontologia"
+  const daTarefa = evento.taskName ? disciplinaDaTarefa({ name: evento.taskName, discipline: null }) : null;
+  return [evento.discipline, daTarefa, nomeDisciplinaAchada].some(
+    (nome) => !!nome && disciplinaDaTarefaCasaComTema('Odontologia', nome),
   );
 }
 

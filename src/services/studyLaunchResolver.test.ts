@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  normalizar, acharDisciplina, acharTopico, acharDisciplinaPeloTema, candidatosDeTopico, pedacosDoTema,
+  normalizar, acharDisciplina, acharTopico, acharDisciplinaPeloTema, candidatosDeTopico, pedacosDoTema, ehOdontologia,
 } from './studyLaunchResolver';
 
 const disciplinas = [
@@ -153,5 +153,19 @@ describe('tema do calendário (ex.: semana de Periodontia na tarefa Odontologia)
     expect(
       resolverRotaAula({ discipline: 'Periodontia', taskName: 'Odontologia - Teoria', theme: 'Periodontia' }, aulasDisc),
     ).toEqual({ url: '/aulas/periodontia', nivel: 'disciplina' });
+  });
+});
+
+describe('ehOdontologia (cronômetro sem tópico)', () => {
+  it('é Odontologia: tarefa Odontologia e disciplinas do grupo', () => {
+    expect(ehOdontologia({ discipline: 'Odontologia' })).toBe(true);
+    expect(ehOdontologia({ discipline: null, taskName: 'Odontologia - Teoria' })).toBe(true);
+    expect(ehOdontologia({ discipline: 'Odontologia', taskName: 'Odontologia - Teoria' }, 'Periodontia')).toBe(true);
+    expect(ehOdontologia({ discipline: null }, 'Cirurgia')).toBe(true);
+  });
+  it('não é Odontologia: as outras disciplinas continuam com tópico', () => {
+    expect(ehOdontologia({ discipline: 'Português', taskName: 'Português - Teoria' }, 'Português')).toBe(false);
+    expect(ehOdontologia({ discipline: 'SUS', taskName: 'SUS - Teoria' }, 'SUS')).toBe(false);
+    expect(ehOdontologia({ discipline: null, taskName: null })).toBe(false);
   });
 });

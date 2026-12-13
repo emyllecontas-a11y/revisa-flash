@@ -18,6 +18,7 @@ import {
   acharDisciplinaPeloTema,
   acharTopico,
   candidatosDeTopico,
+  ehOdontologia,
   normalizar,
   resolverRotaAula,
   type AulaBasica,
@@ -147,13 +148,16 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
 
       // 3) Preenche os campos da aba Sessões (sem iniciar). Os dois modos leem
       //    disciplina/tópico/vínculo dos mesmos seletores (ActiveSessionContext).
+      //    Odontologia (Periodontia, Cirurgia...): só a disciplina, sem tópico no cronômetro.
+      //    O tópico achado continua valendo para abrir a lista de aulas.
+      const topicoNaSessao = nomeDisciplina && !ehOdontologia(event, nomeDisciplina) ? topico : "";
       session.setDiscipline(nomeDisciplina);
-      session.setTopic(nomeDisciplina ? topico : "");
+      session.setTopic(topicoNaSessao);
       session.setLink("Sem vínculo");
       if (modo === "pomodoro") {
         pomo.setTarget({
           discipline: nomeDisciplina,
-          topic: nomeDisciplina ? topico : "",
+          topic: topicoNaSessao,
           link: "Sem vínculo",
         });
       }
