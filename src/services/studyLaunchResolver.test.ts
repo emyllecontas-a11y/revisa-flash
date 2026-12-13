@@ -82,12 +82,12 @@ describe('resolverRotaAula', () => {
       nivel: 'topico',
     });
   });
-  it('acha a aula exata pelo "o que fazer hoje"', () => {
+  it('nunca escolhe uma aula: mesmo com descrição parecida, para na lista do tópico', () => {
     const r = resolverRotaAula(
       { discipline: 'Português', lessonTopic: 'Verbos', lessonDescription: 'Tempos verbais + Desinências verbais' },
       aulas,
     );
-    expect(r).toEqual({ url: '/aulas/portugues/a1', nivel: 'aula' });
+    expect(r).toEqual({ url: '/aulas/portugues/topico/verbos', nivel: 'topico' });
   });
   it('tópico que na verdade é subtópico leva ao subtópico', () => {
     expect(resolverRotaAula({ discipline: 'Português', topicName: 'Regras' }, aulas)).toEqual({

@@ -70,7 +70,7 @@ export interface EventoParaAula {
   lessonDescription?: string | null;
 }
 
-export type NivelRotaAula = "aula" | "subtopico" | "topico" | "disciplina" | "todas";
+export type NivelRotaAula = "subtopico" | "topico" | "disciplina" | "todas";
 
 export interface RotaAula {
   url: string;
@@ -99,16 +99,9 @@ function pedacos(txt: string | null | undefined): string[] {
   return Array.from(new Set([bruto, ...partes]));
 }
 
-function tituloCasaComPedaco(titulo: string, pedaco: string): boolean {
-  const t = normalizar(titulo);
-  const p = normalizar(pedaco);
-  if (p.length < 4 || t.length === 0) return false;
-  if (t === p || t.includes(p)) return true;
-  return t.length >= 6 && p.includes(t);
-}
-
 /**
- * Melhor rota possível: aula exata > subtópico > tópico > disciplina > lista de disciplinas.
+ * Melhor rota possível: subtópico > tópico > disciplina > lista de disciplinas.
+ * Nunca escolhe uma aula específica: a usuária clica na aula dentro do tópico.
  * Nunca falha: se não achar nada, devolve /aulas.
  */
 export function resolverRotaAula(evento: EventoParaAula, aulas: AulaBasica[]): RotaAula {
@@ -159,14 +152,7 @@ export function resolverRotaAula(evento: EventoParaAula, aulas: AulaBasica[]): R
     ? { url: `/aulas/${slugDisc}/topico/${slugAssunto}/${slugUrl(subNome)}`, nivel: "subtopico" }
     : null;
 
-  // 3) Aula exata: título parecido com o "o que fazer hoje"
-  const doTopico = daDisciplina.filter(
-    (a) => a.assunto === assuntoNome && (subNome === null || a.subassunto === subNome),
-  );
-  for (const p of pedacos(evento.lessonDescription)) {
-    const achada = doTopico.find((a) => tituloCasaComPedaco(a.titulo, p));
-    if (achada) return { url: `/aulas/${slugDisc}/${achada.id}`, nivel: "aula" };
-  }
-
+  // Para no tópico (ou subtópico): quem escolhe a aula é a usuária. Adivinhar a aula
+  // pelo texto do calendário levava para aulas erradas.
   return rotaSub ?? rotaTopico;
 }

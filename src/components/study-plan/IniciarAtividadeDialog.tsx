@@ -71,13 +71,12 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
   };
 
   const avisarNivel = (rota: RotaAula) => {
-    if (rota.nivel === "aula") return;
+    // Achou o tópico: abre a lista de aulas dele e a usuária escolhe a aula. Sem aviso.
+    if (rota.nivel === "topico" || rota.nivel === "subtopico") return;
     const mensagem =
-      rota.nivel === "topico" || rota.nivel === "subtopico"
-        ? "Abri a lista de aulas do tópico."
-        : rota.nivel === "disciplina"
-          ? "Não achei o tópico nas aulas; abri a disciplina."
-          : "Não achei aulas para esta atividade; abri a lista de disciplinas.";
+      rota.nivel === "disciplina"
+        ? "Não achei o tópico nas aulas; abri a disciplina."
+        : "Não achei aulas para esta atividade; abri a lista de disciplinas.";
     toast.info(mensagem, { description: "O cartão da sessão está no canto da tela." });
   };
 
@@ -225,7 +224,7 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold">Abrir aula + sessão</span>
                     <span className="block text-[11px] text-muted-foreground">
-                      Abre a aula deste tópico, com um cartão de sessão no canto da tela.
+                      Abre o tópico (lista de aulas) para você escolher, com um cartão de sessão no canto da tela.
                     </span>
                   </span>
                 </button>
