@@ -11,11 +11,14 @@ import { useErrors } from "@/contexts/ErrorContext";
 import { useActiveSession } from "@/contexts/ActiveSessionContext";
 import { usePomodoro } from "@/contexts/PomodoroContext";
 import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
-import { loadTopicsForDiscipline } from "@/services/sessionTopics";
+import { loadTopicsForDiscipline, loadTopicById } from "@/services/sessionTopics";
 import { getAulasDoUsuario } from "@/services/aulaService";
 import {
   acharDisciplina,
+  acharDisciplinaPeloTema,
   acharTopico,
+  candidatosDeTopico,
+  normalizar,
   resolverRotaAula,
   type AulaBasica,
   type RotaAula,
@@ -51,7 +54,9 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
     onStarted();
   };
 
-  const descobrirRotaAula = async (): Promise<RotaAula> => {
+  const RANK_ROTA: Record<RotaAula["nivel"], number> = { todas: 0, disciplina: 1, topico: 2, subtopico: 3 };
+
+  const descobrirRotaAula = async (nomeDisciplina: string, nomeTopico: string): Promise<RotaAula> => {
     if (!userId) return { url: "/aulas", nivel: "todas" };
     try {
       const lista = await getAulasDoUsuario(userId);
@@ -63,7 +68,14 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
         subassunto: a.subassunto?.trim() ? a.subassunto.trim() : null,
         ordem: a.ordem ?? i + 1,
       }));
-      return resolverRotaAula(event, basicas);
+      // 1) Pelo que foi achado no app (ex.: disciplina Periodontia). 2) Pelo texto do evento
+      //    (ex.: Odontologia > tópico Periodontia). Vale a rota mais específica.
+      const peloApp = nomeDisciplina
+        ? resolverRotaAula({ ...event, discipline: nomeDisciplina, topicName: nomeTopico || event.topicName }, basicas)
+        : null;
+      const peloEvento = resolverRotaAula(event, basicas);
+      if (!peloApp) return peloEvento;
+      return RANK_ROTA[peloApp.nivel] >= RANK_ROTA[peloEvento.nivel] ? peloApp : peloEvento;
     } catch (err) {
       console.error("[IniciarAtividade] Erro ao carregar aulas:", err);
       return { url: "/aulas", nivel: "todas" };
@@ -83,22 +95,47 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
   const preparar = async (modo: Modo) => {
     setPreparando(true);
     try {
-      // 1) Disciplina (casamento por nome normalizado)
-      const nomeDisc = event.discipline || event.taskName;
-      const disc = acharDisciplina(nomeDisc, disciplines);
+      // 1) Disciplina e tópico, da fonte mais segura para a menos segura:
+      //    a) tópico ligado ao evento (traz a disciplina dele junto);
+      //    b) tema do calendário que é o nome de uma disciplina cadastrada (ex.: Periodontia);
+      //    c) disciplina da tarefa (ex.: Odontologia), casada por nome normalizado.
+      let disc: (typeof disciplines)[number] | null = null;
+      let topico = "";
+      if (event.topicId && userId) {
+        try {
+          const ligado = await loadTopicById(event.topicId);
+          const d = ligado ? disciplines.find((x) => x.id === ligado.disciplineId) : undefined;
+          if (ligado && d) {
+            disc = d;
+            topico = ligado.name;
+          }
+        } catch (err) {
+          console.error("[IniciarAtividade] Erro ao buscar o tópico ligado:", err);
+        }
+      }
+      if (!disc) disc = acharDisciplinaPeloTema(event.theme, disciplines);
+      if (!disc) disc = acharDisciplina(event.discipline || event.taskName, disciplines);
 
       // 2) Tópico: tenta achar o cadastrado; se não achar, usa o texto do evento
-      const textoTopico = event.topicName || event.lessonTopic || "";
-      let topico = textoTopico;
-      if (disc && userId) {
+      //    (menos o que é só o nome da própria disciplina).
+      const candidatos = candidatosDeTopico(event);
+      if (!topico && disc && userId) {
         try {
           const lista = await loadTopicsForDiscipline(disc.id, userId);
-          const achado =
-            acharTopico(event.topicName, lista) ?? acharTopico(event.lessonTopic, lista);
-          if (achado) topico = achado.name;
+          for (const texto of candidatos) {
+            const achado = acharTopico(texto, lista);
+            if (achado) {
+              topico = achado.name;
+              break;
+            }
+          }
         } catch (err) {
           console.error("[IniciarAtividade] Erro ao carregar tópicos:", err);
         }
+      }
+      if (!topico) {
+        topico =
+          candidatos.find((c) => !disc || normalizar(c) !== normalizar(disc.name)) ?? "";
       }
 
       const nomeDisciplina = disc?.name ?? "";
@@ -129,7 +166,7 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
 
       if (acao === "aula") {
         // Abre a aula e deixa o cartão flutuante (parado) acompanhando a usuária
-        const rota = await descobrirRotaAula();
+        const rota = await descobrirRotaAula(nomeDisciplina, topico);
         launch.openCard(modo);
         avisarNivel(rota);
         navigate(rota.url);

@@ -4,6 +4,8 @@
 // (minúsculas, sem acento, espaços colapsados), porque disciplina e tópico
 // são ligados por TEXTO, não por ID.
 
+import { chaveDisciplina } from '@/lib/cronogramaApelidos';
+
 /** Minúsculas, sem acentos, sem pontuação solta, espaços colapsados. */
 export function normalizar(txt: string | null | undefined): string {
   return (txt ?? '')
@@ -68,6 +70,51 @@ export interface EventoParaAula {
   topicName?: string | null;
   lessonTopic?: string | null;
   lessonDescription?: string | null;
+  /** Tema do cartão no calendário (ex.: "Periodontia"). */
+  theme?: string | null;
+}
+
+/**
+ * Pedaços do tema do calendário, só a parte do assunto: "Periodontia, Cirurgia" vira
+ * ["Periodontia", "Cirurgia"] e "Verbos — Tempos verbais" vira ["Verbos"].
+ */
+export function pedacosDoTema(theme: string | null | undefined): string[] {
+  const bruto = (theme ?? "").trim();
+  if (!bruto) return [];
+  const partes = bruto
+    .split(/\s*(?:\+|;|,|\/|\n)\s*/)
+    .map((p) => p.split(/\s[—–]\s/)[0].trim())
+    .filter(Boolean);
+  return Array.from(new Set(partes));
+}
+
+/** Textos do evento que podem ser o tópico, do mais específico para o mais geral. */
+export function candidatosDeTopico(evento: EventoParaAula): string[] {
+  return Array.from(
+    new Set([
+      ...pedacos(evento.topicName),
+      ...pedacos(evento.lessonTopic),
+      ...pedacosDoTema(evento.theme),
+    ]),
+  );
+}
+
+/**
+ * O tema do calendário é o NOME de uma disciplina cadastrada (ex.: tarefa "Odontologia - Teoria"
+ * com tema "Periodontia")? Só aceita nome igual (depois dos apelidos): sem "contém", porque
+ * nomes curtos (SUS, ATM) casariam com qualquer palavra parecida.
+ */
+export function acharDisciplinaPeloTema<T extends { name: string }>(
+  theme: string | null | undefined,
+  disciplinas: T[],
+): T | null {
+  for (const parte of pedacosDoTema(theme)) {
+    const chave = chaveDisciplina(parte);
+    if (!chave) continue;
+    const achada = disciplinas.find((d) => chaveDisciplina(d.name) === chave);
+    if (achada) return achada;
+  }
+  return null;
 }
 
 export type NivelRotaAula = "subtopico" | "topico" | "disciplina" | "todas";
@@ -130,8 +177,7 @@ export function resolverRotaAula(evento: EventoParaAula, aulas: AulaBasica[]): R
 
   let assuntoNome: string | null = null;
   let subNome: string | null = null;
-  const candidatos = [...pedacos(evento.topicName), ...pedacos(evento.lessonTopic)];
-  for (const texto of candidatos) {
+  for (const texto of candidatosDeTopico(evento)) {
     const a = acharTopico(texto, assuntos);
     if (a) {
       assuntoNome = a.name;

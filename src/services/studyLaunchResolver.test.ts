@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { normalizar, acharDisciplina, acharTopico } from './studyLaunchResolver';
+import {
+  normalizar, acharDisciplina, acharTopico, acharDisciplinaPeloTema, candidatosDeTopico, pedacosDoTema,
+} from './studyLaunchResolver';
 
 const disciplinas = [
   { id: '1', name: 'Português' },
@@ -99,5 +101,57 @@ describe('resolverRotaAula', () => {
     expect(resolverRotaAula({ taskName: 'Matemática', topicName: 'Frações' }, aulas).url).toBe(
       '/aulas/matematica/topico/fracoes',
     );
+  });
+});
+
+describe('tema do calendário (ex.: semana de Periodontia na tarefa Odontologia)', () => {
+  const disc = [
+    { id: '1', name: 'Odontologia' },
+    { id: '2', name: 'Periodontia' },
+    { id: '3', name: 'SUS' },
+  ];
+
+  it('pedacosDoTema separa as matérias e tira a descrição depois do traço', () => {
+    expect(pedacosDoTema('Periodontia, Cirurgia')).toEqual(['Periodontia', 'Cirurgia']);
+    expect(pedacosDoTema('Verbos — Tempos verbais; Crase — Regras')).toEqual(['Verbos', 'Crase']);
+    expect(pedacosDoTema('')).toEqual([]);
+    expect(pedacosDoTema(null)).toEqual([]);
+  });
+
+  it('candidatosDeTopico põe o tópico do evento antes do tema', () => {
+    expect(
+      candidatosDeTopico({ topicName: 'Anatomia do Periodonto', lessonTopic: null, theme: 'Periodontia' }),
+    ).toEqual(['Anatomia do Periodonto', 'Periodontia']);
+  });
+
+  it('acha a disciplina cadastrada pelo nome do tema', () => {
+    expect(acharDisciplinaPeloTema('Periodontia', disc)?.id).toBe('2');
+    expect(acharDisciplinaPeloTema('periodontia, Cirurgia', disc)?.id).toBe('2');
+  });
+
+  it('não casa por "contém": tema Sustentabilidade não vira SUS', () => {
+    expect(acharDisciplinaPeloTema('Sustentabilidade', disc)).toBeNull();
+    expect(acharDisciplinaPeloTema('', disc)).toBeNull();
+  });
+
+  const aulasOdonto: AulaBasica[] = [
+    { id: 'p1', titulo: 'Anatomia do periodonto', disciplina: 'Odontologia', assunto: 'Periodontia', subassunto: null, ordem: 1 },
+    { id: 'p2', titulo: 'Gengivite', disciplina: 'Odontologia', assunto: 'Periodontia', subassunto: null, ordem: 2 },
+    { id: 'c1', titulo: 'Exodontia', disciplina: 'Odontologia', assunto: 'Cirurgia', subassunto: null, ordem: 1 },
+  ];
+
+  it('Odontologia > tópico Periodontia: abre o tópico Periodontia pelo tema', () => {
+    expect(
+      resolverRotaAula({ discipline: 'Odontologia', taskName: 'Odontologia - Teoria', theme: 'Periodontia' }, aulasOdonto),
+    ).toEqual({ url: '/aulas/odontologia/topico/periodontia', nivel: 'topico' });
+  });
+
+  it('Periodontia como disciplina própria das aulas: abre a disciplina Periodontia', () => {
+    const aulasDisc: AulaBasica[] = [
+      { id: 'x1', titulo: 'Gengivite', disciplina: 'Periodontia', assunto: 'Geral', subassunto: null, ordem: 1 },
+    ];
+    expect(
+      resolverRotaAula({ discipline: 'Periodontia', taskName: 'Odontologia - Teoria', theme: 'Periodontia' }, aulasDisc),
+    ).toEqual({ url: '/aulas/periodontia', nivel: 'disciplina' });
   });
 });

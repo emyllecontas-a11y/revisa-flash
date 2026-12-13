@@ -35,3 +35,19 @@ export async function loadTopicsForDiscipline(
     })
     .sort((a: TopicItem, b: TopicItem) => a.order - b.order);
 }
+
+export interface LinkedTopic {
+  id: string;
+  name: string;
+  disciplineId: string;
+}
+
+/** Um tópico pelo id (o vínculo que o calendário guarda em `topicId`). null se não existir. */
+export async function loadTopicById(topicId: string): Promise<LinkedTopic | null> {
+  const db = await getDb();
+  const doc = await db.topics.findOne({ selector: { id: topicId } }).exec();
+  if (!doc) return null;
+  const j = doc.toJSON() as any;
+  if (j.isDeleted || !j.discipline_id) return null;
+  return { id: j.id as string, name: j.name as string, disciplineId: j.discipline_id as string };
+}
