@@ -11,6 +11,7 @@ import { PomodoroSettings } from "@/components/PomodoroSettings";
 import { MusicPlayer } from "@/components/MusicPlayer";
 import { useToast } from "@/hooks/useToast";
 import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
+import { useFinalizarComOrigem } from "@/hooks/useFinalizarComOrigem";
 
 const PHRASES = [
   "Um bloco de foco por vez. É assim que a aprovação se constrói.",
@@ -184,6 +185,7 @@ export function PomodoroControls() {
   const session = useActiveSession();
   const toast = useToast();
   const launch = useStudyLaunch();
+  const finalizarComOrigem = useFinalizarComOrigem();
 
   const [stopOpen, setStopOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -253,12 +255,18 @@ export function PomodoroControls() {
 
   const handleSaveAndStop = async () => {
     setStopping(true);
+    let salvo: { disciplina: string; minutos: number } | null = null;
     try {
-      const minutes = focusedMin;
-      await pomo.stopFocus(true);
+      // Lê a disciplina ANTES de parar (parar zera o estado)
+      const disciplina = session.discipline;
+      // stopFocus devolve os minutos que de fato foram gravados
+      const minutes = await pomo.stopFocus(true);
       pausedByModal.current = false;
       setStopOpen(false);
-      toast.success(`Foco salvo: ${minutes} min.`);
+      if (minutes >= 1) {
+        toast.success(`Foco salvo: ${minutes} min.`);
+        salvo = { disciplina, minutos: minutes };
+      }
     } catch (err) {
       console.error(err);
       toast.error("Não foi possível salvar o foco.", {
@@ -267,6 +275,8 @@ export function PomodoroControls() {
     } finally {
       setStopping(false);
     }
+    // Só o "Parar" marca como Feita e oferece o check-in (o fim natural de um ciclo não)
+    if (salvo) await finalizarComOrigem(salvo);
   };
 
   const handleDiscard = async () => {

@@ -55,6 +55,10 @@ interface StudyLaunchContextType {
   setCardMinimized: (v: boolean) => void;
   setPendingCheckin: (p: PendingCheckin) => void;
   clearPendingCheckin: () => void;
+  /** Pergunta "Fazer check-in na Comunidade?" aberta (só em memória: não volta ao recarregar). */
+  checkinPromptOpen: boolean;
+  openCheckinPrompt: () => void;
+  closeCheckinPrompt: () => void;
 }
 
 const StudyLaunchContext = createContext<StudyLaunchContextType | undefined>(undefined);
@@ -116,6 +120,7 @@ export const StudyLaunchProvider: React.FC<{ children: ReactNode }> = ({ childre
     typeof window !== 'undefined' ? localStorage.getItem('revisaflash_user_id') : null,
   );
   const [state, setState] = useState<LaunchState>(initialState);
+  const [checkinPromptOpen, setCheckinPromptOpen] = useState(false);
   const loadedRef = useRef(false);
 
   useEffect(() => {
@@ -157,6 +162,9 @@ export const StudyLaunchProvider: React.FC<{ children: ReactNode }> = ({ childre
     setState(prev => (prev.pendingCheckin ? { ...prev, pendingCheckin: null } : prev));
   }, []);
 
+  const openCheckinPrompt = useCallback(() => setCheckinPromptOpen(true), []);
+  const closeCheckinPrompt = useCallback(() => setCheckinPromptOpen(false), []);
+
   const value = useMemo<StudyLaunchContextType>(() => ({
     origin: state.origin,
     pendingCheckin: state.pendingCheckin,
@@ -170,9 +178,13 @@ export const StudyLaunchProvider: React.FC<{ children: ReactNode }> = ({ childre
     setCardMinimized,
     setPendingCheckin,
     clearPendingCheckin,
+    checkinPromptOpen,
+    openCheckinPrompt,
+    closeCheckinPrompt,
   }), [
     state.origin, state.pendingCheckin, state.cardOpen, state.cardMode, state.cardMinimized,
     setOrigin, clearOrigin, openCard, closeCard, setCardMinimized, setPendingCheckin, clearPendingCheckin,
+    checkinPromptOpen, openCheckinPrompt, closeCheckinPrompt,
   ]);
 
   return <StudyLaunchContext.Provider value={value}>{children}</StudyLaunchContext.Provider>;

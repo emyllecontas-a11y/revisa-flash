@@ -53,7 +53,8 @@ interface ActiveSessionContextType {
   pause: () => void;
   resume: () => void;
   cancel: () => void;
-  finalize: (opts: FinalizeOptions) => Promise<void>;
+  /** Salva a sessão e devolve os minutos gravados (arredondado, mínimo 1). */
+  finalize: (opts: FinalizeOptions) => Promise<number>;
 }
 
 const ActiveSessionContext = createContext<ActiveSessionContextType | undefined>(undefined);
@@ -209,6 +210,7 @@ export const ActiveSessionProvider: React.FC<{ children: ReactNode }> = ({ child
     });
 
     setState(initialState);
+    return minutes;
   }, [state, addRecord]);
 
   const setDiscipline = useCallback((v: string) => setState(p => ({ ...p, discipline: v })), []);

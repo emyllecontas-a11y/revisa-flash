@@ -9,6 +9,7 @@ import Login from "./routes/login";
 
 import { ClerkProtectedRoute } from "./components/ClerkProtectedRoute";
 import { FloatingSessionCard } from "./components/FloatingSessionCard";
+import { CheckinPromptDialog } from "./components/CheckinPromptDialog";
 
 // ---------------------------------------------------------------------------
 // CARREGAMENTO SOB DEMANDA (code-splitting)
@@ -58,6 +59,7 @@ function RaizComCartao() {
     <>
       <Outlet />
       <FloatingSessionCard />
+      <CheckinPromptDialog />
     </>
   );
 }

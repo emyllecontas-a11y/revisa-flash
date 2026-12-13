@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useSearchParams } from "react-router-dom";
 import { Bookmark, BookOpen, CalendarCheck, Camera, ChevronLeft, Clock, Flame, Heart, Lightbulb, MessageCircle, MoreHorizontal, X } from "lucide-react";
 import { useStudyFeed, useStories, invalidateStudyFeedCache, useStudyProfile } from "@/hooks/useStudyRats";
 import { useStudyRatsCheckins } from "@/contexts/StudyRatsContext";
@@ -12,6 +13,7 @@ import { StudyRatsStyles } from "./StudyRatsStyles";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { NovaPublicacaoModal } from "./NovaPublicacaoModal";
 import { useAppUser } from "@/contexts/UserContext";
+import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
 import { StudyRatsPerfil } from "./StudyRatsPerfil";
 import type { StudyPost, StudyStory, StudyComment, StudyAuthor } from "@/types/studyRats";
 
@@ -24,6 +26,33 @@ export function StudyRatsFeed() {
   const [criando, setCriando] = useState<"checkin" | "post" | "escolher" | null>(null);
   const [trendingPosts, setTrendingPosts] = useState<StudyPost[]>([]);
   const [feedError, setFeedError] = useState<string | null>(null);
+
+  // Check-in vindo do fim de uma sessão de estudo (?checkin=1&materia=...&min=...)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { pendingCheckin } = useStudyLaunch();
+  const [checkinInicial, setCheckinInicial] = useState<{ materia?: string; duracaoMin?: number } | null>(null);
+
+  useEffect(() => {
+    if (searchParams.get("checkin") !== "1") return;
+
+    const materiaUrl = searchParams.get("materia")?.trim() || undefined;
+    const minUrl = Number(searchParams.get("min"));
+    const minValido = Number.isFinite(minUrl) && minUrl > 0 ? Math.round(minUrl) : undefined;
+
+    // Plano B: se faltar algo na URL, usa o check-in pendente guardado ao finalizar a sessão
+    setCheckinInicial({
+      materia: materiaUrl ?? (pendingCheckin?.materia || undefined),
+      duracaoMin: minValido ?? pendingCheckin?.minutes,
+    });
+    setCriando("checkin");
+
+    // Limpa os parâmetros para o modal não reabrir ao recarregar a página
+    const proximos = new URLSearchParams(searchParams);
+    proximos.delete("checkin");
+    proximos.delete("materia");
+    proximos.delete("min");
+    setSearchParams(proximos, { replace: true });
+  }, [searchParams, setSearchParams, pendingCheckin]);
 
   // Estados para navegação Feed ↔ Perfil
   const [view, setView] = useState<"feed" | "perfil">("feed");
@@ -485,7 +514,9 @@ export function StudyRatsFeed() {
       {(criando || editando) && (
         <NovaPublicacaoModal
           tipoInicial={criando === "escolher" || criando === null ? undefined : criando}
-          onClose={() => { setCriando(null); setEditando(null); }}
+          initialMateria={criando === "checkin" ? checkinInicial?.materia : undefined}
+          initialDuracaoMin={criando === "checkin" ? checkinInicial?.duracaoMin : undefined}
+          onClose={() => { setCriando(null); setEditando(null); setCheckinInicial(null); }}
           onPublicado={() => {
             refresh();
             refreshStories();

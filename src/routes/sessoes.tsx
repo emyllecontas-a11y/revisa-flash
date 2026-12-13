@@ -17,6 +17,7 @@ import { useStudy } from "@/contexts/StudyContext";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
+import { useFinalizarComOrigem } from "@/hooks/useFinalizarComOrigem";
 import { loadTopicsForDiscipline } from "@/services/sessionTopics";
 import { getDb } from "@/lib/db";
 import type { StudyType, StudyRecord } from "@/contexts/StudyContext";
@@ -209,6 +210,7 @@ export default function SessoesPage() {
   const toast = useToast();
   const pomo = usePomodoro();
   const launch = useStudyLaunch();
+  const finalizarComOrigem = useFinalizarComOrigem();
 
   // ===== Qual modo está na tela: Cronômetro livre ou Pomodoro =====
   const [view, setView] = useState<"livre" | "pomodoro">(() => {
@@ -413,8 +415,12 @@ export default function SessoesPage() {
 
   const handleConfirmFinalize = async () => {
     setSaving(true);
+    let salva: { disciplina: string; minutos: number } | null = null;
     try {
-      await session.finalize({ type: finalType, observations: finalObs.trim() || undefined });
+      // Lê a disciplina ANTES de finalizar (finalize zera a sessão)
+      const disciplina = session.discipline;
+      const minutos = await session.finalize({ type: finalType, observations: finalObs.trim() || undefined });
+      salva = { disciplina, minutos };
       toast.success("Sessão salva com sucesso!");
       setModalFinalizar(false);
     } catch (err) {
@@ -425,6 +431,8 @@ export default function SessoesPage() {
     } finally {
       setSaving(false);
     }
+    // Só depois de salvar: marca a atividade do calendário como Feita e oferece o check-in
+    if (salva) await finalizarComOrigem(salva);
   };
 
   // ===== Handlers do registro manual =====

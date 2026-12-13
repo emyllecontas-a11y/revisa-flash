@@ -8,6 +8,8 @@ import { invalidateStudyFeedCache } from "@/hooks/useStudyRats";
 import { STUDY_RATS } from "@/constants";
 import { fmtDuracao } from "@/utils/studyRatsFormat";
 import { uid } from "@/utils/helpers";
+import { acharDisciplina } from "@/services/studyLaunchResolver";
+import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
 import type { StudyPost } from "@/types/studyRats";
 
 type TipoPublicacao = "checkin" | "post";
@@ -19,6 +21,10 @@ interface NovaPublicacaoModalProps {
   onPublicado?: () => void;
   tipoInicial?: TipoPublicacao | "escolher";
   editPost?: StudyPost | null;
+  /** Check-in vindo de uma sessão de estudo: matéria já escolhida (casada pelo nome, sem acento/maiúscula). */
+  initialMateria?: string;
+  /** Check-in vindo de uma sessão de estudo: duração exata em minutos (limitada ao máximo permitido). */
+  initialDuracaoMin?: number;
 }
 
 interface Disciplina {
@@ -26,14 +32,25 @@ interface Disciplina {
   name: string;
 }
 
-export function NovaPublicacaoModal({ onClose, onPublicado, tipoInicial, editPost }: NovaPublicacaoModalProps) {
+export function NovaPublicacaoModal({ onClose, onPublicado, tipoInicial, editPost, initialMateria, initialDuracaoMin }: NovaPublicacaoModalProps) {
   const isEditing = !!editPost;
+  const { clearPendingCheckin } = useStudyLaunch();
+
+  // Duração exata vinda da sessão (ex.: 37 min), limitada ao máximo permitido
+  const duracaoInicialExata =
+    !isEditing && typeof initialDuracaoMin === "number" && Number.isFinite(initialDuracaoMin) && initialDuracaoMin > 0
+      ? Math.min(STUDY_RATS.LIMITES.MAX_DURACAO_MIN, Math.max(1, Math.round(initialDuracaoMin)))
+      : null;
+  // Só no modo "vindo da sessão" o controle aceita qualquer minuto; sem a prop, fica igual a antes.
+  const duracaoFlexivel = duracaoInicialExata !== null;
+  // O máximo do controle é fixado na abertura (se ele acompanhasse o valor, o controle pularia ao arrastar)
+  const [maxControleDuracao] = useState(() => Math.max(300, duracaoInicialExata ?? 0));
   const [tipo, setTipo] = useState<TipoPublicacao | "escolher" | undefined>(isEditing ? editPost?.kind : (tipoInicial === "escolher" ? undefined : tipoInicial));
   const [fotos, setFotos] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [materia, setMateria] = useState<string>(isEditing && editPost?.kind === "checkin" ? editPost?.subject ?? "" : "");
   const [categoria, setCategoria] = useState<Categoria>(isEditing && editPost?.kind === "post" ? (editPost?.category as Categoria) : "study_tip");
-  const [duracao, setDuracao] = useState(isEditing && editPost?.kind === "checkin" ? editPost?.durationMin : 60);
+  const [duracao, setDuracao] = useState(isEditing && editPost?.kind === "checkin" ? editPost?.durationMin : (duracaoInicialExata ?? 60));
   const [legenda, setLegenda] = useState(isEditing ? (editPost?.caption ?? "") : "");
   const [destino, setDestino] = useState<Destino>(isEditing ? (editPost?.inFeed ? "feed" : "story") : "feed");
   const [disciplinas, setDisciplinas] = useState<Disciplina[]>([]);
@@ -133,11 +150,13 @@ export function NovaPublicacaoModal({ onClose, onPublicado, tipoInicial, editPos
   }, [userId]);
 
   // Pré-seleciona a primeira disciplina quando a lista chega (sem refazer a busca)
+  // (se veio uma matéria da sessão de estudo e ela casar com a lista, usa essa; senão, a primeira)
   useEffect(() => {
     if (!materia && disciplinas.length > 0) {
-      setMateria(disciplinas[0].name);
+      const casada = initialMateria ? acharDisciplina(initialMateria, disciplinas) : null;
+      setMateria((casada ?? disciplinas[0]).name);
     }
-  }, [disciplinas, materia]);
+  }, [disciplinas, materia, initialMateria]);
 
   // Limpar previews e stream ao fechar
   useEffect(() => {
@@ -350,6 +369,8 @@ export function NovaPublicacaoModal({ onClose, onPublicado, tipoInicial, editPos
       }
 
       invalidateStudyFeedCache();
+      // Publicou o check-in: o check-in pendente da sessão de estudo já foi atendido
+      if (!isEditing && tipo === "checkin") clearPendingCheckin();
       onPublicado?.();
       onClose();
     } catch (err) {
@@ -358,7 +379,7 @@ export function NovaPublicacaoModal({ onClose, onPublicado, tipoInicial, editPos
     } finally {
       setPublicando(false);
     }
-  }, [tipo, podePublicar, publicando, userId, isEditing, editPost, updateCheckin, materia, duracao, legenda, categoria, fotos, destino, createCheckin, createPost, onPublicado, onClose]);
+  }, [tipo, podePublicar, publicando, userId, isEditing, editPost, updateCheckin, materia, duracao, legenda, categoria, fotos, destino, createCheckin, createPost, onPublicado, onClose, clearPendingCheckin]);
 
   // Renderização
   if (!tipo) {
@@ -550,9 +571,37 @@ export function NovaPublicacaoModal({ onClose, onPublicado, tipoInicial, editPos
               {/* Duração */}
               <label className="flex items-center gap-3 text-sm text-foreground">
                 <Clock className="h-4 w-4 text-accent" /> Tempo
-                <input type="range" min={15} max={300} step={15} value={duracao} onChange={(e) => setDuracao(+e.target.value)} className="flex-1 accent-[var(--accent)]" disabled={publicando} />
+                <input
+                  type="range"
+                  min={duracaoFlexivel ? 1 : 15}
+                  max={duracaoFlexivel ? maxControleDuracao : 300}
+                  step={duracaoFlexivel ? 1 : 15}
+                  value={duracao}
+                  onChange={(e) => setDuracao(+e.target.value)}
+                  className="flex-1 accent-[var(--accent)]"
+                  disabled={publicando}
+                />
                 <b className="w-16 text-right">{fmtDuracao(duracao)}</b>
               </label>
+              {duracaoFlexivel && (
+                <label className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
+                  Minutos
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={STUDY_RATS.LIMITES.MAX_DURACAO_MIN}
+                    step={1}
+                    value={duracao}
+                    onChange={(e) => {
+                      const n = Math.round(Number(e.target.value));
+                      setDuracao(Number.isFinite(n) ? Math.min(STUDY_RATS.LIMITES.MAX_DURACAO_MIN, Math.max(0, n)) : 0);
+                    }}
+                    className="w-20 rounded-lg border border-input bg-background px-2 py-1 text-right text-sm text-foreground"
+                    disabled={publicando}
+                  />
+                </label>
+              )}
 
               {/* Legenda */}
               <textarea

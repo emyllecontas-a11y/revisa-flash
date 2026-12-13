@@ -12,6 +12,7 @@ import { usePomodoro, MODE_LABEL, formatClock } from "@/contexts/PomodoroContext
 import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
+import { useFinalizarComOrigem } from "@/hooks/useFinalizarComOrigem";
 import { FinalizarSessaoDialog } from "@/components/FinalizarSessaoDialog";
 import type { StudyType } from "@/contexts/StudyContext";
 
@@ -31,6 +32,7 @@ export function FloatingSessionCard() {
   const session = useActiveSession();
   const pomo = usePomodoro();
   const launch = useStudyLaunch();
+  const finalizarComOrigem = useFinalizarComOrigem();
 
   const [finalizarOpen, setFinalizarOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -132,22 +134,33 @@ export function FloatingSessionCard() {
       cancelText: "Voltar",
     });
     if (!ok) return;
+    let salvo: { disciplina: string; minutos: number } | null = null;
     try {
-      await pomo.stopFocus(true);
+      // Lê a disciplina ANTES de parar (parar zera o estado)
+      const disciplina = session.discipline;
+      const gravados = await pomo.stopFocus(true);
       launch.closeCard();
-      toast.success(`Foco salvo: ${minutos} min.`);
+      if (gravados >= 1) {
+        toast.success(`Foco salvo: ${gravados} min.`);
+        salvo = { disciplina, minutos: gravados };
+      }
     } catch (err) {
       console.error(err);
       toast.error("Não foi possível salvar o foco.", {
         description: "Tente novamente. O tempo continua guardado.",
       });
     }
+    if (salvo) await finalizarComOrigem(salvo);
   };
 
   const handleConfirmFinalizar = async (type: StudyType, observations?: string) => {
     setSaving(true);
+    let salva: { disciplina: string; minutos: number } | null = null;
     try {
-      await session.finalize({ type, observations });
+      // Lê a disciplina ANTES de finalizar (finalize zera a sessão)
+      const disciplina = session.discipline;
+      const minutos = await session.finalize({ type, observations });
+      salva = { disciplina, minutos };
       toast.success("Sessão salva com sucesso!");
       setFinalizarOpen(false);
       launch.closeCard();
@@ -159,6 +172,7 @@ export function FloatingSessionCard() {
     } finally {
       setSaving(false);
     }
+    if (salva) await finalizarComOrigem(salva);
   };
 
   // ---------- Visual ----------

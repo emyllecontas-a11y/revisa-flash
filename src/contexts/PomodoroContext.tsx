@@ -345,7 +345,8 @@ interface PomodoroContextType {
   resume: () => void;
   cancel: () => void;
   skipCycle: () => void;   // NOVO
-  stopFocus: (save: boolean) => Promise<void>;
+  /** Encerra o foco. Devolve os minutos gravados (0 se descartou ou se deu menos de 1 min). */
+  stopFocus: (save: boolean) => Promise<number>;
   setStudyType: (t: StudyType) => void;
   setTarget: (info: PomodoroStartInfo) => void;
   updateSettings: (partial: Partial<PomodoroSettings>) => void;
@@ -528,7 +529,8 @@ export const PomodoroProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const stopFocus = useCallback(async (save: boolean) => {
     const s = stateRef.current;
-    if (s.status === 'idle') return;
+    if (s.status === 'idle') return 0;
+    let savedMinutes = 0;
     if (s.mode === 'focus' && save) {
       const remaining = computeRemaining(s, Date.now());
       const elapsed = Math.max(0, s.totalSeconds - remaining);
@@ -543,9 +545,11 @@ export const PomodoroProvider: React.FC<{ children: ReactNode }> = ({ children }
           source: s.link || undefined,
           observations: 'Pomodoro',
         });
+        savedMinutes = minutes;
       }
     }
     setState(prev => resetToIdle(prev));
+    return savedMinutes;
   }, [addRecord]);
 
   const setStudyType = useCallback((t: StudyType) => {
