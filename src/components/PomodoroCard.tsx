@@ -225,6 +225,7 @@ export function PomodoroControls() {
   const handleStopClick = () => {
     if (!isFocus) {
       pomo.cancel();
+      launch.clearOrigin(); // encerrou na pausa: não deixa a origem presa para a próxima sessão
       return;
     }
     if (running) {
