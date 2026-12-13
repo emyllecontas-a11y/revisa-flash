@@ -18,8 +18,10 @@ import type {
   WeekSchedule,
   DaySchedule,
   StudyPlanEvent,
+  StudyDailyLesson,
 } from '@/types/study-plan';
 import { localDateStr } from '@/utils/date';
+import { resolverTemaDoDia, type TemaDoDia } from '@/utils/temaDoDia';
 
 /**
  * Input para o motor de geração da semana
@@ -33,108 +35,7 @@ export interface GenerateWeekScheduleInput {
   occurrences: StudyOccurrence[]; // overrides individuais (status, override_theme, exclusão)
   pauses?: StudyPlanPause[]; // pausas do plano (ETAPA 7) - suprime ocorrências no intervalo
   topics?: Map<string, string>; // topic_id -> topic_name (opcional, para resolver nome do tópico)
-}
-
-/**
- * Resolve o tema para uma ocorrência baseado na theme_rule da task
- * Reutiliza a lógica do service (decisão P1: tema persistido NÃO é fonte de verdade)
- */
-function resolveThemeForOccurrence(
-  task: StudyTask,
-  occurrenceDate: string,
-  themeTimelines: StudyThemeTimeline[]
-): string {
-  const { theme_rule } = task;
-
-  if (theme_rule === 'none') return '';
-  if (theme_rule === 'all') {
-    // União ordenada e deduplicada de todos os temas de todas as timelines
-    const allThemes = themeTimelines.flatMap((t) => t.themes);
-    return [...new Set(allThemes)].join(', ');
-  }
-
-  // theme_rule === 'period'
-  const occDate = new Date(occurrenceDate + 'T12:00:00');
-
-  // Prioridade: semana > mês (period_start == segunda da semana tem prioridade sobre mês da data)
-  let matchedThemes: string[] = [];
-
-  // 1. Procurar timeline de semana que corresponda
-  for (const timeline of themeTimelines) {
-    if (timeline.period_type !== 'week') continue;
-    const periodStart = new Date(timeline.period_start + 'T12:00:00');
-    const periodEnd = new Date(periodStart);
-    periodEnd.setDate(periodEnd.getDate() + 6);
-
-    if (occDate >= periodStart && occDate <= periodEnd) {
-      matchedThemes = timeline.themes;
-      break; // Semana tem prioridade, para aqui
-    }
-  }
-
-  // 2. Se não achou semana, procurar timeline de mês
-  if (matchedThemes.length === 0) {
-    for (const timeline of themeTimelines) {
-      if (timeline.period_type !== 'month') continue;
-      const periodStart = new Date(timeline.period_start + 'T12:00:00');
-      const periodEnd = new Date(periodStart);
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
-      periodEnd.setDate(periodEnd.getDate() - 1);
-
-      if (occDate >= periodStart && occDate <= periodEnd) {
-        matchedThemes = timeline.themes;
-        break;
-      }
-    }
-  }
-
-  return matchedThemes.join(', ');
-}
-
-/**
- * Resolve o topic_id para uma ocorrência baseado na timeline correspondente
- * Retorna o primeiro topic_id da timeline que corresponder ao período, ou null
- */
-function resolveTopicIdForOccurrence(
-  occurrenceDate: string,
-  themeTimelines: StudyThemeTimeline[]
-): string | null {
-  const occDate = new Date(occurrenceDate + 'T12:00:00');
-
-  // Prioridade: semana > mês (period_start == segunda da semana tem prioridade sobre mês da data)
-  
-  // 1. Procurar timeline de semana que corresponda
-  for (const timeline of themeTimelines) {
-    if (timeline.period_type !== 'week') continue;
-    const periodStart = new Date(timeline.period_start + 'T12:00:00');
-    const periodEnd = new Date(periodStart);
-    periodEnd.setDate(periodEnd.getDate() + 6);
-
-    if (occDate >= periodStart && occDate <= periodEnd) {
-      if (timeline.topic_ids && timeline.topic_ids.length > 0) {
-        return timeline.topic_ids[0];
-      }
-      return null;
-    }
-  }
-
-  // 2. Se não achou semana, procurar timeline de mês
-  for (const timeline of themeTimelines) {
-    if (timeline.period_type !== 'month') continue;
-    const periodStart = new Date(timeline.period_start + 'T12:00:00');
-    const periodEnd = new Date(periodStart);
-    periodEnd.setMonth(periodEnd.getMonth() + 1);
-    periodEnd.setDate(periodEnd.getDate() - 1);
-
-    if (occDate >= periodStart && occDate <= periodEnd) {
-      if (timeline.topic_ids && timeline.topic_ids.length > 0) {
-        return timeline.topic_ids[0];
-      }
-      return null;
-    }
-  }
-
-  return null;
+  lessons?: StudyDailyLesson[]; // aulas por dia (aba "Aulas") — opcional
 }
 
 /**
@@ -250,7 +151,8 @@ function createStudyPlanEvent(
   task: StudyTask,
   overrideOccurrence: StudyOccurrence | undefined,
   occurrenceDate: string,
-  topics: Map<string, string> | undefined
+  topics: Map<string, string> | undefined,
+  resolved: TemaDoDia
 ): StudyPlanEvent {
   // Aplicar overrides da ocorrência individual (se houver)
   const finalStartTime = overrideOccurrence?.start_time ?? baseOccurrence.start_time;
@@ -288,6 +190,10 @@ function createStudyPlanEvent(
     isExtra: baseOccurrence.source_type === 'extra',
     topicId: finalTopicId,
     topicName: resolveTopicName(finalTopicId, topics),
+    topicIds: resolved.topicIds,
+    discipline: resolved.discipline,
+    lessonDescription: resolved.lessonDescription,
+    lessonTopic: resolved.lessonTopic,
   };
 }
 
@@ -359,8 +265,9 @@ export function generateWeekSchedule(input: GenerateWeekScheduleInput): WeekSche
       const task = tasksById.get(block.task_id);
       if (!task) continue;
 
-      const theme = resolveThemeForOccurrence(task, dateStr, timelines);
-      const topic_id = resolveTopicIdForOccurrence(dateStr, timelines);
+      const resolved = resolverTemaDoDia(task, dateStr, timelines, input.lessons ?? []);
+      const theme = resolved.theme;
+      const topic_id = resolved.topicId;
 
       // Criar ocorrência base
       const baseOccurrence: StudyOccurrence = {
@@ -388,7 +295,7 @@ export function generateWeekSchedule(input: GenerateWeekScheduleInput): WeekSche
       const override = overridesByKey.get(overrideKey);
       if (override?.isDeleted) continue; // Excluído individualmente
 
-      const event = createStudyPlanEvent(baseOccurrence, task, override, dateStr, input.topics);
+      const event = createStudyPlanEvent(baseOccurrence, task, override, dateStr, input.topics, resolved);
       if (!shouldSuppressByPause(event, pauses)) {
         events.push(event);
       }
@@ -401,8 +308,9 @@ export function generateWeekSchedule(input: GenerateWeekScheduleInput): WeekSche
       const task = tasksById.get(extra.task_id);
       if (!task) continue;
 
-      const theme = resolveThemeForOccurrence(task, dateStr, timelines);
-      const topic_id = resolveTopicIdForOccurrence(dateStr, timelines);
+      const resolved = resolverTemaDoDia(task, dateStr, timelines, input.lessons ?? []);
+      const theme = resolved.theme;
+      const topic_id = resolved.topicId;
 
       const baseOccurrence: StudyOccurrence = {
         id: `extra-${extra.id}-${dateStr}`,
@@ -428,7 +336,7 @@ export function generateWeekSchedule(input: GenerateWeekScheduleInput): WeekSche
       const override = overridesByKey.get(overrideKey);
       if (override?.isDeleted) continue; // Excluído individualmente
 
-      const event = createStudyPlanEvent(baseOccurrence, task, override, dateStr, input.topics);
+      const event = createStudyPlanEvent(baseOccurrence, task, override, dateStr, input.topics, resolved);
       if (!shouldSuppressByPause(event, pauses)) {
         events.push(event);
       }

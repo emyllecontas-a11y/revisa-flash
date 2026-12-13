@@ -55,7 +55,7 @@ REGRAS IMPORTANTES
 - Cada linha da aba "Temas" é UM único tópico. Se meu cronograma junta vários assuntos na mesma célula ou linha (separados por vírgula, "e", "+", "/" ou quebra de linha), crie uma linha para cada assunto, repetindo período, tipo e disciplina. Só mantenha junto quando for o nome de um único tópico (ex.: "Matrizes e determinantes"). Se ficar na dúvida, mantenha junto e liste o item numa seção "Dúvidas de separação" no fim da resposta, para eu decidir.
 - Revisão e simulado vão no tema: na aba "Temas", escreva-os na coluna Tópico começando pela palavra "Revisão" ou "Simulado" (ex.: Revisão de Periodontia). Se a revisão ou o simulado for de várias disciplinas, escreva "Revisão" ou "Simulado" na coluna Disciplina. Nunca trate revisão ou simulado como disciplina nova.
 
-O template tem 3 abas:
+O template tem 3 abas obrigatórias (Rotina, Temas, Tarefas) e 1 aba opcional (Aulas):
 
 ABA 1 — "Rotina" (blocos semanais recorrentes):
 Colunas: Dia | Início | Fim | Disciplina | Tópico (opcional) | Atividade | Cor (hex, opcional)
@@ -76,6 +76,11 @@ Exemplo: Teoria | Teoria | 90 | #3B82F6 | do período
 Dropdown Tipo: Teoria, Questões, Revisão, Flashcards, Simulado, Pausa, Outro
 Dropdown Regra de tema: do período, todos, nenhum
 
+ABA 4 — "Aulas" (OPCIONAL — o que assistir/fazer em cada dia):
+Colunas: Data (YYYY-MM-DD) | Disciplina | Tópico | O que assistir/fazer
+Exemplo: 2026-12-16 | Português | Verbos | Tempos verbais (aulas 1 a 3)
+Use só se meu cronograma diz, dia a dia, qual aula/assunto estudar. Uma linha por disciplina e por tópico no dia (se no mesmo dia há dois tópicos da mesma disciplina, faça duas linhas). A Disciplina e o Tópico devem ser escritos igual à aba "Temas".
+
 Regras de formato:
 - Se meu cronograma tem horários fixos todos os dias, coloque na aba "Rotina".
 - Se tem temas por semana/mês, coloque na aba "Temas".
@@ -87,7 +92,7 @@ Regras de formato:
 Meu cronograma:
 [COLE AQUI SEU CRONOGRAMA — pode ser texto, PDF copiado, Excel, Notion, etc.]
 
-Retorne APENAS o conteúdo das 3 abas em formato de tabela Markdown, pronto para eu copiar e colar no Excel, em português.`;
+Retorne APENAS o conteúdo das abas em formato de tabela Markdown, pronto para eu copiar e colar no Excel, em português.`;
 }
 
 /** Prompt sem a lista de disciplinas (usado quando não dá para ler as disciplinas do app). */

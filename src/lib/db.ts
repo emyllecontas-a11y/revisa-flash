@@ -1024,6 +1024,7 @@ const studyTaskSchema = {
     color: { type: 'string' },
     theme_rule: { type: 'string', enum: ['period', 'all', 'none'] },
     default_duration_min: { type: 'number' },
+    discipline: { type: ['string', 'null'] }, // v18: disciplina da tarefa (tema por disciplina)
     created_at: { type: 'string' },
     updated_at: { type: 'string' },
     isDeleted: { type: 'boolean', default: false },
@@ -1043,11 +1044,44 @@ const studyThemeTimelineSchema = {
     period_start: { type: 'string' }, // ISO date
     themes: { type: 'array', items: { type: 'string' } },
     topic_ids: { type: 'array', items: { type: 'string' }, default: [] },
+    // v18: temas separados por disciplina (antes só existia a lista misturada em `themes`)
+    entries: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          discipline: { type: 'string' },
+          topic: { type: ['string', 'null'] },
+          topic_id: { type: ['string', 'null'] },
+        },
+      },
+    },
     created_at: { type: 'string' },
     updated_at: { type: 'string' },
     isDeleted: { type: 'boolean', default: false },
   },
   required: ['id', 'user_id', 'period_type', 'period_start', 'themes'],
+};
+
+// v18: aulas/conteúdo de cada dia (aba "Aulas" do template de cronograma)
+const studyDailyLessonSchema = {
+  title: 'study daily lesson schema',
+  version: 0,
+  primaryKey: 'id',
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    user_id: { type: 'string' },
+    date: { type: 'string' }, // ISO date
+    discipline: { type: 'string' },
+    topic: { type: 'string' },
+    description: { type: 'string' },
+    topic_id: { type: ['string', 'null'] },
+    created_at: { type: 'string' },
+    updated_at: { type: 'string' },
+    isDeleted: { type: 'boolean', default: false },
+  },
+  required: ['id', 'user_id', 'date', 'discipline'],
 };
 
 const studyWeeklyBlockSchema = {
@@ -1188,8 +1222,8 @@ const studyPostSchema = {
 // ============================================================
 
 const DB_VERSION_MARKER = 'revisaflash_db_version';
-const CURRENT_DB_VERSION = 'v17';
-const DB_NAME = 'revisaflash_db_v17';
+const CURRENT_DB_VERSION = 'v18';
+const DB_NAME = 'revisaflash_db_v18';
 
 // Versões antigas que NÃO devem ser deletadas imediatamente (fallback)
 const LEGACY_VERSIONS_TO_KEEP = ['revisaflash_db_v15'];
@@ -1438,6 +1472,8 @@ async function criarDb(): Promise<RxDatabase> {
       study_weekly_blocks: { schema: studyWeeklyBlockSchema },
       study_extra_events: { schema: studyExtraEventSchema },
       study_occurrences: { schema: studyOccurrenceSchema },
+      // Aulas por dia (v18)
+      study_daily_lessons: { schema: studyDailyLessonSchema },
       // Pausas do Plano de Estudos (ETAPA 7)
       study_plan_pauses: { schema: studyPlanPauseSchema },
       // Study Rats — cache de leitura dos check-ins da própria usuária
@@ -1527,6 +1563,8 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       'banco_questoes', 'pastas_caderno', 'cadernos', 'caderno_resultados', 'banco_tentativas',
       // Plano de Estudos Inteligente
       'study_tasks', 'study_theme_timelines', 'study_weekly_blocks', 'study_extra_events', 'study_occurrences',
+      // Aulas por dia (v18)
+      'study_daily_lessons',
       // Pausas do Plano de Estudos (ETAPA 7)
       'study_plan_pauses',
     ];
@@ -1558,6 +1596,8 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       'pastas_caderno', 'cadernos', 'caderno_resultados', 'banco_tentativas',
       // Plano de Estudos Inteligente
       'study_tasks', 'study_theme_timelines', 'study_weekly_blocks', 'study_extra_events', 'study_occurrences',
+      // Aulas por dia (v18)
+      'study_daily_lessons',
       // Pausas do Plano de Estudos (ETAPA 7)
       'study_plan_pauses',
     ];

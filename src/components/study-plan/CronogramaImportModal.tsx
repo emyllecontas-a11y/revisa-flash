@@ -3,8 +3,10 @@ import { Upload, FileSpreadsheet, Copy, Check, ArrowRight, ArrowLeft, X, AlertTr
 import { toast } from "sonner";
 import { montarPromptCronograma, nomesDisciplinasParaPrompt } from "@/services/cronogramaPrompt";
 import { parseCronogramaExcel, validateCronograma, buildImportPreview, montarEntradasConteudo, resumirPeriodos, descreverContagem, type ValidationResult, type ImportPreview } from "@/services/cronogramaImporter";
-import { gravarCronograma } from "@/services/cronogramaGravacao";
+import { gravarCronograma, chavesDosBlocosDoArquivo } from "@/services/cronogramaGravacao";
+import { contarBlocosAntigos } from "@/services/studyPlanService";
 import { localDateStr } from "@/utils/date";
+import { formatarDataBR } from "@/services/cronogramaImporter";
 import {
   carregarConteudoExistente,
   calcularConteudoNovo,
@@ -30,6 +32,9 @@ interface ResultadoImportacao {
   tarefas: string;
   periodos: string;
   blocos: string;
+  aulas: string | null;
+  inicio: string | null;
+  ajuste: string | null;
   conteudos: string | null;
 }
 
@@ -44,6 +49,9 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [concluido, setConcluido] = useState<ResultadoImportacao | null>(null);
+  // Blocos de importações antigas que não estão na planilha nova (ex.: "Português - Teoria")
+  const [blocosAntigos, setBlocosAntigos] = useState<{ total: number; nomes: string[] } | null>(null);
+  const [encerrarAntigos, setEncerrarAntigos] = useState(true);
 
   // Novos estados para sugestão de criação de disciplinas/tópicos
   const [conteudoNovo, setConteudoNovo] = useState<ConteudoNovo | null>(null);
@@ -110,6 +118,7 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
     // Arquivo novo: descarta a validação do arquivo anterior
     setValidatedData(null);
     setPreview(null);
+    setBlocosAntigos(null);
     setConteudoNovo(null);
     setSelecaoConteudo({ disciplinas: [], topicos: [] });
   };
@@ -131,6 +140,15 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
       setValidatedData(validated);
       const previewData = buildImportPreview(validated);
       setPreview(previewData);
+
+      // Blocos antigos que continuariam valendo e aparecendo como "Atrasada"
+      try {
+        const chaves = chavesDosBlocosDoArquivo(validated.blocks);
+        setBlocosAntigos(await contarBlocosAntigos(userId, chaves.tarefas, chaves.blocos));
+      } catch (err) {
+        console.warn('[CronogramaImportModal] Falha ao conferir blocos antigos:', err);
+        setBlocosAntigos(null);
+      }
 
       // Calcular conteúdos novos (disciplinas/tópicos que não existem)
       try {
@@ -194,6 +212,7 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
         hoje: localDateStr(),
         buscarTopicoId,
         normalizarNome,
+        encerrarBlocosAntigos: encerrarAntigos && (blocosAntigos?.total ?? 0) > 0,
       });
 
       const resumo = resumirPeriodos(validatedData.timelines);
@@ -208,6 +227,15 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
         tarefas: descreverContagem(c.tarefas.criadas, c.tarefas.atualizadas, c.tarefas.puladas, "f"),
         periodos: descreverContagem(c.periodos.criados, c.periodos.atualizados, c.periodos.pulados, "m"),
         blocos: descreverContagem(c.blocos.criados, c.blocos.atualizados, c.blocos.pulados, "m"),
+        aulas:
+          c.aulas.criadas + c.aulas.atualizadas + c.aulas.puladas > 0
+            ? descreverContagem(c.aulas.criadas, c.aulas.atualizadas, c.aulas.puladas, "f")
+            : null,
+        inicio: validatedData.inicioDoPlano ? formatarDataBR(validatedData.inicioDoPlano) : null,
+        ajuste:
+          c.ajusteInicio && (c.ajusteInicio.blocosAjustados > 0 || c.ajusteInicio.blocosEncerrados > 0)
+            ? `${c.ajusteInicio.blocosAjustados} bloco(s) passaram a valer só a partir do início; ${c.ajusteInicio.blocosEncerrados} bloco(s) antigo(s) encerrado(s)`
+            : null,
         conteudos,
       });
       // Passo 3 = tela "Importação concluída" (o indicador de passos mostra tudo como feito).
@@ -419,6 +447,37 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
             {preview && preview.periodCount > 0 && (
               <p className="text-sm text-muted-foreground">Temas: {preview.periodSummary}</p>
             )}
+            {preview && preview.planStart && (
+              <p className="text-sm text-muted-foreground">
+                O plano começa em <strong>{formatarDataBR(preview.planStart)}</strong>: nada antes dessa data aparece como "Atrasada".
+                {(preview.lessonCount ?? 0) > 0 && <> Aulas por dia na planilha: <strong>{preview.lessonCount}</strong>.</>}
+              </p>
+            )}
+            {preview && (preview.lessonCount ?? 0) === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Sem aba "Aulas" na planilha: o app mostra só o tema da semana de cada disciplina.
+              </p>
+            )}
+            {blocosAntigos && blocosAntigos.total > 0 && (
+              <div className="rounded-xl border border-amber-500/60 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+                <p className="font-semibold">
+                  Encontrei {blocosAntigos.total} bloco(s) de uma rotina antiga que não estão nesta planilha:
+                </p>
+                <p className="mt-1 text-xs">{blocosAntigos.nomes.join(" · ")}</p>
+                <label className="mt-2 flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={encerrarAntigos}
+                    onChange={(e) => setEncerrarAntigos(e.target.checked)}
+                  />
+                  <span>
+                    Encerrar esses blocos antes do início do plano (recomendado: evita rotina duplicada). Nada é apagado
+                    e o que você já marcou continua no histórico.
+                  </span>
+                </label>
+              </div>
+            )}
             {preview && preview.errors.length > 0 && (
               <div className="rounded-xl border-2 border-red-500 bg-red-50 p-3 text-red-900 dark:bg-red-950/40 dark:text-red-100" role="alert">
                 <p className="mb-2 text-sm font-bold">
@@ -567,6 +626,9 @@ export function CronogramaImportModal({ userId, isOpen, onClose, onVerTemas }: C
               <p><span className="font-medium">Períodos:</span> {concluido.periodos}</p>
               <p><span className="font-medium">Tarefas:</span> {concluido.tarefas}</p>
               <p><span className="font-medium">Blocos da rotina:</span> {concluido.blocos}</p>
+              {concluido.inicio && <p><span className="font-medium">O plano começa em:</span> {concluido.inicio}</p>}
+              {concluido.aulas && <p><span className="font-medium">Aulas por dia:</span> {concluido.aulas}</p>}
+              {concluido.ajuste && <p><span className="font-medium">Ajuste do início:</span> {concluido.ajuste}</p>}
               {concluido.conteudos && <p><span className="font-medium">Conteúdos:</span> {concluido.conteudos}</p>}
             </div>
             <div className="flex justify-between gap-2 pt-2">

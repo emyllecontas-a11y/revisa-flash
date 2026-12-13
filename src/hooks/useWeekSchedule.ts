@@ -16,6 +16,7 @@ import type {
   StudyTask,
   StudyOccurrence,
   StudyPlanPause,
+  StudyDailyLesson,
 } from "@/types/study-plan";
 
 // Topic interface (defined inline in conteudo.tsx, redefined here for RxDB subscription)
@@ -40,6 +41,7 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
   const [occurrences, setOccurrences] = useState<StudyOccurrence[]>([]);
   const [pauses, setPauses] = useState<StudyPlanPause[]>([]);
   const [topics, setTopics] = useState<Topic[]>([]);
+  const [lessons, setLessons] = useState<StudyDailyLesson[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   // Initial load
@@ -52,6 +54,7 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
       setOccurrences([]);
       setPauses([]);
       setTopics([]);
+      setLessons([]);
       setIsLoading(false);
       return;
     }
@@ -59,7 +62,7 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
     try {
       const db = await getDb();
 
-      const [blocksDocs, extrasDocs, timelinesDocs, tasksDocs, occurrencesDocs, pausesDocs, topicsDocs] = await Promise.all([
+      const [blocksDocs, extrasDocs, timelinesDocs, tasksDocs, occurrencesDocs, pausesDocs, topicsDocs, lessonsDocs] = await Promise.all([
         db.study_weekly_blocks.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
         db.study_extra_events.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
         db.study_theme_timelines.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
@@ -67,6 +70,9 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
         db.study_occurrences.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
         db.study_plan_pauses.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
         db.topics.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
+        db.collections?.study_daily_lessons
+          ? db.study_daily_lessons.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec()
+          : Promise.resolve([]),
       ]);
 
       setBlocks(blocksDocs.map((d) => d.toJSON() as StudyWeeklyBlock));
@@ -76,6 +82,7 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
       setOccurrences(occurrencesDocs.map((d) => d.toJSON() as StudyOccurrence));
       setPauses(pausesDocs.map((d) => d.toJSON() as StudyPlanPause));
       setTopics(topicsDocs.map((d) => d.toJSON() as Topic));
+      setLessons((lessonsDocs as any[]).map((d) => d.toJSON() as StudyDailyLesson));
     } catch (e) {
       console.error("Erro ao carregar dados do plano de estudos:", e);
     } finally {
@@ -119,6 +126,7 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
         setupSubscription("study_occurrences", setOccurrences);
         setupSubscription("study_plan_pauses", setPauses);
         setupSubscription("topics", setTopics);
+        setupSubscription("study_daily_lessons", setLessons);
       } catch (e) {
         console.warn("Erro ao configurar subscriptions do plano de estudos:", e);
       }
@@ -150,10 +158,17 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
       occurrences,
       pauses,
       topics: topicsMap,
+      lessons,
     };
 
     return generateWeekSchedule(input);
-  }, [userId, isLoading, weekStart, blocks, extras, timelines, tasks, occurrences, pauses, topics]);
+  }, [userId, isLoading, weekStart, blocks, extras, timelines, tasks, occurrences, pauses, topics, lessons]);
 
-  return { weekSchedule, isLoading, reload };
+  // Primeiro dia do plano (menor início de período da aba Temas): antes dele nada é "Atrasada".
+  const planStart = useMemo((): string | null => {
+    const inicios = timelines.map((t) => t.period_start).filter(Boolean).sort();
+    return inicios.length > 0 ? inicios[0] : null;
+  }, [timelines]);
+
+  return { weekSchedule, isLoading, reload, planStart };
 }

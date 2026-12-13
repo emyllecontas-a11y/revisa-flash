@@ -5,9 +5,13 @@
 import { getDb } from '@/lib/db';
 import { enqueueOperation } from './queueService';
 import { uid } from '@/utils/helpers';
+import { updateTopicStatusAndRevisions } from './topicService';
+import { resolverTemaDoDia, disciplinaDaTarefa } from '@/utils/temaDoDia';
+import { disciplinaDaTarefaCasaComTema, normalizarChave } from '@/lib/cronogramaApelidos';
 import type {
   StudyTask,
   StudyThemeTimeline,
+  StudyDailyLesson,
   StudyWeeklyBlock,
   StudyExtraEvent,
   StudyOccurrence,
@@ -25,6 +29,7 @@ import { localDateStr } from '@/utils/date';
 export type {
   StudyTask,
   StudyThemeTimeline,
+  StudyDailyLesson,
   StudyWeeklyBlock,
   StudyExtraEvent,
   StudyOccurrence,
@@ -187,6 +192,8 @@ export async function upsertStudyTaskByName(data: {
   duration_min: number;
   color: string;
   theme_rule: string;
+  /** Disciplina da tarefa (ex.: "Português"). Quando omitida, mantém a que já existe. */
+  discipline?: string | null;
 }): Promise<{ action: 'created' | 'updated' | 'skipped'; task: StudyTask }> {
   const userId = await assertUserId();
   const db = await getDb();
@@ -201,6 +208,7 @@ export async function upsertStudyTaskByName(data: {
     default_duration_min: data.duration_min,
     color: data.color,
     theme_rule: data.theme_rule as ThemeRule,
+    discipline: data.discipline !== undefined ? data.discipline : (existing?.discipline ?? null),
   };
 
   if (existing) {
@@ -209,7 +217,8 @@ export async function upsertStudyTaskByName(data: {
       existing.activity_type !== taskData.activity_type ||
       existing.default_duration_min !== taskData.default_duration_min ||
       existing.color !== taskData.color ||
-      existing.theme_rule !== taskData.theme_rule;
+      existing.theme_rule !== taskData.theme_rule ||
+      (existing.discipline ?? null) !== (taskData.discipline ?? null);
 
     if (!changed) {
       return { action: 'skipped', task: existing };
@@ -921,6 +930,10 @@ export interface GeneratedOccurrenceInput {
   status?: OccurrenceStatus;
   topic_id?: string | null;
   topicId?: string | null;
+  /** Campos extras do evento gerado (disciplina e conteúdo do dia). */
+  discipline?: string | null;
+  lessonTopic?: string | null;
+  lessonDescription?: string | null;
 }
 
 /**
@@ -1052,7 +1065,14 @@ export async function createAutoStudyRecord(
   }
 
   // Verificar se já existe registro manual para mesmo date + discipline (regra "manual vence")
-  const discipline = occurrence.override_theme ?? occurrence.theme ?? '';
+  // Disciplina REAL da tarefa (antes gravava o texto do tema, que podia ser a mistura de todas).
+  const nomeTarefa = occurrence.task_name ?? occurrence.taskName ?? '';
+  const discipline =
+    (occurrence.discipline && occurrence.discipline.trim()) ||
+    disciplinaDaTarefa({ name: nomeTarefa, discipline: null }) ||
+    occurrence.override_theme ||
+    occurrence.theme ||
+    '';
   if (discipline && await hasManualRecordForDateAndDiscipline(userId, occDate, discipline)) {
     console.log('[createAutoStudyRecord] Registro manual já existe para', occDate, discipline, '- pulando automático');
     return;
@@ -1088,7 +1108,7 @@ export async function createAutoStudyRecord(
     date: occDate,
     type,
     discipline: discipline,
-    topic: occurrence.task_name ?? occurrence.taskName ?? '',
+    topic: (occurrence.lessonTopic && occurrence.lessonTopic.trim()) || nomeTarefa,
     duration,
     material: '',
     questionsCount: 0,
@@ -1144,15 +1164,122 @@ export async function removeAutoStudyRecord(
   }
 }
 
+// ============================================================
+// "FEITA" → CONTEÚDO + REVISÕES (igual ao registro do Calendário)
+// ============================================================
+
+export interface TopicoSincronizado {
+  topicId: string;
+  nome: string;
+  status: 'estudando' | 'revisado';
+}
+
+export interface ResultadoSincConteudo {
+  /** Tópicos que mudaram de status (vazio quando nada foi alterado). */
+  topicos: TopicoSincronizado[];
+  /** Por que nada foi feito, quando for útil explicar para a usuária. */
+  motivo?: 'nao_e_teoria' | 'sem_topico' | 'varios_topicos' | 'ja_estava_adiantado' | 'erro';
+}
+
+const ORDEM_STATUS_TOPICO: Record<string, number> = {
+  nao_estudado: 0,
+  estudando: 1,
+  revisado: 2,
+  dominado: 3,
+};
+
+/**
+ * Ao marcar uma TEORIA (ou "Questões" em dia com aula marcada) como feita:
+ *  - tópico "não estudado" → "estudando" (cria a revisão de 1 dia, como o registro do Calendário);
+ *  - se esta é a ÚLTIMA aula do tópico (aba "Aulas") → "revisado" (cria as 5 revisões: 1, 7, 15, 30, 60 dias).
+ * Nunca retrocede o status. Chamar de novo é seguro (idempotente).
+ * Sem aulas por dia, só age se a disciplina tem UM único tópico no período (senão não dá para saber qual foi estudado).
+ */
+export async function sincronizarConteudoAoMarcarFeita(
+  userId: string,
+  occurrence: GeneratedOccurrenceInput & { topicIds?: string[] }
+): Promise<ResultadoSincConteudo> {
+  const nenhum = (motivo: ResultadoSincConteudo['motivo']): ResultadoSincConteudo => ({ topicos: [], motivo });
+
+  const activityType = occurrence.task_activity_type ?? occurrence.activityType ?? 'other';
+  // Teoria sempre conta. "Questões" só conta em dia com aula marcada (ex.: Português e Matemática,
+  // cujo bloco é diagnóstico → questões → vídeo): aí o bloco é o estudo daquele tópico.
+  if (activityType !== 'theory' && activityType !== 'questions') return nenhum('nao_e_teoria');
+
+  const occDate = occurrence.occurrence_date ?? occurrence.date ?? '';
+  if (!occDate) return nenhum('sem_topico');
+
+  const db = await getDb();
+  const nomeTarefa = occurrence.task_name ?? occurrence.taskName ?? '';
+  const disciplina =
+    (occurrence.discipline && occurrence.discipline.trim()) ||
+    disciplinaDaTarefa({ name: nomeTarefa, discipline: null });
+
+  const todasAulas = await getStudyDailyLessons(userId);
+  const aulasDaDisciplina = todasAulas.filter((l) => disciplinaDaTarefaCasaComTema(disciplina, l.discipline));
+  const aulasDoDia = aulasDaDisciplina.filter((l) => l.date === occDate);
+  if (activityType === 'questions' && aulasDoDia.length === 0) return nenhum('nao_e_teoria');
+
+  // Tópicos candidatos
+  let idsTopicos: string[] = [];
+  if (aulasDoDia.length > 0) {
+    idsTopicos = [...new Set(aulasDoDia.map((l) => l.topic_id).filter((x): x is string => !!x))];
+    if (idsTopicos.length === 0 && occurrence.topicId) idsTopicos = [occurrence.topicId];
+  } else {
+    const candidatos = occurrence.topicIds ?? [];
+    if (candidatos.length > 1) return nenhum('varios_topicos');
+    const unico = candidatos[0] ?? occurrence.topic_id ?? occurrence.topicId ?? null;
+    if (unico) idsTopicos = [unico];
+  }
+  if (idsTopicos.length === 0) return nenhum('sem_topico');
+
+  // Data de estudo: a da ocorrência, mas nunca no futuro
+  const hojeStr = localDateStr(new Date());
+  const dataEstudo = occDate > hojeStr ? hojeStr : occDate;
+
+  const alterados: TopicoSincronizado[] = [];
+  let algumAdiantado = false;
+
+  for (const topicId of idsTopicos) {
+    const doc = await db.topics.findOne({ selector: { id: topicId } }).exec();
+    if (!doc) continue;
+    const topico = doc.toJSON() as any;
+    if (topico.isDeleted === true) continue;
+
+    // Última data em que este tópico tem aula (aba "Aulas")
+    const nomeTopico = normalizarChave(topico.name ?? '');
+    const aulasDoTopico = aulasDaDisciplina.filter(
+      (l) => l.topic_id === topicId || (nomeTopico !== '' && normalizarChave(l.topic) === nomeTopico),
+    );
+    const ultimaData = aulasDoTopico.reduce((max, l) => (l.date > max ? l.date : max), '');
+    const ehUltimaAula = ultimaData !== '' && occDate >= ultimaData;
+
+    const alvo: 'estudando' | 'revisado' = ehUltimaAula ? 'revisado' : 'estudando';
+    const atual = ORDEM_STATUS_TOPICO[String(topico.status ?? 'nao_estudado')] ?? 0;
+    if (atual >= ORDEM_STATUS_TOPICO[alvo]) {
+      algumAdiantado = true;
+      continue;
+    }
+
+    await updateTopicStatusAndRevisions(topicId, alvo, userId, dataEstudo);
+    alterados.push({ topicId, nome: String(topico.name ?? ''), status: alvo });
+  }
+
+  if (alterados.length === 0 && algumAdiantado) return nenhum('ja_estava_adiantado');
+  return { topicos: alterados };
+}
+
 /**
  * Atalho para alternar ou definir status de uma ocorrência.
- * - Entrar em "done" → createAutoStudyRecord
- * - Sair de "done" → removeAutoStudyRecord
+ * - Entrar em "done" → createAutoStudyRecord (horas) + atualiza o Conteúdo e agenda as revisões
+ * - Sair de "done" → removeAutoStudyRecord (o status do tópico e as revisões NÃO são desfeitos)
+ * `onConteudo` recebe o que mudou no Conteúdo, para a tela avisar a usuária.
  */
 export async function setOccurrenceStatus(
   userId: string,
   generatedOccurrence: GeneratedOccurrenceInput,
-  status: OccurrenceStatus
+  status: OccurrenceStatus,
+  onConteudo?: (resultado: ResultadoSincConteudo) => void
 ): Promise<StudyOccurrence> {
   const updated = await upsertOccurrenceOverride(userId, generatedOccurrence, { status });
 
@@ -1163,6 +1290,15 @@ export async function setOccurrenceStatus(
 
   if (status === 'done') {
     await createAutoStudyRecord(userId, { ...generatedOccurrence, override_theme: updated.override_theme });
+
+    // Plano→Conteúdo: uma falha aqui NUNCA pode impedir a marcação como feita.
+    try {
+      const resultado = await sincronizarConteudoAoMarcarFeita(userId, generatedOccurrence);
+      onConteudo?.(resultado);
+    } catch (err) {
+      console.error('[setOccurrenceStatus] Falha ao atualizar o Conteúdo (a atividade foi marcada como feita):', err);
+      onConteudo?.({ topicos: [], motivo: 'erro' });
+    }
   } else if (sourceId && occDate) {
     // Saiu de "done" (para pending ou missed) → remove o automático
     await removeAutoStudyRecord(userId, sourceType, sourceId, occDate);
@@ -1218,39 +1354,201 @@ export async function resetOccurrenceOverride(
 export function resolveThemeForOccurrence(
   task: StudyTask,
   occurrenceDate: string,
-  themeTimelines: StudyThemeTimeline[]
+  themeTimelines: StudyThemeTimeline[],
+  lessons: StudyDailyLesson[] = []
 ): string {
-  const { theme_rule } = task;
+  return resolverTemaDoDia(task, occurrenceDate, themeTimelines, lessons).theme;
+}
 
-  if (theme_rule === 'none') return '';
-  if (theme_rule === 'all') return themeTimelines.flatMap(t => t.themes).join(', ');
+// ============================================================
+// AULAS POR DIA (aba "Aulas" do template)
+// ============================================================
 
-  // theme_rule === 'period'
-  const occDate = new Date(occurrenceDate + 'T12:00:00');
+/** Aulas de um período (ou todas, se não passar datas). */
+export async function getStudyDailyLessons(userId?: string): Promise<StudyDailyLesson[]> {
+  const uidAtual = userId || (await assertUserId());
+  const db = await getDb();
+  if (!db.collections?.study_daily_lessons) return [];
 
-  // Find matching timeline
-  for (const timeline of themeTimelines) {
-    if (timeline.period_type === 'month') {
-      const periodStart = new Date(timeline.period_start + 'T12:00:00');
-      const periodEnd = new Date(periodStart);
-      periodEnd.setMonth(periodEnd.getMonth() + 1);
-      periodEnd.setDate(periodEnd.getDate() - 1);
+  const docs = await db.study_daily_lessons.find({
+    selector: { user_id: uidAtual, isDeleted: { $ne: true } },
+  }).exec();
+  return docs.map((d: any) => d.toJSON() as StudyDailyLesson);
+}
 
-      if (occDate >= periodStart && occDate <= periodEnd) {
-        return timeline.themes.join(', ');
-      }
-    } else if (timeline.period_type === 'week') {
-      const periodStart = new Date(timeline.period_start + 'T12:00:00');
-      const periodEnd = new Date(periodStart);
-      periodEnd.setDate(periodEnd.getDate() + 6);
+export function subscribeStudyDailyLessons(
+  userId: string,
+  callback: (lessons: StudyDailyLesson[]) => void
+): () => void {
+  let unsub: (() => void) | null = null;
 
-      if (occDate >= periodStart && occDate <= periodEnd) {
-        return timeline.themes.join(', ');
-      }
+  (async () => {
+    const db = await getDb();
+    if (!db.collections?.study_daily_lessons) return;
+
+    const carregar = async () => {
+      const docs = await db.study_daily_lessons.find({
+        selector: { user_id: userId, isDeleted: { $ne: true } },
+      }).exec();
+      callback(docs.map((d: any) => d.toJSON() as StudyDailyLesson));
+    };
+
+    await carregar();
+    const subscription = db.collections.study_daily_lessons.$.subscribe(() => { void carregar(); });
+    unsub = () => subscription.unsubscribe();
+  })();
+
+  return () => { if (unsub) unsub(); };
+}
+
+/**
+ * Upsert idempotente de uma aula pela chave de negócio (data + disciplina + tópico).
+ * Importar de novo atualiza em vez de duplicar.
+ */
+export async function upsertStudyDailyLesson(data: {
+  date: string;
+  discipline: string;
+  topic: string;
+  description: string;
+  topic_id?: string | null;
+}): Promise<{ action: 'created' | 'updated' | 'skipped'; lesson: StudyDailyLesson }> {
+  const userId = await assertUserId();
+  const db = await getDb();
+  const now = nowISO();
+
+  const candidatas = await db.study_daily_lessons.find({
+    selector: { user_id: userId, date: data.date, isDeleted: { $ne: true } },
+  }).exec();
+  const chaveDisc = normalizarChave(data.discipline);
+  const chaveTopico = normalizarChave(data.topic);
+  const doc = candidatas.find((d: any) => {
+    const l = d.toJSON() as StudyDailyLesson;
+    return normalizarChave(l.discipline) === chaveDisc && normalizarChave(l.topic) === chaveTopico;
+  });
+
+  if (doc) {
+    const atual = doc.toJSON() as StudyDailyLesson;
+    const novoTopicId = data.topic_id !== undefined ? data.topic_id : (atual.topic_id ?? null);
+    if (atual.description === data.description && (atual.topic_id ?? null) === (novoTopicId ?? null)) {
+      return { action: 'skipped', lesson: atual };
     }
+    const atualizada: StudyDailyLesson = { ...atual, description: data.description, topic_id: novoTopicId, updated_at: now };
+    await doc.patch(atualizada);
+    await enqueueOperation('update', 'study_daily_lessons', atualizada);
+    return { action: 'updated', lesson: atualizada };
   }
 
-  return '';
+  const nova: StudyDailyLesson = {
+    id: uid(),
+    user_id: userId,
+    date: data.date,
+    discipline: data.discipline.trim(),
+    topic: data.topic.trim(),
+    description: data.description.trim(),
+    topic_id: data.topic_id ?? null,
+    created_at: now,
+    updated_at: now,
+    isDeleted: false,
+  };
+  await db.study_daily_lessons.insert(nova);
+  await enqueueOperation('create', 'study_daily_lessons', nova);
+  return { action: 'created', lesson: nova };
+}
+
+// ============================================================
+// INÍCIO DO PLANO — ajuste de blocos antigos
+// ============================================================
+
+export interface AjusteInicioPlano {
+  /** Blocos ativos cuja data de início foi movida para o início do plano. */
+  blocosAjustados: number;
+  /** Blocos antigos (de tarefas que não estão na planilha) encerrados no dia anterior ao início. */
+  blocosEncerrados: number;
+}
+
+function diaAnterior(iso: string): string {
+  const d = new Date(iso + 'T12:00:00');
+  d.setDate(d.getDate() - 1);
+  return localDateStr(d);
+}
+
+/**
+ * Faz o plano começar de verdade na data de início:
+ *  - blocos DO ARQUIVO que começavam ANTES do início passam a começar no início;
+ *  - (opcional) blocos ativos que NÃO estão no arquivo novo (ex.: "Português - Teoria" de uma importação
+ *    antiga) são encerrados com effective_until = dia anterior ao início. Nada é apagado.
+ */
+export async function ajustarInicioDoPlano(
+  userId: string,
+  inicioDoPlano: string,
+  opcoes: { idsBlocosDoArquivo: ReadonlySet<string>; encerrarAntigos?: boolean }
+): Promise<AjusteInicioPlano> {
+  const db = await getDb();
+  const docs = await db.study_weekly_blocks.find({
+    selector: { user_id: userId, isDeleted: { $ne: true } },
+  }).exec();
+
+  const resultado: AjusteInicioPlano = { blocosAjustados: 0, blocosEncerrados: 0 };
+  const now = nowISO();
+  const ultimoDiaAntes = diaAnterior(inicioDoPlano);
+
+  for (const doc of docs) {
+    const bloco = doc.toJSON() as StudyWeeklyBlock;
+    const jaEncerrado = bloco.effective_until != null && bloco.effective_until < inicioDoPlano;
+    if (jaEncerrado) continue;
+
+    const doArquivo = opcoes.idsBlocosDoArquivo.has(bloco.id);
+
+    if (!doArquivo) {
+      if (opcoes.encerrarAntigos && bloco.effective_until == null) {
+        const encerrado = { ...bloco, effective_until: ultimoDiaAntes, updated_at: now };
+        await doc.patch(encerrado);
+        await enqueueOperation('update', 'study_weekly_blocks', encerrado);
+        resultado.blocosEncerrados++;
+      }
+      continue;
+    }
+
+    if (bloco.effective_from < inicioDoPlano) {
+      const ajustado = { ...bloco, effective_from: inicioDoPlano, updated_at: now };
+      await doc.patch(ajustado);
+      await enqueueOperation('update', 'study_weekly_blocks', ajustado);
+      resultado.blocosAjustados++;
+    }
+  }
+  return resultado;
+}
+
+/**
+ * Lista os blocos ativos que NÃO são do arquivo novo (candidatos a encerrar), para mostrar no preview.
+ * Uma tarefa conta uma vez só ("Português - Teoria (5 blocos)").
+ */
+export async function contarBlocosAntigos(
+  userId: string,
+  tarefasDoArquivo: ReadonlySet<string>,
+  blocosSemelhantesDoArquivo: ReadonlySet<string>
+): Promise<{ total: number; nomes: string[] }> {
+  const db = await getDb();
+  const [blocos, tarefas] = await Promise.all([
+    db.study_weekly_blocks.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
+    db.study_tasks.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
+  ]);
+  const nomePorId = new Map<string, string>(tarefas.map((t: any) => [t.get('id') as string, t.get('name') as string]));
+  const contagemPorNome = new Map<string, number>();
+  let total = 0;
+  for (const b of blocos) {
+    const bloco = b.toJSON() as StudyWeeklyBlock;
+    if (bloco.effective_until != null) continue;
+    const nome = nomePorId.get(bloco.task_id) ?? '(tarefa sem nome)';
+    const chaveBloco = `${normalizarChave(nome)}|${bloco.weekday}|${(bloco.start_time || '').slice(0, 5)}`;
+    if (tarefasDoArquivo.has(normalizarChave(nome)) && blocosSemelhantesDoArquivo.has(chaveBloco)) continue;
+    total++;
+    contagemPorNome.set(nome, (contagemPorNome.get(nome) ?? 0) + 1);
+  }
+  const nomes = [...contagemPorNome.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'pt-BR'))
+    .map(([nome, n]) => (n > 1 ? `${nome} (${n} blocos)` : nome));
+  return { total, nomes };
 }
 
 // ============================================================

@@ -19,7 +19,7 @@ import {
   type OccurrenceStatus,
 } from "@/services/studyPlanService";
 import type { StudyPlanEvent, WeekSchedule } from "@/utils/generateWeekSchedule";
-import { WEEKDAY_NAMES_FULL } from "@/types/study-plan";
+import { WEEKDAY_NAMES_FULL, ACTIVITY_TYPE_LABELS } from "@/types/study-plan";
 import { OccurrenceModal } from "./index";
 import "./study-plan.css";
 import { localDateStr } from "@/utils/date";
@@ -37,6 +37,8 @@ interface DailyListViewProps {
   onCloseModal: () => void;
   onEventClick: (event: StudyPlanEvent) => void;
   onToggleStatus: (e: React.MouseEvent, event: StudyPlanEvent) => void;
+  /** Primeiro dia do plano: antes dele nada aparece como "Atrasada". */
+  planStart?: string | null;
 }
 
 function getWeekStart(date: Date): Date {
@@ -101,6 +103,7 @@ export function DailyListView({
   onCloseModal,
   onEventClick,
   onToggleStatus,
+  planStart,
 }: DailyListViewProps) {
   const toast = useToast();
   const todayStr = localDateStr();
@@ -258,7 +261,7 @@ export function DailyListView({
                   {day.allEvents.map((event, eventIdx) => {
                     const isDone = event.status === "done";
                     const isMissed = event.status === "missed";
-                    const isOverdue = event.date < todayStr && event.status === "pending";
+                    const isOverdue = event.date < todayStr && event.status === "pending" && (!planStart || event.date >= planStart);
 
                     return (
                       <div
@@ -302,7 +305,7 @@ export function DailyListView({
                               {getShiftLabel(getShift(event.startTime))}
                             </span>
                             <span className="uppercase tracking-wider opacity-80 text-[10px] font-medium px-2 rounded bg-black/15">
-                              {event.activityType}
+                              {ACTIVITY_TYPE_LABELS[event.activityType] ?? event.activityType}
                             </span>
                           </div>
                           <span className="font-mono text-xs">{calculateDurationText(event.startTime, event.endTime)}</span>

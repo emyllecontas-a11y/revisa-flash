@@ -29,10 +29,20 @@ export interface CronogramaBlock {
   color?: string;
 }
 
+/** Uma linha da aba "Aulas": o que assistir/fazer em um dia para uma disciplina. */
+export interface CronogramaAula {
+  date: string; // AAAA-MM-DD
+  discipline: string;
+  topic: string;
+  description: string;
+}
+
 export interface CronogramaImportado {
   tasks: CronogramaTask[];
   timelines: CronogramaTimeline[];
   blocks: CronogramaBlock[];
+  /** Aba "Aulas" (opcional). */
+  aulas?: CronogramaAula[];
   warnings: string[];
   errors: string[];
 }
@@ -41,6 +51,9 @@ export interface ValidationResult {
   tasks: CronogramaTask[];
   timelines: CronogramaTimeline[];
   blocks: CronogramaBlock[];
+  aulas?: CronogramaAula[];
+  /** Primeira data do plano (menor início de período da aba Temas). Os blocos da Rotina passam a valer a partir dela. */
+  inicioDoPlano?: string | null;
   warnings: string[];
   errors: string[];
   topicMatches: Map<string, string>;
@@ -56,6 +69,10 @@ export interface ImportPreview {
   /** Ex.: "15 semanas, de 07/12/2026 a 21/03/2027". */
   periodSummary: string;
   blockCount: number;
+  /** Número de linhas da aba Aulas (0 quando a planilha não tem essa aba). */
+  lessonCount?: number;
+  /** Data em que o plano começa (AAAA-MM-DD), ou null se a planilha não tem Temas. */
+  planStart?: string | null;
   topicMatchCount: number;
   topicMissCount: number;
   warnings: string[];
@@ -63,9 +80,11 @@ export interface ImportPreview {
 }
 
 export interface ImportResult {
-  created: { tasks: number; timelines: number; blocks: number };
-  updated: { tasks: number; timelines: number; blocks: number };
-  skipped: { tasks: number; timelines: number; blocks: number };
+  created: { tasks: number; timelines: number; blocks: number; lessons?: number };
+  updated: { tasks: number; timelines: number; blocks: number; lessons?: number };
+  skipped: { tasks: number; timelines: number; blocks: number; lessons?: number };
+  /** Ajuste dos blocos antigos feito junto com a importação. */
+  planAdjust?: { blocosAjustados: number; blocosEncerrados: number };
   errors: string[];
 }
 
@@ -238,7 +257,7 @@ export function textoDoTema(tl: Pick<CronogramaTimeline, 'discipline' | 'topic'>
   return tl.topic?.trim() || tl.discipline;
 }
 
-async function readExcelFile(file: File): Promise<{ rotina: any[][]; temas: any[][]; tarefas: any[][] }> {
+async function readExcelFile(file: File): Promise<{ rotina: any[][]; temas: any[][]; tarefas: any[][]; aulas: any[][] }> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
 
@@ -253,7 +272,11 @@ async function readExcelFile(file: File): Promise<{ rotina: any[][]; temas: any[
   return {
     rotina: XLSX.utils.sheet_to_json(rotinaSheet, { header: 1 }) as any[][],
     temas: XLSX.utils.sheet_to_json(temasSheet, { header: 1 }) as any[][],
-    tarefas: XLSX.utils.sheet_to_json(tarefasSheet, { header: 1 }) as any[][]
+    tarefas: XLSX.utils.sheet_to_json(tarefasSheet, { header: 1 }) as any[][],
+    // A aba "Aulas" é opcional: planilhas antigas (sem ela) continuam importando normalmente.
+    aulas: workbook.Sheets['Aulas']
+      ? (XLSX.utils.sheet_to_json(workbook.Sheets['Aulas'], { header: 1 }) as any[][])
+      : [],
   };
 }
 
@@ -376,9 +399,10 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
   const tasks: CronogramaTask[] = [];
   const timelines: CronogramaTimeline[] = [];
   const blocks: CronogramaBlock[] = [];
+  const aulas: CronogramaAula[] = [];
 
   try {
-    const { rotina, temas, tarefas } = await readExcelFile(file);
+    const { rotina, temas, tarefas, aulas: aulasRows } = await readExcelFile(file);
 
     for (let i = 2; i < rotina.length; i++) {
       const row = rotina[i];
@@ -548,11 +572,45 @@ export async function parseCronogramaExcel(file: File): Promise<CronogramaImport
         theme_rule: themeRule,
       });
     }
+
+    // Aba "Aulas" (opcional): Data | Disciplina | Tópico | O que assistir/fazer
+    for (let i = 2; i < aulasRows.length; i++) {
+      const row = aulasRows[i];
+      if (!row || row.length === 0) continue;
+      const [data, disciplina, topico, descricao] = row;
+      if (!data && !disciplina && !topico && !descricao) continue;
+
+      if (!data || !disciplina) {
+        warnings.push(`Linha ${i + 1} da aba Aulas: faltou a Data ou a Disciplina — linha ignorada`);
+        continue;
+      }
+      if (!topico && !descricao) {
+        warnings.push(`Linha ${i + 1} da aba Aulas: sem Tópico nem "O que assistir/fazer" — linha ignorada`);
+        continue;
+      }
+      if (ehGrupo(String(disciplina))) {
+        errors.push(
+          `Linha ${i + 1} da aba Aulas: "${String(disciplina).trim()}" é um grupo. Escreva a disciplina específica ` +
+            `(ex.: Periodontia, Legislação da EBSERH) — igual à aba Temas.`,
+        );
+        continue;
+      }
+      try {
+        aulas.push({
+          date: normalizeDate(data),
+          discipline: resolverApelido(String(disciplina).trim()),
+          topic: topico ? String(topico).trim() : '',
+          description: descricao ? String(descricao).trim() : '',
+        });
+      } catch (err: any) {
+        errors.push(`Linha ${i + 1} da aba Aulas: ${err.message}`);
+      }
+    }
   } catch (err: any) {
     errors.push(`Erro ao ler arquivo: ${err.message}`);
   }
 
-  return { tasks, timelines, blocks, warnings, errors };
+  return { tasks, timelines, blocks, aulas, warnings, errors };
 }
 
 export async function validateCronograma(data: CronogramaImportado, userId: string): Promise<ValidationResult> {
@@ -601,11 +659,39 @@ export async function validateCronograma(data: CronogramaImportado, userId: stri
         warnings.push(`Tópico "${name}" não encontrado nos seus Conteúdos — você pode criá-lo na seção "Conteúdos novos" abaixo.`);
       }
     });
+
+    // Tópicos da aba Aulas: só ligam ao tópico quando existe. Se não existir, a aula aparece
+    // normalmente (não vira aviso nem "conteúdo novo": o tópico da aula costuma ser o mesmo da aba Temas).
+    (data.aulas ?? []).forEach(a => {
+      const nome = a.topic?.trim();
+      if (!nome || topicMatches.has(nome)) return;
+      const principal = nome.split(/\s+[-–—]\s+/)[0];
+      const match =
+        topics.find(t => norm(t.name) === norm(nome)) ??
+        (principal && principal !== nome ? topics.find(t => norm(t.name) === norm(principal)) : undefined);
+      if (match) topicMatches.set(nome, match.id);
+    });
   } catch (err: any) {
     errors.push(`Erro ao buscar tópicos: ${err.message}`);
   }
 
-  return { tasks: data.tasks, timelines, blocks: data.blocks, warnings, errors, topicMatches, topicMisses };
+  const datasInicio = [
+    ...timelines.map(t => t.period_start),
+    ...(timelines.length === 0 ? (data.aulas ?? []).map(a => a.date) : []),
+  ].sort();
+  const inicioDoPlano = datasInicio.length > 0 ? datasInicio[0] : null;
+
+  return {
+    tasks: data.tasks,
+    timelines,
+    blocks: data.blocks,
+    aulas: data.aulas ?? [],
+    inicioDoPlano,
+    warnings,
+    errors,
+    topicMatches,
+    topicMisses,
+  };
 }
 
 export interface ResumoPeriodos {
@@ -695,6 +781,8 @@ export function buildImportPreview(validated: ValidationResult): ImportPreview {
     periodCount: resumo.total,
     periodSummary: resumo.texto,
     blockCount: validated.blocks.length,
+    lessonCount: (validated.aulas ?? []).length,
+    planStart: validated.inicioDoPlano ?? null,
     topicMatchCount: validated.topicMatches.size,
     topicMissCount: validated.topicMisses.length,
     warnings: validated.warnings,

@@ -178,8 +178,8 @@ function lerXmlDoZip(caminho: string): string {
 }
 
 describe("template do cronograma", () => {
-  it("tem as 4 abas na ordem certa", () => {
-    expect(wbTemplate.SheetNames).toEqual(["Como usar", "Rotina", "Temas", "Tarefas"]);
+  it("tem as 5 abas na ordem certa (Aulas é a última e opcional)", () => {
+    expect(wbTemplate.SheetNames).toEqual(["Como usar", "Rotina", "Temas", "Tarefas", "Aulas"]);
   });
 
   it("listas de opções em português (Atividade, Tipo, Regra de tema)", () => {

@@ -35,6 +35,8 @@ export interface StudyTask {
   color: string; // hex color, ex: "#FE7802"
   theme_rule: ThemeRule;
   default_duration_min: number;
+  /** Disciplina da tarefa (ex.: "Português", "Odontologia"). Usada para mostrar só o tema dessa disciplina. */
+  discipline?: string | null;
   created_at: string;
   updated_at: string;
   isDeleted?: boolean;
@@ -44,6 +46,15 @@ export interface StudyTask {
  * Linha do tempo de temas (Camada 1)
  * Define quais temas estão vigentes em cada mês/semana
  */
+export interface StudyThemeEntry {
+  /** Disciplina da linha da aba Temas (ex.: "Português", "Periodontia", "SUS"). */
+  discipline: string;
+  /** Tópico (ex.: "Verbos"). Vazio quando o tema é a própria disciplina. */
+  topic?: string | null;
+  /** Tópico ligado na aba Conteúdos, quando foi encontrado. */
+  topic_id?: string | null;
+}
+
 export interface StudyThemeTimeline {
   id: string;
   user_id: string;
@@ -51,6 +62,8 @@ export interface StudyThemeTimeline {
   period_start: string; // ISO date (início do período, ex: "2026-11-01")
   themes: string[]; // array de nomes de temas, ex: ["Direito Constitucional", "Português"]
   topic_ids?: string[]; // array de UUIDs dos tópicos (integração com Conteúdos)
+  /** Temas separados por disciplina. Sem este campo (dados antigos), vale o comportamento antigo (themes misturados). */
+  entries?: StudyThemeEntry[];
   created_at: string;
   updated_at: string;
   isDeleted?: boolean;
@@ -117,6 +130,23 @@ export interface StudyOccurrence {
 }
 
 /**
+ * Aula/conteúdo de um dia para uma disciplina (aba "Aulas" do template).
+ * Ex.: 2026-12-16 · Português · Verbos · "Tempos verbais"
+ */
+export interface StudyDailyLesson {
+  id: string;
+  user_id: string;
+  date: string; // ISO date
+  discipline: string;
+  topic: string; // tópico do dia (ex.: "Verbos")
+  description: string; // o que assistir/fazer (ex.: "Tempos verbais + Desinências verbais")
+  topic_id?: string | null; // tópico ligado na aba Conteúdos (quando encontrado)
+  created_at: string;
+  updated_at: string;
+  isDeleted?: boolean;
+}
+
+/**
  * Pausa do Plano de Estudos (ETAPA 7)
  * Suprime ocorrências no intervalo [start_date, end_date], exceto as que já têm
  * status done/missed ou overrides salvos (histórico nunca some).
@@ -156,6 +186,14 @@ export interface StudyPlanEvent {
   isExtra?: boolean;
   topicId?: string | null; // ID do tópico vinculado (integração com Conteúdos)
   topicName?: string | null; // Nome legível do tópico (resolvido via topics table)
+  /** Todos os tópicos candidatos do período para a disciplina (o principal é topicId). */
+  topicIds?: string[];
+  /** Disciplina da tarefa (ex.: "Português"). */
+  discipline?: string | null;
+  /** O que fazer neste dia (aba "Aulas"), quando existe. */
+  lessonDescription?: string | null;
+  /** Tópico(s) do dia vindos da aba "Aulas". */
+  lessonTopic?: string | null;
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
+import { mensagemConteudo } from "@/utils/avisoConteudo";
 import {
   studyPlanService,
   type OccurrenceStatus,
@@ -133,13 +134,27 @@ export function OccurrenceModal({
       setIsSubmitting(true);
 
       if (scope === "single") {
+        // Só grava o "tema personalizado" se a usuária de fato mudou o texto (antes, salvar
+        // qualquer coisa congelava o tema automático como se fosse personalizado).
+        const temaMudou = overrideTheme.trim() !== (event.theme || "").trim();
         await studyPlanService.upsertOccurrenceOverride(userId, event, {
-          status,
           start_time: startTime,
           end_time: endTime,
-          override_theme: overrideTheme.trim() || null,
+          ...(temaMudou ? { override_theme: overrideTheme.trim() || null } : {}),
         });
-        toast.success("Ocorrência atualizada", { description: "Mudanças salvas para este dia." });
+
+        // A situação passa por setOccurrenceStatus: assim "Feita" também registra as horas
+        // e atualiza o Conteúdo/revisões (antes, só o check do cartão fazia isso).
+        let avisoConteudo: string | null = null;
+        if (status !== event.status) {
+          await studyPlanService.setOccurrenceStatus(
+            userId,
+            { ...event, startTime, endTime },
+            status,
+            (r) => { avisoConteudo = mensagemConteudo(r); },
+          );
+        }
+        toast.success("Ocorrência atualizada", { description: avisoConteudo ?? "Mudanças salvas para este dia." });
       } else {
         // Escopo de série
         if (isBlock) {
@@ -231,8 +246,16 @@ export function OccurrenceModal({
             </div>
             {event.theme && (
               <p className="text-xs text-muted-foreground mt-0.5">
-                Tema (P1): <span className="text-foreground font-medium">{event.theme}</span>
+                Tema: <span className="text-foreground font-medium">{event.theme}</span>
               </p>
+            )}
+            {event.lessonDescription && (
+              <div className="mt-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-xs">
+                <p className="font-semibold text-primary">O que fazer hoje</p>
+                <p className="text-foreground mt-0.5">
+                  {event.lessonTopic ? `${event.lessonTopic} — ` : ""}{event.lessonDescription}
+                </p>
+              </div>
             )}
             {event.topicId && (
               <p className="text-xs text-primary mt-0.5 flex items-center gap-1">
@@ -240,6 +263,12 @@ export function OccurrenceModal({
                   <svg className="w-2 h-2" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm-1-13h2v6h-2zm0 8h2v2h-2z"/></svg>
                 </span>
                 Tópico vinculado: <span className="font-medium">{event.topicName ?? event.topicId.slice(0, 8) + '...'}</span>
+              </p>
+            )}
+            {event.topicId && (event.activityType === "theory" || (event.activityType === "questions" && !!event.lessonDescription)) && (
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Ao marcar como <strong>Feita</strong>, o tópico vai para <strong>Estudando</strong> na aba Conteúdo
+                e a revisão de 1 dia é agendada. Na última aula do tópico, as 5 revisões são agendadas.
               </p>
             )}
           </div>

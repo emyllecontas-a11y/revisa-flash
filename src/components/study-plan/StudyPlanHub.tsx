@@ -29,6 +29,8 @@ import { useToast } from "@/hooks/useToast";
 import { useWeekSchedule } from "@/hooks/useWeekSchedule";
 import { studyPlanService, type OccurrenceStatus, type StudyStatistics } from "@/services/studyPlanService";
 import type { StudyPlanPause } from "@/types/study-plan";
+import { ACTIVITY_TYPE_LABELS } from "@/types/study-plan";
+import { mensagemConteudo } from "@/utils/avisoConteudo";
 import {
   WeeklyGridEditor,
   ThemeTimeline,
@@ -147,7 +149,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
   const [selectedEvent, setSelectedEvent] = useState<StudyPlanEvent | null>(null);
   const [isOccurrenceModalOpen, setIsOccurrenceModalOpen] = useState<boolean>(false);
 
-  const { weekSchedule, isLoading, reload } = useWeekSchedule(userId, weekStart);
+  const { weekSchedule, isLoading, reload, planStart } = useWeekSchedule(userId, weekStart);
 
   // Estado de Pausas (ETAPA 7)
   const [pauses, setPauses] = useState<StudyPlanPause[]>([]);
@@ -246,10 +248,13 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
     e.stopPropagation();
     try {
       const newStatus: OccurrenceStatus = event.status === "done" ? "pending" : "done";
-      await studyPlanService.setOccurrenceStatus(userId, event, newStatus);
+      let avisoConteudo: string | null = null;
+      await studyPlanService.setOccurrenceStatus(userId, event, newStatus, (r) => {
+        avisoConteudo = mensagemConteudo(r);
+      });
       toast.success(
         newStatus === "done" ? "Marcada como feita" : "Marcada como pendente",
-        { description: `${event.taskName} (${event.date})` }
+        { description: avisoConteudo ?? `${event.taskName} (${event.date})` }
       );
     } catch (err: any) {
       toast.error("Erro ao atualizar status", { description: err.message || "Não foi possível alterar a situação." });
@@ -381,6 +386,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
           }}
           onEventClick={handleEventClick}
           onToggleStatus={handleToggleStatus}
+          planStart={planStart}
         />
       );
     }
@@ -593,7 +599,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
                           events.map((event, eventIdx) => {
                           const isDone = event.status === "done";
                           const isMissed = event.status === "missed";
-                          const isOverdue = event.date < todayStr && event.status === "pending";
+                          const isOverdue = event.date < todayStr && event.status === "pending" && (!planStart || event.date >= planStart);
                           return (
                             <div
                               key={eventIdx}
@@ -633,7 +639,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
                               <div className="flex items-center justify-between mt-1 text-[10px] opacity-90">
                                 <span className="font-mono">{event.startTime}–{event.endTime}</span>
                                 <span className="uppercase tracking-wider opacity-80 text-[9px] font-medium px-1 rounded bg-black/15">
-                                  {event.activityType}
+                                  {ACTIVITY_TYPE_LABELS[event.activityType] ?? event.activityType}
                                 </span>
                               </div>
 

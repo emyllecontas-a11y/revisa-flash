@@ -88,3 +88,45 @@ export function ehAtividade(texto: unknown): boolean {
   if (chave === '') return false;
   return chave === 'alternado' || COMECO_DE_ATIVIDADE.test(chave);
 }
+
+// ---------------------------------------------------------------------------
+// 4. DISCIPLINA DA TAREFA × DISCIPLINA DO TEMA
+// ---------------------------------------------------------------------------
+// A tarefa "Odontologia - Teoria" (aba Rotina) cobre várias disciplinas da aba Temas
+// (Periodontia, Cirurgia...). A tarefa "SUS - Teoria" cobre SUS e Legislação da EBSERH
+// (o roteiro alterna os dois nos mesmos horários). Qualquer outra disciplina só casa com ela mesma.
+
+/** Disciplinas que pertencem ao grupo Odontologia (nomes já com apelido resolvido). */
+export const MEMBROS_GRUPO_ODONTOLOGIA: readonly string[] = [
+  'Periodontia', 'Patologia oral', 'Cirurgia', 'Endodontia', 'Cariologia', 'Farmacologia',
+  'Saúde Coletiva', 'Anestesiologia', 'Dentística', 'Odontopediatria', 'Materiais Dentários',
+  'Traumatologia bucomaxilofacial', 'Biossegurança', 'Odontologia hospitalar', 'Radiologia',
+  'Prótese', 'ATM', 'Emergências', 'Anatomia', 'Código de Ética',
+];
+
+/** Disciplinas do grupo SUS/EBSERH. */
+export const MEMBROS_GRUPO_SUS: readonly string[] = ['SUS', 'Legislação da EBSERH'];
+
+const CHAVES_ODONTO = new Set(MEMBROS_GRUPO_ODONTOLOGIA.map(normalizarChave));
+const CHAVES_SUS = new Set(MEMBROS_GRUPO_SUS.map(normalizarChave));
+
+/** Chave da disciplina depois de resolver o apelido ("Patologia" → "patologia oral"). */
+export function chaveDisciplina(nome: unknown): string {
+  return normalizarChave(resolverApelido(String(nome ?? '')));
+}
+
+/**
+ * A disciplina da TAREFA (ex.: "Odontologia", "SUS", "Português") inclui a disciplina do TEMA
+ * (ex.: "Periodontia", "Legislação da EBSERH", "Português")?
+ */
+export function disciplinaDaTarefaCasaComTema(disciplinaTarefa: unknown, disciplinaTema: unknown): boolean {
+  const tarefa = chaveDisciplina(disciplinaTarefa);
+  const tema = chaveDisciplina(disciplinaTema);
+  if (tarefa === '' || tema === '') return false;
+  if (tarefa === tema) return true;
+  if (tarefa === 'odontologia') return CHAVES_ODONTO.has(tema);
+  if (tarefa === 'sus' || tarefa === 'ebserh' || tarefa === 'legislacao da ebserh' || tarefa === 'sus/ebserh' || tarefa === 'sus e ebserh') {
+    return CHAVES_SUS.has(tema);
+  }
+  return false;
+}
