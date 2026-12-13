@@ -53,6 +53,9 @@ REGRAS IMPORTANTES
 - Pausa, almoço e fechamentos (fechamento da manhã, da tarde, do dia) são blocos da aba "Rotina" e NÃO são disciplinas. Nunca coloque esses itens na aba "Temas".
 - Tópico não é a disciplina: se meu cronograma só cita a matéria da semana (ex.: "Periodontia") e não traz um assunto específico, deixe a coluna Tópico EM BRANCO na aba "Temas". Nunca repita o nome da disciplina na coluna Tópico e nunca invente um assunto.
 - Cada linha da aba "Temas" é UM único tópico. Se meu cronograma junta vários assuntos na mesma célula ou linha (separados por vírgula, "e", "+", "/" ou quebra de linha), crie uma linha para cada assunto, repetindo período, tipo e disciplina. Só mantenha junto quando for o nome de um único tópico (ex.: "Matrizes e determinantes"). Se ficar na dúvida, mantenha junto e liste o item numa seção "Dúvidas de separação" no fim da resposta, para eu decidir.
+- Na aba "Rotina", escreva a coluna Disciplina do bloco com o MESMO nome da aba "Temas" (ex.: "Matemática", "Português"). É assim que o app mostra, em cada bloco, só o tema daquela disciplina. Exceção: "Odontologia" e "SUS" (ou "EBSERH") podem ficar como grupo na Rotina.
+- Atividade "Teoria" é o bloco em que eu estudo o conteúdo (assisto aula, leio, faço resumo). Use "Questões" apenas para blocos de resolver questões (ex.: fechamento do dia). Quando eu marco um bloco de Teoria como feito, o app marca o tópico como estudado e agenda as revisões; por isso não troque Teoria por Questões em bloco de estudo de conteúdo.
+- O plano começa na menor data da aba "Temas": não coloque datas anteriores ao início do plano. A aba "Rotina" vale a partir dessa data.
 - Revisão e simulado vão no tema: na aba "Temas", escreva-os na coluna Tópico começando pela palavra "Revisão" ou "Simulado" (ex.: Revisão de Periodontia). Se a revisão ou o simulado for de várias disciplinas, escreva "Revisão" ou "Simulado" na coluna Disciplina. Nunca trate revisão ou simulado como disciplina nova.
 
 O template tem 3 abas obrigatórias (Rotina, Temas, Tarefas) e 1 aba opcional (Aulas):
@@ -79,7 +82,7 @@ Dropdown Regra de tema: do período, todos, nenhum
 ABA 4 — "Aulas" (OPCIONAL — o que assistir/fazer em cada dia):
 Colunas: Data (YYYY-MM-DD) | Disciplina | Tópico | O que assistir/fazer
 Exemplo: 2026-12-16 | Português | Verbos | Tempos verbais (aulas 1 a 3)
-Use só se meu cronograma diz, dia a dia, qual aula/assunto estudar. Uma linha por disciplina e por tópico no dia (se no mesmo dia há dois tópicos da mesma disciplina, faça duas linhas). A Disciplina e o Tópico devem ser escritos igual à aba "Temas".
+Use só se meu cronograma diz, dia a dia, qual aula/assunto estudar. Uma linha por disciplina e por tópico no dia (se no mesmo dia há dois tópicos da mesma disciplina, faça duas linhas). A Disciplina e o Tópico devem ser escritos igual à aba "Temas". Use só datas em que a disciplina tem bloco na aba "Rotina". Se o dia traz dois tópicos, escreva a descrição de cada um na sua própria linha (não junte com "+"). Quando o cronograma não detalha o dia, não invente aulas: deixe a aba "Aulas" de fora.
 
 Regras de formato:
 - Se meu cronograma tem horários fixos todos os dias, coloque na aba "Rotina".

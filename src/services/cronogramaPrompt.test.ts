@@ -177,6 +177,28 @@ function lerXmlDoZip(caminho: string): string {
   return Buffer.from(entrada.content as Uint8Array).toString("utf8");
 }
 
+describe("prompt — regras do plano por disciplina", () => {
+  const prompt = montarPromptCronograma(["Português", "Matemática"]);
+
+  it("descreve a aba Aulas como opcional", () => {
+    expect(prompt).toContain('ABA 4 — "Aulas"');
+    expect(prompt).toContain("OPCIONAL");
+  });
+
+  it("manda escrever a disciplina da Rotina igual à da aba Temas", () => {
+    expect(prompt).toContain('MESMO nome da aba "Temas"');
+  });
+
+  it("manda usar Teoria no bloco de estudo do conteúdo e explica o motivo", () => {
+    expect(prompt).toContain("Teoria");
+    expect(prompt).toContain("agenda as revisões");
+  });
+
+  it("avisa que o plano começa na menor data da aba Temas", () => {
+    expect(prompt).toContain("menor data da aba");
+  });
+});
+
 describe("template do cronograma", () => {
   it("tem as 5 abas na ordem certa (Aulas é a última e opcional)", () => {
     expect(wbTemplate.SheetNames).toEqual(["Como usar", "Rotina", "Temas", "Tarefas", "Aulas"]);

@@ -6,7 +6,7 @@
 --   3. study_daily_lessons (NOVA)     → o que assistir/fazer em cada dia (aba "Aulas" do template)
 -- Migração aditiva: não apaga nem altera dados existentes.
 --
--- Rodar no SQL Editor do Supabase (um bloco por vez, na ordem).
+-- Rodar no SQL Editor do Supabase (pode colar o arquivo inteiro de uma vez).
 
 -- ============================================================
 -- 1. study_theme_timelines.entries
@@ -77,37 +77,4 @@ CREATE POLICY "study_daily_lessons_delete_own"
   ON public.study_daily_lessons FOR DELETE
   USING ((auth.jwt() ->> 'sub') = user_id);
 
--- ============================================================
--- 4. RPC de batch da linha do tempo — passa a gravar também `entries`
---    (mesma assinatura e mesmas permissões da versão de 20261124)
--- ============================================================
-CREATE OR REPLACE FUNCTION public.salvar_study_theme_timelines_batch(p_records jsonb)
-RETURNS void
-LANGUAGE sql
-SECURITY DEFINER
-AS $$
-  INSERT INTO public.study_theme_timelines (id, user_id, period_type, period_start, themes, topic_ids, entries, created_at, updated_at, is_deleted)
-  SELECT
-    r->>'id',
-    r->>'user_id',
-    r->>'period_type',
-    (r->>'period_start')::date,
-    (r->>'themes')::text[],
-    COALESCE(ARRAY(SELECT jsonb_array_elements_text(COALESCE(r->'topic_ids','[]'::jsonb)))::uuid[], '{}'),
-    COALESCE(r->'entries', '[]'::jsonb),
-    r->>'created_at',
-    r->>'updated_at',
-    COALESCE((r->>'is_deleted')::bool, false)
-  FROM jsonb_array_elements(p_records) r
-  ON CONFLICT (id) DO UPDATE SET
-    period_type = EXCLUDED.period_type,
-    period_start = EXCLUDED.period_start,
-    themes = EXCLUDED.themes,
-    topic_ids = EXCLUDED.topic_ids,
-    entries = EXCLUDED.entries,
-    updated_at = EXCLUDED.updated_at,
-    is_deleted = EXCLUDED.is_deleted;
-$$;
-
-REVOKE EXECUTE ON FUNCTION public.salvar_study_theme_timelines_batch(jsonb) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.salvar_study_theme_timelines_batch(jsonb) TO authenticated;
+-- (A função salvar_study_theme_timelines_batch não é usada pelo app e não foi alterada.)
