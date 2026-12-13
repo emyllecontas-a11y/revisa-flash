@@ -10,6 +10,7 @@ import { FlashcardProvider, useFlashcardContext } from './contexts/FlashcardCont
 import { StudyProvider } from './contexts/StudyContext';
 import { ActiveSessionProvider } from './contexts/ActiveSessionContext';
 import { PomodoroProvider } from './contexts/PomodoroContext';
+import { StudyLaunchProvider } from './contexts/StudyLaunchContext';
 import { MusicProvider } from './contexts/MusicContext';
 import { LoadingProvider } from './contexts/LoadingContext';
 import { ErrorProvider } from './contexts/ErrorContext';
@@ -238,16 +239,18 @@ function Root() {
           <StudyProvider>
             <ActiveSessionProvider>
               <PomodoroProvider>
-                <MusicProvider>
-                  <StudyRatsProvider>
-                    <ErrorProvider>
-                      <AulaMateriaisProvider>
-                        <AppContent />
-                      </AulaMateriaisProvider>
-                    </ErrorProvider>
-                  </StudyRatsProvider>
-                  <MiniMusicPlayer />
-                </MusicProvider>
+                <StudyLaunchProvider>
+                  <MusicProvider>
+                    <StudyRatsProvider>
+                      <ErrorProvider>
+                        <AulaMateriaisProvider>
+                          <AppContent />
+                        </AulaMateriaisProvider>
+                      </ErrorProvider>
+                    </StudyRatsProvider>
+                    <MiniMusicPlayer />
+                  </MusicProvider>
+                </StudyLaunchProvider>
               </PomodoroProvider>
             </ActiveSessionProvider>
           </StudyProvider>

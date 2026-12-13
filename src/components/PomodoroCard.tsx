@@ -10,6 +10,7 @@ import { useActiveSession } from "@/contexts/ActiveSessionContext";
 import { PomodoroSettings } from "@/components/PomodoroSettings";
 import { MusicPlayer } from "@/components/MusicPlayer";
 import { useToast } from "@/hooks/useToast";
+import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
 
 const PHRASES = [
   "Um bloco de foco por vez. É assim que a aprovação se constrói.",
@@ -182,6 +183,7 @@ export function PomodoroControls() {
   const pomo = usePomodoro();
   const session = useActiveSession();
   const toast = useToast();
+  const launch = useStudyLaunch();
 
   const [stopOpen, setStopOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -271,6 +273,7 @@ export function PomodoroControls() {
     setStopping(true);
     try {
       await pomo.stopFocus(false);
+      launch.clearOrigin(); // descartou: a atividade do calendário continua pendente
       pausedByModal.current = false;
       setStopOpen(false);
       toast.success("Foco descartado.");

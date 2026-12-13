@@ -16,6 +16,8 @@ import { useErrors } from "@/contexts/ErrorContext";
 import { useStudy } from "@/contexts/StudyContext";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
+import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
+import { loadTopicsForDiscipline } from "@/services/sessionTopics";
 import { getDb } from "@/lib/db";
 import type { StudyType, StudyRecord } from "@/contexts/StudyContext";
 import { DailyChallenge } from "@/components/DailyChallenge";
@@ -173,32 +175,6 @@ async function loadLinkItems(type: LinkType, userId: string): Promise<LinkItem[]
   return [];
 }
 
-async function loadTopicsForDiscipline(
-  disciplineId: string,
-  userId: string
-): Promise<TopicItem[]> {
-  const db = await getDb();
-  const docs = await db.topics
-    .find({
-      selector: {
-        user_id: userId,
-        discipline_id: disciplineId,
-        isDeleted: { $ne: true },
-      },
-    })
-    .exec();
-  return docs
-    .map((d: any) => {
-      const j = d.toJSON();
-      return {
-        id: j.id as string,
-        name: j.name as string,
-        order: (j.order ?? 0) as number,
-      };
-    })
-    .sort((a, b) => a.order - b.order);
-}
-
 function SectionTitle({ children }: { children: ReactNode }) {
   return <h2 className="mb-3 font-display text-lg font-bold">{children}</h2>;
 }
@@ -232,6 +208,7 @@ export default function SessoesPage() {
   const confirmDialog = useConfirm();
   const toast = useToast();
   const pomo = usePomodoro();
+  const launch = useStudyLaunch();
 
   // ===== Qual modo está na tela: Cronômetro livre ou Pomodoro =====
   const [view, setView] = useState<"livre" | "pomodoro">(() => {
@@ -423,6 +400,7 @@ export default function SessoesPage() {
     });
     if (ok) {
       session.cancel();
+      launch.clearOrigin(); // cancelou: a atividade do calendário continua pendente
       toast.success("Sessão cancelada.");
     }
   };
@@ -703,6 +681,23 @@ export default function SessoesPage() {
             )}
 
             {/* MUDANÇA: grid-cols-1 explícito no mobile */}
+            {launch.origin && (
+              <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs">
+                <span className="min-w-0 truncate">
+                  <b>Vinda do calendário:</b> {launch.origin.taskName} · {launch.origin.date.split("-").reverse().join("/")}
+                </span>
+                {isIdle && pomo.status === "idle" && (
+                  <button
+                    type="button"
+                    onClick={launch.clearOrigin}
+                    className="shrink-0 text-muted-foreground underline hover:text-foreground"
+                  >
+                    Desvincular
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <select
                 className={field}

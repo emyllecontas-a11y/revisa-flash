@@ -1,0 +1,27 @@
+FASE 1 - Iniciar atividade -> Sessoes (pre-preenchido)
+
+COMO APLICAR (Windows / VS Code, na pasta do projeto revisa-flash):
+
+1) Abra o terminal do VS Code na raiz do projeto e atualize:
+     git pull
+
+2) Extraia este zip POR CIMA da pasta do projeto, aceitando substituir:
+   (clique direito no zip > Extrair tudo... > escolha a pasta revisa-flash)
+   Os arquivos ficam em src/... nos mesmos caminhos do projeto.
+   Os arquivos fase1.patch e LEIA-ME.txt nao precisam ir para o projeto: pode apagar.
+
+3) Confira o que mudou:
+     git status
+   Devem aparecer 4 arquivos modificados e 5 novos.
+
+4) Teste:
+     npx vitest run src/services/studyLaunchResolver.test.ts
+     npm run dev
+
+5) Commit e push:
+     git add src
+     git commit -m "Fase 1: Iniciar atividade abre Sessoes pre-preenchida (livre ou Pomodoro)"
+     git push
+
+ALTERNATIVA (se o git pull trouxer mudancas novas nos mesmos arquivos):
+     git apply --3way fase1.patch

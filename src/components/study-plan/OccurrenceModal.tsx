@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { mensagemConteudo } from "@/utils/avisoConteudo";
+import { IniciarAtividadeDialog } from "./IniciarAtividadeDialog";
 import {
   studyPlanService,
   type OccurrenceStatus,
@@ -94,6 +95,7 @@ export function OccurrenceModal({
   const [overrideTheme, setOverrideTheme] = useState<string>("");
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isStartDialogOpen, setIsStartDialogOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (event) {
@@ -106,6 +108,10 @@ export function OccurrenceModal({
     }
   }, [event]);
 
+  useEffect(() => {
+    if (!isOpen) setIsStartDialogOpen(false);
+  }, [isOpen]);
+
   if (!isOpen || !event) return null;
 
   const durationText = calculateDurationText(startTime, endTime);
@@ -114,7 +120,16 @@ export function OccurrenceModal({
   const routeForActivity = ACTIVITY_TYPE_ROUTE_MAP[event.activityType] ?? null;
   const hasRoute = routeForActivity !== null;
 
+  // Atividades com disciplina (e que não são pausa/outro) abrem o diálogo
+  // "Iniciar atividade" (sessão pré-preenchida). As demais seguem a rota antiga.
+  const opensSessionDialog =
+    hasRoute && !!(event.discipline || event.taskName) && event.activityType !== "break" && event.activityType !== "other";
+
   const handleStartActivity = () => {
+    if (opensSessionDialog) {
+      setIsStartDialogOpen(true);
+      return;
+    }
     // Se a ocorrência tem topic_id vinculado, navega para a página de Conteúdos
     // filtrando pelo tópico específico
     if (event.topicId) {
@@ -542,6 +557,17 @@ export function OccurrenceModal({
           </div>
         </div>
       </div>
+
+      {isStartDialogOpen && (
+        <IniciarAtividadeDialog
+          event={event}
+          onClose={() => setIsStartDialogOpen(false)}
+          onStarted={() => {
+            setIsStartDialogOpen(false);
+            onClose();
+          }}
+        />
+      )}
     </div>
   );
 }
