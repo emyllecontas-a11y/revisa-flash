@@ -8,6 +8,7 @@ import Login from "./routes/login";
 // 🔥 NOVA: tela única que junta "Compartilhado comigo" + "Amizades"
 
 import { ClerkProtectedRoute } from "./components/ClerkProtectedRoute";
+import { FloatingSessionCard } from "./components/FloatingSessionCard";
 
 // ---------------------------------------------------------------------------
 // CARREGAMENTO SOB DEMANDA (code-splitting)
@@ -51,6 +52,16 @@ function TelaCarregando() {
   );
 }
 
+// Moldura de todas as telas: além da tela atual, mantém o cartão flutuante da sessão de estudo.
+function RaizComCartao() {
+  return (
+    <>
+      <Outlet />
+      <FloatingSessionCard />
+    </>
+  );
+}
+
 function ClerkCatchAll() {
   return null;
 }
@@ -60,7 +71,7 @@ export const router = createBrowserRouter([
     // Rota-pai sem caminho: não altera nenhuma URL. Serve só para mostrar
     // "Carregando..." enquanto a primeira tela (carregada sob demanda) chega.
     hydrateFallbackElement: <TelaCarregando />,
-    Component: Outlet,
+    Component: RaizComCartao,
     children: [
       {
         path: "/",

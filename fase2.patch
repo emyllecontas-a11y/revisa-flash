@@ -1,0 +1,885 @@
+diff --git a/src/components/FinalizarSessaoDialog.tsx b/src/components/FinalizarSessaoDialog.tsx
+new file mode 100644
+index 0000000..71fd78b
+--- /dev/null
++++ b/src/components/FinalizarSessaoDialog.tsx
+@@ -0,0 +1,97 @@
++// src/components/FinalizarSessaoDialog.tsx
++// Resumo + tipo de estudo + observações, usado ao finalizar o cronômetro livre pelo
++// cartão flutuante. Visual igual ao "Resumo da sessão" da aba Sessões.
++
++import { useState } from "react";
++import { X } from "lucide-react";
++import type { StudyType } from "@/contexts/StudyContext";
++
++interface FinalizarSessaoDialogProps {
++  durationLabel: string;
++  discipline: string;
++  topic: string;
++  link: string;
++  saving: boolean;
++  onConfirm: (type: StudyType, observations?: string) => void;
++  onClose: () => void;
++}
++
++const field = "w-full min-w-0 rounded-xl border border-input bg-muted px-3 py-2 text-sm";
++
++export function FinalizarSessaoDialog({
++  durationLabel,
++  discipline,
++  topic,
++  link,
++  saving,
++  onConfirm,
++  onClose,
++}: FinalizarSessaoDialogProps) {
++  const [type, setType] = useState<StudyType>("teorico");
++  const [obs, setObs] = useState("");
++
++  return (
++    <div
++      className="fixed inset-0 z-[70] grid place-items-center bg-background/80 p-4"
++      onClick={() => !saving && onClose()}
++    >
++      <div
++        className="w-full max-w-md space-y-3 rounded-3xl rf-card p-6"
++        onClick={(e) => e.stopPropagation()}
++      >
++        <div className="flex items-center justify-between">
++          <h2 className="font-display text-lg font-bold">Resumo da sessão</h2>
++          <button onClick={() => !saving && onClose()} disabled={saving} aria-label="Fechar">
++            <X className="h-5 w-5" />
++          </button>
++        </div>
++
++        <div className="space-y-1 rounded-2xl bg-muted p-3 text-sm">
++          <p><b>Duração:</b> {durationLabel}</p>
++          <p><b>Disciplina:</b> {discipline || "—"}</p>
++          {topic.trim() && <p><b>Conteúdo:</b> {topic}</p>}
++          {link && link !== "Sem vínculo" && <p><b>Vínculo:</b> {link}</p>}
++        </div>
++
++        <div>
++          <p className="mb-1 text-sm font-medium">Tipo de estudo</p>
++          <div className="flex gap-2">
++            {(["teorico", "pratico"] as StudyType[]).map((t) => (
++              <button
++                key={t}
++                type="button"
++                onClick={() => setType(t)}
++                className={`flex-1 rounded-xl border px-3 py-2 text-sm ${
++                  type === t ? "border-primary bg-primary/10 font-semibold" : "border-input"
++                }`}
++              >
++                {t === "teorico" ? "Teórico" : "Prático"}
++              </button>
++            ))}
++          </div>
++        </div>
++
++        <textarea
++          className={field}
++          rows={3}
++          placeholder="Observações (opcional)"
++          value={obs}
++          onChange={(e) => setObs(e.target.value)}
++        />
++
++        <div className="flex gap-2">
++          <button onClick={onClose} disabled={saving} className="btn-ghost flex-1 py-2.5">
++            Voltar
++          </button>
++          <button
++            onClick={() => onConfirm(type, obs.trim() || undefined)}
++            disabled={saving}
++            className="btn-sun flex-1 py-2.5"
++          >
++            {saving ? "Salvando…" : "Salvar registro"}
++          </button>
++        </div>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/FloatingSessionCard.tsx b/src/components/FloatingSessionCard.tsx
+new file mode 100644
+index 0000000..d22c9f4
+--- /dev/null
++++ b/src/components/FloatingSessionCard.tsx
+@@ -0,0 +1,293 @@
++// src/components/FloatingSessionCard.tsx
++// Cartão flutuante da sessão de estudo. Fica montado na raiz do roteador, então acompanha
++// a usuária em qualquer página (inclusive dentro da aula). Tem Iniciar, Pausar/Continuar,
++// Cancelar e Finalizar, iguais aos da aba Sessões, e pode ser minimizado.
++// Fica escondido na própria aba Sessões (que já tem tudo isso na tela).
++
++import { useEffect, useRef, useState } from "react";
++import { useLocation, useNavigate } from "react-router-dom";
++import { Play, Pause, Square, X, Minimize2, Maximize2, Timer } from "lucide-react";
++import { useActiveSession } from "@/contexts/ActiveSessionContext";
++import { usePomodoro, MODE_LABEL, formatClock } from "@/contexts/PomodoroContext";
++import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
++import { useConfirm } from "@/components/ConfirmDialog";
++import { useToast } from "@/hooks/useToast";
++import { FinalizarSessaoDialog } from "@/components/FinalizarSessaoDialog";
++import type { StudyType } from "@/contexts/StudyContext";
++
++function formatHMS(totalSeconds: number): string {
++  const s = Math.max(0, Math.floor(totalSeconds));
++  const h = String(Math.floor(s / 3600)).padStart(2, "0");
++  const m = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
++  const sec = String(s % 60).padStart(2, "0");
++  return `${h}:${m}:${sec}`;
++}
++
++export function FloatingSessionCard() {
++  const location = useLocation();
++  const navigate = useNavigate();
++  const toast = useToast();
++  const confirm = useConfirm();
++  const session = useActiveSession();
++  const pomo = usePomodoro();
++  const launch = useStudyLaunch();
++
++  const [finalizarOpen, setFinalizarOpen] = useState(false);
++  const [saving, setSaving] = useState(false);
++
++  const livreAtiva = session.status !== "idle";
++  const pomoAtiva = pomo.status !== "idle";
++  const algumaAtiva = livreAtiva || pomoAtiva;
++  const naAbaSessoes = location.pathname.startsWith("/sessoes");
++
++  // Cronômetro livre que terminou/foi cancelado por outro lugar (ex.: aba Sessões): fecha o cartão.
++  const livreAntes = useRef(livreAtiva);
++  useEffect(() => {
++    if (livreAntes.current && !livreAtiva && launch.cardMode === "livre") launch.closeCard();
++    livreAntes.current = livreAtiva;
++  }, [livreAtiva, launch]);
++
++  const visivel = (algumaAtiva || launch.cardOpen) && !naAbaSessoes;
++  if (!visivel) return null;
++
++  // Qual motor o cartão está mostrando
++  const modo = pomoAtiva ? "pomodoro" : livreAtiva ? "livre" : launch.cardMode;
++  const isPomo = modo === "pomodoro";
++  const idle = !algumaAtiva;
++  const running = isPomo ? pomo.status === "running" : session.status === "running";
++  const paused = isPomo ? pomo.status === "paused" : session.status === "paused";
++  const emFoco = isPomo ? pomo.mode === "focus" : true;
++
++  const tempo = idle
++    ? isPomo
++      ? formatClock(pomo.remainingSeconds)
++      : "00:00:00"
++    : isPomo
++      ? formatClock(pomo.remainingSeconds)
++      : formatHMS(session.elapsedSeconds);
++
++  const rotulo = isPomo ? `Pomodoro · ${MODE_LABEL[pomo.mode]}` : "Cronômetro livre";
++  const temDisciplina = session.discipline.trim() !== "";
++
++  // ---------- Ações ----------
++  const handleStart = () => {
++    if (!temDisciplina) {
++      toast.error("Escolha uma disciplina antes de iniciar.", {
++        description: "Abra a aba Sessões para escolher.",
++      });
++      return;
++    }
++    if (isPomo) {
++      if (session.status !== "idle") {
++        toast.error("Finalize ou cancele o cronômetro livre antes de iniciar o Pomodoro.");
++        return;
++      }
++      pomo.start({ discipline: session.discipline, topic: session.topic, link: session.link });
++    } else {
++      session.start();
++    }
++  };
++
++  const handlePause = () => (isPomo ? pomo.pause() : session.pause());
++  const handleResume = () => (isPomo ? pomo.resume() : session.resume());
++
++  const handleCancel = async () => {
++    const ok = await confirm({
++      title: "Cancelar sessão?",
++      description: "O tempo será descartado e nada será salvo.",
++      confirmText: "Sim, cancelar",
++      cancelText: "Voltar",
++      destructive: true,
++    });
++    if (!ok) return;
++    try {
++      if (isPomo) {
++        if (pomo.mode === "focus") await pomo.stopFocus(false);
++        else pomo.cancel();
++      } else {
++        session.cancel();
++      }
++    } finally {
++      launch.clearOrigin(); // cancelou: a atividade do calendário continua pendente
++      toast.success("Sessão cancelada.");
++    }
++  };
++
++  const handleFinalizar = async () => {
++    if (!isPomo) {
++      setFinalizarOpen(true);
++      return;
++    }
++    const minutos = Math.round(pomo.focusedSeconds / 60);
++    if (minutos < 1) {
++      toast.info("Menos de 1 minuto de foco.", {
++        description: "Use Cancelar para descartar esta sessão.",
++      });
++      return;
++    }
++    const ok = await confirm({
++      title: "Finalizar e salvar o foco?",
++      description: `${minutos} min de foco serão salvos no histórico.`,
++      confirmText: "Salvar",
++      cancelText: "Voltar",
++    });
++    if (!ok) return;
++    try {
++      await pomo.stopFocus(true);
++      launch.closeCard();
++      toast.success(`Foco salvo: ${minutos} min.`);
++    } catch (err) {
++      console.error(err);
++      toast.error("Não foi possível salvar o foco.", {
++        description: "Tente novamente. O tempo continua guardado.",
++      });
++    }
++  };
++
++  const handleConfirmFinalizar = async (type: StudyType, observations?: string) => {
++    setSaving(true);
++    try {
++      await session.finalize({ type, observations });
++      toast.success("Sessão salva com sucesso!");
++      setFinalizarOpen(false);
++      launch.closeCard();
++    } catch (err) {
++      console.error(err);
++      toast.error("Não foi possível salvar a sessão.", {
++        description: "Tente novamente. Se estiver offline, será sincronizado depois.",
++      });
++    } finally {
++      setSaving(false);
++    }
++  };
++
++  // ---------- Visual ----------
++  const posicao =
++    "fixed right-4 bottom-24 lg:bottom-20 z-[45]";
++  const estiloSeguro = { marginBottom: "env(safe-area-inset-bottom, 0px)" } as const;
++
++  if (launch.cardMinimized) {
++    return (
++      <>
++        <div className={posicao} style={estiloSeguro}>
++          <button
++            type="button"
++            onClick={() => launch.setCardMinimized(false)}
++            className="rf-card flex items-center gap-2 rounded-full px-3 py-2 text-sm font-semibold shadow-2xl"
++            title="Expandir sessão de estudo"
++          >
++            <Timer className={`h-4 w-4 ${running ? "text-primary" : "text-muted-foreground"}`} />
++            <span className="tabular-nums">{tempo}</span>
++            {paused && <span className="text-[10px] text-muted-foreground">pausado</span>}
++            <Maximize2 className="h-3.5 w-3.5 text-muted-foreground" />
++          </button>
++        </div>
++        {finalizarOpen && renderFinalizar()}
++      </>
++    );
++  }
++
++  function renderFinalizar() {
++    return (
++      <FinalizarSessaoDialog
++        durationLabel={formatHMS(session.elapsedSeconds)}
++        discipline={session.discipline}
++        topic={session.topic}
++        link={session.link}
++        saving={saving}
++        onConfirm={handleConfirmFinalizar}
++        onClose={() => setFinalizarOpen(false)}
++      />
++    );
++  }
++
++  return (
++    <>
++      <div
++        className={`${posicao} w-[min(20rem,calc(100vw-2rem))] rf-card rounded-2xl p-4 shadow-2xl`}
++        style={estiloSeguro}
++        role="region"
++        aria-label="Sessão de estudo"
++      >
++        <div className="mb-2 flex items-center justify-between gap-2">
++          <p className="truncate text-xs font-semibold text-muted-foreground">{rotulo}</p>
++          <div className="flex shrink-0 items-center gap-1">
++            <button
++              type="button"
++              onClick={() => launch.setCardMinimized(true)}
++              className="rounded p-1 text-muted-foreground hover:text-foreground"
++              aria-label="Minimizar"
++              title="Minimizar"
++            >
++              <Minimize2 className="h-4 w-4" />
++            </button>
++            {idle && (
++              <button
++                type="button"
++                onClick={() => launch.clearOrigin()}
++                className="rounded p-1 text-muted-foreground hover:text-foreground"
++                aria-label="Fechar"
++                title="Fechar"
++              >
++                <X className="h-4 w-4" />
++              </button>
++            )}
++          </div>
++        </div>
++
++        <div className="min-w-0">
++          <p className="truncate text-sm font-semibold">
++            {temDisciplina ? session.discipline : "Sem disciplina escolhida"}
++          </p>
++          {session.topic.trim() && (
++            <p className="truncate text-xs text-muted-foreground">{session.topic}</p>
++          )}
++        </div>
++
++        <p className="my-2 text-center font-display text-4xl font-bold tabular-nums">{tempo}</p>
++        <p className="mb-3 text-center text-xs text-muted-foreground">
++          {idle && "Pronto para começar"}
++          {running && (emFoco ? "Estudando agora" : "Pausa")}
++          {paused && "Pausado"}
++        </p>
++
++        <div className="flex flex-wrap justify-center gap-2">
++          {idle && temDisciplina && (
++            <button onClick={handleStart} className="btn-sun flex items-center gap-1.5 px-4 py-2 text-sm">
++              <Play className="h-4 w-4" /> Iniciar
++            </button>
++          )}
++          {idle && !temDisciplina && (
++            <button
++              onClick={() => navigate("/sessoes")}
++              className="btn-sun flex items-center gap-1.5 px-4 py-2 text-sm"
++            >
++              Escolher na aba Sessões
++            </button>
++          )}
++          {running && (
++            <button onClick={handlePause} className="btn-sun flex items-center gap-1.5 px-4 py-2 text-sm">
++              <Pause className="h-4 w-4" /> Pausar
++            </button>
++          )}
++          {paused && (
++            <button onClick={handleResume} className="btn-sun flex items-center gap-1.5 px-4 py-2 text-sm">
++              <Play className="h-4 w-4" /> Continuar
++            </button>
++          )}
++          {!idle && emFoco && (
++            <button onClick={() => void handleFinalizar()} className="btn-sun flex items-center gap-1.5 px-4 py-2 text-sm">
++              <Square className="h-4 w-4" /> Finalizar
++            </button>
++          )}
++          {!idle && (
++            <button onClick={() => void handleCancel()} className="btn-ghost flex items-center gap-1.5 px-4 py-2 text-sm">
++              <X className="h-4 w-4" /> Cancelar
++            </button>
++          )}
++        </div>
++      </div>
++      {finalizarOpen && renderFinalizar()}
++    </>
++  );
++}
+diff --git a/src/components/study-plan/IniciarAtividadeDialog.tsx b/src/components/study-plan/IniciarAtividadeDialog.tsx
+index 8e23f29..ad393bf 100644
+--- a/src/components/study-plan/IniciarAtividadeDialog.tsx
++++ b/src/components/study-plan/IniciarAtividadeDialog.tsx
+@@ -12,11 +12,19 @@ import { useActiveSession } from "@/contexts/ActiveSessionContext";
+ import { usePomodoro } from "@/contexts/PomodoroContext";
+ import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
+ import { loadTopicsForDiscipline } from "@/services/sessionTopics";
+-import { acharDisciplina, acharTopico } from "@/services/studyLaunchResolver";
++import { getAulasDoUsuario } from "@/services/aulaService";
++import {
++  acharDisciplina,
++  acharTopico,
++  resolverRotaAula,
++  type AulaBasica,
++  type RotaAula,
++} from "@/services/studyLaunchResolver";
+ import type { StudyPlanEvent } from "@/utils/generateWeekSchedule";
+ import "./study-plan.css";
+ 
+ type Modo = "livre" | "pomodoro";
++type Acao = "sessao" | "aula";
+ 
+ interface IniciarAtividadeDialogProps {
+   event: StudyPlanEvent;
+@@ -34,6 +42,7 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
+   const launch = useStudyLaunch();
+ 
+   const [preparando, setPreparando] = useState(false);
++  const [acao, setAcao] = useState<Acao>("sessao");
+ 
+   const sessaoAtiva = session.status !== "idle" || pomo.status !== "idle";
+ 
+@@ -42,6 +51,36 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
+     onStarted();
+   };
+ 
++  const descobrirRotaAula = async (): Promise<RotaAula> => {
++    if (!userId) return { url: "/aulas", nivel: "todas" };
++    try {
++      const lista = await getAulasDoUsuario(userId);
++      const basicas: AulaBasica[] = lista.map((a, i) => ({
++        id: a.id,
++        titulo: a.titulo,
++        disciplina: a.disciplina || "Outras Disciplinas",
++        assunto: a.assunto || "Geral",
++        subassunto: a.subassunto?.trim() ? a.subassunto.trim() : null,
++        ordem: a.ordem ?? i + 1,
++      }));
++      return resolverRotaAula(event, basicas);
++    } catch (err) {
++      console.error("[IniciarAtividade] Erro ao carregar aulas:", err);
++      return { url: "/aulas", nivel: "todas" };
++    }
++  };
++
++  const avisarNivel = (rota: RotaAula) => {
++    if (rota.nivel === "aula") return;
++    const mensagem =
++      rota.nivel === "topico" || rota.nivel === "subtopico"
++        ? "Abri a lista de aulas do tópico."
++        : rota.nivel === "disciplina"
++          ? "Não achei o tópico nas aulas; abri a disciplina."
++          : "Não achei aulas para esta atividade; abri a lista de disciplinas.";
++    toast.info(mensagem, { description: "O cartão da sessão está no canto da tela." });
++  };
++
+   const preparar = async (modo: Modo) => {
+     setPreparando(true);
+     try {
+@@ -83,13 +122,22 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
+         });
+       }
+ 
+-      // 4) Guarda de onde veio e abre a aba Sessões já no modo escolhido
++      // 4) Guarda de onde veio e deixa a aba Sessões já no modo escolhido
+       launch.setOrigin(event);
+       try {
+         localStorage.setItem("revisaflash_sessoes_view", modo);
+       } catch { /* ignore */ }
+ 
+-      navigate("/sessoes");
++      if (acao === "aula") {
++        // Abre a aula e deixa o cartão flutuante (parado) acompanhando a usuária
++        const rota = await descobrirRotaAula();
++        launch.openCard(modo);
++        avisarNivel(rota);
++        navigate(rota.url);
++      } else {
++        launch.closeCard();
++        navigate("/sessoes");
++      }
+       onStarted();
+     } finally {
+       setPreparando(false);
+@@ -145,25 +193,42 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
+             <div>
+               <p className="mb-2 text-xs font-medium text-muted-foreground">O que você quer fazer?</p>
+               <div className="space-y-2">
+-                <div className="flex items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 p-3">
++                <button
++                  type="button"
++                  onClick={() => setAcao("sessao")}
++                  disabled={preparando}
++                  className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
++                    acao === "sessao"
++                      ? "border-primary/60 bg-primary/10"
++                      : "border-border/50 bg-muted/20 hover:bg-muted/40"
++                  }`}
++                >
+                   <Play className="h-4 w-4 shrink-0 text-primary" />
+-                  <div className="min-w-0 text-left">
+-                    <p className="text-sm font-semibold">Só sessão</p>
+-                    <p className="text-[11px] text-muted-foreground">
++                  <span className="min-w-0">
++                    <span className="block text-sm font-semibold">Só sessão</span>
++                    <span className="block text-[11px] text-muted-foreground">
+                       Abre a aba Sessões com disciplina e tópico preenchidos.
+-                    </p>
+-                  </div>
+-                </div>
+-                <div
+-                  className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-border/50 bg-muted/20 p-3 opacity-60"
+-                  title="Chega na próxima etapa"
++                    </span>
++                  </span>
++                </button>
++                <button
++                  type="button"
++                  onClick={() => setAcao("aula")}
++                  disabled={preparando}
++                  className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
++                    acao === "aula"
++                      ? "border-primary/60 bg-primary/10"
++                      : "border-border/50 bg-muted/20 hover:bg-muted/40"
++                  }`}
+                 >
+-                  <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
+-                  <div className="min-w-0 text-left">
+-                    <p className="text-sm font-semibold">Abrir aula + sessão</p>
+-                    <p className="text-[11px] text-muted-foreground">Em breve.</p>
+-                  </div>
+-                </div>
++                  <BookOpen className="h-4 w-4 shrink-0 text-primary" />
++                  <span className="min-w-0">
++                    <span className="block text-sm font-semibold">Abrir aula + sessão</span>
++                    <span className="block text-[11px] text-muted-foreground">
++                      Abre a aula deste tópico, com um cartão de sessão no canto da tela.
++                    </span>
++                  </span>
++                </button>
+               </div>
+             </div>
+ 
+diff --git a/src/contexts/StudyLaunchContext.tsx b/src/contexts/StudyLaunchContext.tsx
+index cb8a3ab..9083dcf 100644
+--- a/src/contexts/StudyLaunchContext.tsx
++++ b/src/contexts/StudyLaunchContext.tsx
+@@ -21,18 +21,38 @@ export interface PendingCheckin {
+   minutes: number;
+ }
+ 
++export type CardMode = 'livre' | 'pomodoro';
++
+ interface LaunchState {
+   origin: LaunchOrigin | null;
+   pendingCheckin: PendingCheckin | null;
++  /** Cartão flutuante de sessão aberto (fluxo "Abrir aula + sessão"). */
++  cardOpen: boolean;
++  /** Modo escolhido para o cartão quando a sessão ainda está parada. */
++  cardMode: CardMode;
++  cardMinimized: boolean;
+ }
+ 
+-const initialState: LaunchState = { origin: null, pendingCheckin: null };
++const initialState: LaunchState = {
++  origin: null,
++  pendingCheckin: null,
++  cardOpen: false,
++  cardMode: 'livre',
++  cardMinimized: false,
++};
+ 
+ interface StudyLaunchContextType {
+   origin: LaunchOrigin | null;
+   pendingCheckin: PendingCheckin | null;
++  cardOpen: boolean;
++  cardMode: CardMode;
++  cardMinimized: boolean;
+   setOrigin: (event: StudyPlanEvent) => void;
++  /** Esquece a origem e fecha o cartão flutuante. */
+   clearOrigin: () => void;
++  openCard: (mode: CardMode) => void;
++  closeCard: () => void;
++  setCardMinimized: (v: boolean) => void;
+   setPendingCheckin: (p: PendingCheckin) => void;
+   clearPendingCheckin: () => void;
+ }
+@@ -57,6 +77,9 @@ function loadState(userId: string | null): LaunchState {
+         parsed.pendingCheckin && typeof parsed.pendingCheckin === 'object'
+           ? parsed.pendingCheckin
+           : null,
++      cardOpen: parsed.cardOpen === true,
++      cardMode: parsed.cardMode === 'pomodoro' ? 'pomodoro' : 'livre',
++      cardMinimized: parsed.cardMinimized === true,
+     };
+   } catch {
+     return initialState;
+@@ -114,7 +137,18 @@ export const StudyLaunchProvider: React.FC<{ children: ReactNode }> = ({ childre
+     setState(prev => ({ ...prev, origin: toOrigin(event) }));
+   }, []);
+   const clearOrigin = useCallback(() => {
+-    setState(prev => (prev.origin ? { ...prev, origin: null } : prev));
++    setState(prev =>
++      prev.origin || prev.cardOpen ? { ...prev, origin: null, cardOpen: false } : prev,
++    );
++  }, []);
++  const openCard = useCallback((mode: CardMode) => {
++    setState(prev => ({ ...prev, cardOpen: true, cardMode: mode, cardMinimized: false }));
++  }, []);
++  const closeCard = useCallback(() => {
++    setState(prev => (prev.cardOpen ? { ...prev, cardOpen: false } : prev));
++  }, []);
++  const setCardMinimized = useCallback((v: boolean) => {
++    setState(prev => (prev.cardMinimized === v ? prev : { ...prev, cardMinimized: v }));
+   }, []);
+   const setPendingCheckin = useCallback((p: PendingCheckin) => {
+     setState(prev => ({ ...prev, pendingCheckin: p }));
+@@ -126,11 +160,20 @@ export const StudyLaunchProvider: React.FC<{ children: ReactNode }> = ({ childre
+   const value = useMemo<StudyLaunchContextType>(() => ({
+     origin: state.origin,
+     pendingCheckin: state.pendingCheckin,
++    cardOpen: state.cardOpen,
++    cardMode: state.cardMode,
++    cardMinimized: state.cardMinimized,
+     setOrigin,
+     clearOrigin,
++    openCard,
++    closeCard,
++    setCardMinimized,
+     setPendingCheckin,
+     clearPendingCheckin,
+-  }), [state.origin, state.pendingCheckin, setOrigin, clearOrigin, setPendingCheckin, clearPendingCheckin]);
++  }), [
++    state.origin, state.pendingCheckin, state.cardOpen, state.cardMode, state.cardMinimized,
++    setOrigin, clearOrigin, openCard, closeCard, setCardMinimized, setPendingCheckin, clearPendingCheckin,
++  ]);
+ 
+   return <StudyLaunchContext.Provider value={value}>{children}</StudyLaunchContext.Provider>;
+ };
+diff --git a/src/router.tsx b/src/router.tsx
+index 30cda3d..dd5db7c 100644
+--- a/src/router.tsx
++++ b/src/router.tsx
+@@ -8,6 +8,7 @@ import Login from "./routes/login";
+ // 🔥 NOVA: tela única que junta "Compartilhado comigo" + "Amizades"
+ 
+ import { ClerkProtectedRoute } from "./components/ClerkProtectedRoute";
++import { FloatingSessionCard } from "./components/FloatingSessionCard";
+ 
+ // ---------------------------------------------------------------------------
+ // CARREGAMENTO SOB DEMANDA (code-splitting)
+@@ -51,6 +52,16 @@ function TelaCarregando() {
+   );
+ }
+ 
++// Moldura de todas as telas: além da tela atual, mantém o cartão flutuante da sessão de estudo.
++function RaizComCartao() {
++  return (
++    <>
++      <Outlet />
++      <FloatingSessionCard />
++    </>
++  );
++}
++
+ function ClerkCatchAll() {
+   return null;
+ }
+@@ -60,7 +71,7 @@ export const router = createBrowserRouter([
+     // Rota-pai sem caminho: não altera nenhuma URL. Serve só para mostrar
+     // "Carregando..." enquanto a primeira tela (carregada sob demanda) chega.
+     hydrateFallbackElement: <TelaCarregando />,
+-    Component: Outlet,
++    Component: RaizComCartao,
+     children: [
+       {
+         path: "/",
+diff --git a/src/services/studyLaunchResolver.test.ts b/src/services/studyLaunchResolver.test.ts
+index 5b15207..cc19cdd 100644
+--- a/src/services/studyLaunchResolver.test.ts
++++ b/src/services/studyLaunchResolver.test.ts
+@@ -46,3 +46,58 @@ describe('acharTopico', () => {
+     expect(acharTopico('Crase', topicos)).toBeNull();
+   });
+ });
++
++import { resolverRotaAula, slugUrl, type AulaBasica } from './studyLaunchResolver';
++
++const aulas: AulaBasica[] = [
++  { id: 'a1', titulo: 'Tempos verbais', disciplina: 'Português', assunto: 'Verbos', subassunto: null, ordem: 1 },
++  { id: 'a2', titulo: 'Desinências verbais', disciplina: 'Português', assunto: 'Verbos', subassunto: null, ordem: 2 },
++  { id: 'a3', titulo: 'Crase – regras gerais', disciplina: 'Português', assunto: 'Crase', subassunto: 'Regras', ordem: 1 },
++  { id: 'a4', titulo: 'Frações – aula 1', disciplina: 'Matemática', assunto: 'Frações', subassunto: null, ordem: 1 },
++];
++
++describe('slugUrl', () => {
++  it('gera o mesmo formato das URLs de /aulas', () => {
++    expect(slugUrl('Fonética e Fonologia')).toBe('fonetica-e-fonologia');
++    expect(slugUrl('')).toBe('geral');
++  });
++});
++
++describe('resolverRotaAula', () => {
++  it('sem aulas cadastradas vai para /aulas', () => {
++    expect(resolverRotaAula({ discipline: 'Português' }, [])).toEqual({ url: '/aulas', nivel: 'todas' });
++  });
++  it('disciplina desconhecida vai para /aulas', () => {
++    expect(resolverRotaAula({ discipline: 'Física' }, aulas).nivel).toBe('todas');
++  });
++  it('só a disciplina conhecida vai para a lista da disciplina', () => {
++    expect(resolverRotaAula({ discipline: 'portugues', topicName: 'Sintaxe' }, aulas)).toEqual({
++      url: '/aulas/portugues',
++      nivel: 'disciplina',
++    });
++  });
++  it('tópico conhecido vai para a lista do tópico', () => {
++    expect(resolverRotaAula({ discipline: 'Português', topicName: 'Verbos' }, aulas)).toEqual({
++      url: '/aulas/portugues/topico/verbos',
++      nivel: 'topico',
++    });
++  });
++  it('acha a aula exata pelo "o que fazer hoje"', () => {
++    const r = resolverRotaAula(
++      { discipline: 'Português', lessonTopic: 'Verbos', lessonDescription: 'Tempos verbais + Desinências verbais' },
++      aulas,
++    );
++    expect(r).toEqual({ url: '/aulas/portugues/a1', nivel: 'aula' });
++  });
++  it('tópico que na verdade é subtópico leva ao subtópico', () => {
++    expect(resolverRotaAula({ discipline: 'Português', topicName: 'Regras' }, aulas)).toEqual({
++      url: '/aulas/portugues/topico/crase/regras',
++      nivel: 'subtopico',
++    });
++  });
++  it('usa o nome da tarefa quando o evento não traz disciplina', () => {
++    expect(resolverRotaAula({ taskName: 'Matemática', topicName: 'Frações' }, aulas).url).toBe(
++      '/aulas/matematica/topico/fracoes',
++    );
++  });
++});
+diff --git a/src/services/studyLaunchResolver.ts b/src/services/studyLaunchResolver.ts
+index fdb4aca..2b7f049 100644
+--- a/src/services/studyLaunchResolver.ts
++++ b/src/services/studyLaunchResolver.ts
+@@ -46,3 +46,127 @@ export function acharTopico<T extends { name: string }>(
+ ): T | null {
+   return acharPorNome(nomeEvento, topicos);
+ }
++
++// ---------------------------------------------------------------------------
++// Aulas: descobrir para onde levar a usuária ao clicar em "Abrir aula + sessão".
++// As aulas se ligam a disciplina/assunto/subassunto por TEXTO, e as URLs usam
++// "slugs" (mesma regra de AulasDataContext.slugDisciplina e topicosUtils.slugTexto).
++// ---------------------------------------------------------------------------
++
++export interface AulaBasica {
++  id: string;
++  titulo: string;
++  disciplina: string;
++  assunto: string;
++  subassunto: string | null;
++  ordem: number;
++}
++
++export interface EventoParaAula {
++  discipline?: string | null;
++  taskName?: string | null;
++  topicName?: string | null;
++  lessonTopic?: string | null;
++  lessonDescription?: string | null;
++}
++
++export type NivelRotaAula = "aula" | "subtopico" | "topico" | "disciplina" | "todas";
++
++export interface RotaAula {
++  url: string;
++  nivel: NivelRotaAula;
++}
++
++/** "Fonética e Fonologia" -> "fonetica-e-fonologia" (igual ao slug usado nas URLs de /aulas). */
++export function slugUrl(nome: string): string {
++  const slug = (nome || "")
++    .normalize("NFD")
++    .replace(/[\u0300-\u036f]/g, "")
++    .toLowerCase()
++    .replace(/[^a-z0-9]+/g, "-")
++    .replace(/^-+|-+$/g, "");
++  return slug || "geral";
++}
++
++/** Quebra textos como "Tempos verbais + Desinências verbais" em pedaços pesquisáveis. */
++function pedacos(txt: string | null | undefined): string[] {
++  const bruto = (txt ?? "").trim();
++  if (!bruto) return [];
++  const partes = bruto
++    .split(/\s*(?:\+|;|,|\/|\n)\s*/)
++    .map((p) => p.trim())
++    .filter(Boolean);
++  return Array.from(new Set([bruto, ...partes]));
++}
++
++function tituloCasaComPedaco(titulo: string, pedaco: string): boolean {
++  const t = normalizar(titulo);
++  const p = normalizar(pedaco);
++  if (p.length < 4 || t.length === 0) return false;
++  if (t === p || t.includes(p)) return true;
++  return t.length >= 6 && p.includes(t);
++}
++
++/**
++ * Melhor rota possível: aula exata > subtópico > tópico > disciplina > lista de disciplinas.
++ * Nunca falha: se não achar nada, devolve /aulas.
++ */
++export function resolverRotaAula(evento: EventoParaAula, aulas: AulaBasica[]): RotaAula {
++  const todas: RotaAula = { url: "/aulas", nivel: "todas" };
++  if (aulas.length === 0) return todas;
++
++  // 1) Disciplina
++  const nomesDisc = Array.from(new Set(aulas.map((a) => a.disciplina))).map((name) => ({ name }));
++  const disc = acharDisciplina(evento.discipline || evento.taskName, nomesDisc);
++  if (!disc) return todas;
++  const slugDisc = slugUrl(disc.name);
++  const daDisciplina = aulas
++    .filter((a) => a.disciplina === disc.name)
++    .sort((a, b) => a.ordem - b.ordem);
++  const soDisciplina: RotaAula = { url: `/aulas/${slugDisc}`, nivel: "disciplina" };
++
++  // 2) Tópico (assunto) e, se houver, subtópico
++  const assuntos = Array.from(new Set(daDisciplina.map((a) => a.assunto))).map((name) => ({ name }));
++  const subs = Array.from(
++    new Map(
++      daDisciplina
++        .filter((a) => a.subassunto)
++        .map((a) => [`${a.assunto}||${a.subassunto}`, { name: a.subassunto as string, assunto: a.assunto }]),
++    ).values(),
++  );
++
++  let assuntoNome: string | null = null;
++  let subNome: string | null = null;
++  const candidatos = [...pedacos(evento.topicName), ...pedacos(evento.lessonTopic)];
++  for (const texto of candidatos) {
++    const a = acharTopico(texto, assuntos);
++    if (a) {
++      assuntoNome = a.name;
++      break;
++    }
++    const s = acharTopico(texto, subs);
++    if (s) {
++      assuntoNome = s.assunto;
++      subNome = s.name;
++      break;
++    }
++  }
++  if (!assuntoNome) return soDisciplina;
++
++  const slugAssunto = slugUrl(assuntoNome);
++  const rotaTopico: RotaAula = { url: `/aulas/${slugDisc}/topico/${slugAssunto}`, nivel: "topico" };
++  const rotaSub: RotaAula | null = subNome
++    ? { url: `/aulas/${slugDisc}/topico/${slugAssunto}/${slugUrl(subNome)}`, nivel: "subtopico" }
++    : null;
++
++  // 3) Aula exata: título parecido com o "o que fazer hoje"
++  const doTopico = daDisciplina.filter(
++    (a) => a.assunto === assuntoNome && (subNome === null || a.subassunto === subNome),
++  );
++  for (const p of pedacos(evento.lessonDescription)) {
++    const achada = doTopico.find((a) => tituloCasaComPedaco(a.titulo, p));
++    if (achada) return { url: `/aulas/${slugDisc}/${achada.id}`, nivel: "aula" };
++  }
++
++  return rotaSub ?? rotaTopico;
++}

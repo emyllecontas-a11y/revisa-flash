@@ -21,18 +21,38 @@ export interface PendingCheckin {
   minutes: number;
 }
 
+export type CardMode = 'livre' | 'pomodoro';
+
 interface LaunchState {
   origin: LaunchOrigin | null;
   pendingCheckin: PendingCheckin | null;
+  /** Cartão flutuante de sessão aberto (fluxo "Abrir aula + sessão"). */
+  cardOpen: boolean;
+  /** Modo escolhido para o cartão quando a sessão ainda está parada. */
+  cardMode: CardMode;
+  cardMinimized: boolean;
 }
 
-const initialState: LaunchState = { origin: null, pendingCheckin: null };
+const initialState: LaunchState = {
+  origin: null,
+  pendingCheckin: null,
+  cardOpen: false,
+  cardMode: 'livre',
+  cardMinimized: false,
+};
 
 interface StudyLaunchContextType {
   origin: LaunchOrigin | null;
   pendingCheckin: PendingCheckin | null;
+  cardOpen: boolean;
+  cardMode: CardMode;
+  cardMinimized: boolean;
   setOrigin: (event: StudyPlanEvent) => void;
+  /** Esquece a origem e fecha o cartão flutuante. */
   clearOrigin: () => void;
+  openCard: (mode: CardMode) => void;
+  closeCard: () => void;
+  setCardMinimized: (v: boolean) => void;
   setPendingCheckin: (p: PendingCheckin) => void;
   clearPendingCheckin: () => void;
 }
@@ -57,6 +77,9 @@ function loadState(userId: string | null): LaunchState {
         parsed.pendingCheckin && typeof parsed.pendingCheckin === 'object'
           ? parsed.pendingCheckin
           : null,
+      cardOpen: parsed.cardOpen === true,
+      cardMode: parsed.cardMode === 'pomodoro' ? 'pomodoro' : 'livre',
+      cardMinimized: parsed.cardMinimized === true,
     };
   } catch {
     return initialState;
@@ -114,7 +137,18 @@ export const StudyLaunchProvider: React.FC<{ children: ReactNode }> = ({ childre
     setState(prev => ({ ...prev, origin: toOrigin(event) }));
   }, []);
   const clearOrigin = useCallback(() => {
-    setState(prev => (prev.origin ? { ...prev, origin: null } : prev));
+    setState(prev =>
+      prev.origin || prev.cardOpen ? { ...prev, origin: null, cardOpen: false } : prev,
+    );
+  }, []);
+  const openCard = useCallback((mode: CardMode) => {
+    setState(prev => ({ ...prev, cardOpen: true, cardMode: mode, cardMinimized: false }));
+  }, []);
+  const closeCard = useCallback(() => {
+    setState(prev => (prev.cardOpen ? { ...prev, cardOpen: false } : prev));
+  }, []);
+  const setCardMinimized = useCallback((v: boolean) => {
+    setState(prev => (prev.cardMinimized === v ? prev : { ...prev, cardMinimized: v }));
   }, []);
   const setPendingCheckin = useCallback((p: PendingCheckin) => {
     setState(prev => ({ ...prev, pendingCheckin: p }));
@@ -126,11 +160,20 @@ export const StudyLaunchProvider: React.FC<{ children: ReactNode }> = ({ childre
   const value = useMemo<StudyLaunchContextType>(() => ({
     origin: state.origin,
     pendingCheckin: state.pendingCheckin,
+    cardOpen: state.cardOpen,
+    cardMode: state.cardMode,
+    cardMinimized: state.cardMinimized,
     setOrigin,
     clearOrigin,
+    openCard,
+    closeCard,
+    setCardMinimized,
     setPendingCheckin,
     clearPendingCheckin,
-  }), [state.origin, state.pendingCheckin, setOrigin, clearOrigin, setPendingCheckin, clearPendingCheckin]);
+  }), [
+    state.origin, state.pendingCheckin, state.cardOpen, state.cardMode, state.cardMinimized,
+    setOrigin, clearOrigin, openCard, closeCard, setCardMinimized, setPendingCheckin, clearPendingCheckin,
+  ]);
 
   return <StudyLaunchContext.Provider value={value}>{children}</StudyLaunchContext.Provider>;
 };

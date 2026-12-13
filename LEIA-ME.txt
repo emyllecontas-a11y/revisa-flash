@@ -1,18 +1,18 @@
-FASE 1 - Iniciar atividade -> Sessoes (pre-preenchido)
+FASE 2 - Abrir aula + sessao (cartao flutuante)
 
-COMO APLICAR (Windows / VS Code, na pasta do projeto revisa-flash):
+PRE-REQUISITO: a Fase 1 ja aplicada e commitada.
 
-1) Abra o terminal do VS Code na raiz do projeto e atualize:
-     git pull
+COMO APLICAR (na pasta do projeto revisa-flash):
 
-2) Extraia este zip POR CIMA da pasta do projeto, aceitando substituir:
-   (clique direito no zip > Extrair tudo... > escolha a pasta revisa-flash)
-   Os arquivos ficam em src/... nos mesmos caminhos do projeto.
-   Os arquivos fase1.patch e LEIA-ME.txt nao precisam ir para o projeto: pode apagar.
+1) git pull
 
-3) Confira o que mudou:
+2) Extraia este zip POR CIMA da pasta do projeto, aceitando substituir.
+   (fase2.patch e LEIA-ME.txt nao precisam ir para o projeto: pode apagar.)
+
+3) Confira:
      git status
-   Devem aparecer 4 arquivos modificados e 5 novos.
+   Devem aparecer 4 arquivos modificados (StudyLaunchContext, studyLaunchResolver + teste,
+   IniciarAtividadeDialog, router) e 2 novos (FinalizarSessaoDialog, FloatingSessionCard).
 
 4) Teste:
      npx vitest run src/services/studyLaunchResolver.test.ts
@@ -20,8 +20,8 @@ COMO APLICAR (Windows / VS Code, na pasta do projeto revisa-flash):
 
 5) Commit e push:
      git add src
-     git commit -m "Fase 1: Iniciar atividade abre Sessoes pre-preenchida (livre ou Pomodoro)"
+     git commit -m "Fase 2: Abrir aula + sessao com cartao flutuante minimizavel"
      git push
 
-ALTERNATIVA (se o git pull trouxer mudancas novas nos mesmos arquivos):
-     git apply --3way fase1.patch
+ALTERNATIVA (se o git pull trouxer mudancas nos mesmos arquivos):
+     git apply --3way fase2.patch

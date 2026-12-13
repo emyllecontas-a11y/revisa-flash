@@ -12,11 +12,19 @@ import { useActiveSession } from "@/contexts/ActiveSessionContext";
 import { usePomodoro } from "@/contexts/PomodoroContext";
 import { useStudyLaunch } from "@/contexts/StudyLaunchContext";
 import { loadTopicsForDiscipline } from "@/services/sessionTopics";
-import { acharDisciplina, acharTopico } from "@/services/studyLaunchResolver";
+import { getAulasDoUsuario } from "@/services/aulaService";
+import {
+  acharDisciplina,
+  acharTopico,
+  resolverRotaAula,
+  type AulaBasica,
+  type RotaAula,
+} from "@/services/studyLaunchResolver";
 import type { StudyPlanEvent } from "@/utils/generateWeekSchedule";
 import "./study-plan.css";
 
 type Modo = "livre" | "pomodoro";
+type Acao = "sessao" | "aula";
 
 interface IniciarAtividadeDialogProps {
   event: StudyPlanEvent;
@@ -34,12 +42,43 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
   const launch = useStudyLaunch();
 
   const [preparando, setPreparando] = useState(false);
+  const [acao, setAcao] = useState<Acao>("sessao");
 
   const sessaoAtiva = session.status !== "idle" || pomo.status !== "idle";
 
   const irParaSessaoAtual = () => {
     navigate("/sessoes");
     onStarted();
+  };
+
+  const descobrirRotaAula = async (): Promise<RotaAula> => {
+    if (!userId) return { url: "/aulas", nivel: "todas" };
+    try {
+      const lista = await getAulasDoUsuario(userId);
+      const basicas: AulaBasica[] = lista.map((a, i) => ({
+        id: a.id,
+        titulo: a.titulo,
+        disciplina: a.disciplina || "Outras Disciplinas",
+        assunto: a.assunto || "Geral",
+        subassunto: a.subassunto?.trim() ? a.subassunto.trim() : null,
+        ordem: a.ordem ?? i + 1,
+      }));
+      return resolverRotaAula(event, basicas);
+    } catch (err) {
+      console.error("[IniciarAtividade] Erro ao carregar aulas:", err);
+      return { url: "/aulas", nivel: "todas" };
+    }
+  };
+
+  const avisarNivel = (rota: RotaAula) => {
+    if (rota.nivel === "aula") return;
+    const mensagem =
+      rota.nivel === "topico" || rota.nivel === "subtopico"
+        ? "Abri a lista de aulas do tópico."
+        : rota.nivel === "disciplina"
+          ? "Não achei o tópico nas aulas; abri a disciplina."
+          : "Não achei aulas para esta atividade; abri a lista de disciplinas.";
+    toast.info(mensagem, { description: "O cartão da sessão está no canto da tela." });
   };
 
   const preparar = async (modo: Modo) => {
@@ -83,13 +122,22 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
         });
       }
 
-      // 4) Guarda de onde veio e abre a aba Sessões já no modo escolhido
+      // 4) Guarda de onde veio e deixa a aba Sessões já no modo escolhido
       launch.setOrigin(event);
       try {
         localStorage.setItem("revisaflash_sessoes_view", modo);
       } catch { /* ignore */ }
 
-      navigate("/sessoes");
+      if (acao === "aula") {
+        // Abre a aula e deixa o cartão flutuante (parado) acompanhando a usuária
+        const rota = await descobrirRotaAula();
+        launch.openCard(modo);
+        avisarNivel(rota);
+        navigate(rota.url);
+      } else {
+        launch.closeCard();
+        navigate("/sessoes");
+      }
       onStarted();
     } finally {
       setPreparando(false);
@@ -145,25 +193,42 @@ export function IniciarAtividadeDialog({ event, onClose, onStarted }: IniciarAti
             <div>
               <p className="mb-2 text-xs font-medium text-muted-foreground">O que você quer fazer?</p>
               <div className="space-y-2">
-                <div className="flex items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 p-3">
-                  <Play className="h-4 w-4 shrink-0 text-primary" />
-                  <div className="min-w-0 text-left">
-                    <p className="text-sm font-semibold">Só sessão</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Abre a aba Sessões com disciplina e tópico preenchidos.
-                    </p>
-                  </div>
-                </div>
-                <div
-                  className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-border/50 bg-muted/20 p-3 opacity-60"
-                  title="Chega na próxima etapa"
+                <button
+                  type="button"
+                  onClick={() => setAcao("sessao")}
+                  disabled={preparando}
+                  className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
+                    acao === "sessao"
+                      ? "border-primary/60 bg-primary/10"
+                      : "border-border/50 bg-muted/20 hover:bg-muted/40"
+                  }`}
                 >
-                  <BookOpen className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 text-left">
-                    <p className="text-sm font-semibold">Abrir aula + sessão</p>
-                    <p className="text-[11px] text-muted-foreground">Em breve.</p>
-                  </div>
-                </div>
+                  <Play className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold">Só sessão</span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      Abre a aba Sessões com disciplina e tópico preenchidos.
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAcao("aula")}
+                  disabled={preparando}
+                  className={`flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors ${
+                    acao === "aula"
+                      ? "border-primary/60 bg-primary/10"
+                      : "border-border/50 bg-muted/20 hover:bg-muted/40"
+                  }`}
+                >
+                  <BookOpen className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold">Abrir aula + sessão</span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      Abre a aula deste tópico, com um cartão de sessão no canto da tela.
+                    </span>
+                  </span>
+                </button>
               </div>
             </div>
 
