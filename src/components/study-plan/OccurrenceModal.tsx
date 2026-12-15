@@ -158,8 +158,8 @@ export function OccurrenceModal({
           ...(temaMudou ? { override_theme: overrideTheme.trim() || null } : {}),
         });
 
-        // A situação passa por setOccurrenceStatus: assim "Feita" também registra as horas
-        // e atualiza o Conteúdo/revisões (antes, só o check do cartão fazia isso).
+        // A situação passa por setOccurrenceStatus: assim "Feita" também atualiza o Conteúdo/revisões
+        // (antes, só o check do cartão fazia isso). "Feita" NÃO registra horas: elas vêm só do cronômetro.
         let avisoConteudo: string | null = null;
         if (status !== event.status) {
           await studyPlanService.setOccurrenceStatus(

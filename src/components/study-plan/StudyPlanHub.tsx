@@ -25,6 +25,7 @@ import {
   Upload,
 } from "lucide-react";
 import { CronogramaImportModal } from "./CronogramaImportModal";
+import { LimparHorasAutomaticas } from "./LimparHorasAutomaticas";
 import { useToast } from "@/hooks/useToast";
 import { useWeekSchedule } from "@/hooks/useWeekSchedule";
 import { studyPlanService, type OccurrenceStatus, type StudyStatistics } from "@/services/studyPlanService";
@@ -909,6 +910,9 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
 
   return (
     <div className="study-plan-scope h-full flex flex-col">
+      {/* Aviso de horas automáticas antigas (some sozinho depois da limpeza) */}
+      <LimparHorasAutomaticas userId={userId} />
+
       {/* Abas do hub */}
       <div className="border-b border-border mb-4 flex gap-1" role="tablist">
         {TABS.map((tab) => (

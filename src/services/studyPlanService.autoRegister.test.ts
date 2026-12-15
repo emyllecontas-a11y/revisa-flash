@@ -140,25 +140,20 @@ describe('Lógica de negócio - Registro Automático (FASE 3 - M1)', () => {
     });
   });
 
-  describe('Activity types que não geram registro', () => {
-    it('break não gera registro', () => {
-      const activityType: string = 'break';
-      expect(activityType === 'break' || activityType === 'other').toBe(true);
+  // ATENÇÃO: desde a correção das horas duplicadas, marcar "Feita" NÃO gera registro para NENHUM tipo
+  // (as horas vêm só do cronômetro/manual). A prova com a função real está em
+  // studyPlanService.semHorasNoFeita.test.ts. Aqui ficam só os testes de lógica local antigos.
+  describe('Activity types (antiga regra do registro automático — hoje desativada)', () => {
+    it('break e other nunca geraram registro', () => {
+      for (const activityType of ['break', 'other']) {
+        expect(activityType === 'break' || activityType === 'other').toBe(true);
+      }
     });
 
-    it('other não gera registro', () => {
-      const activityType: string = 'other';
-      expect(activityType === 'break' || activityType === 'other').toBe(true);
-    });
-
-    it('theory gera registro', () => {
-      const activityType: string = 'theory';
-      expect(activityType === 'break' || activityType === 'other').toBe(false);
-    });
-
-    it('questions gera registro', () => {
-      const activityType: string = 'questions';
-      expect(activityType === 'break' || activityType === 'other').toBe(false);
+    it('theory e questions eram os tipos que geravam horas (regra DESATIVADA, só histórico)', () => {
+      for (const activityType of ['theory', 'questions']) {
+        expect(activityType === 'break' || activityType === 'other').toBe(false);
+      }
     });
   });
 });

@@ -1,7 +1,7 @@
 // src/hooks/useFinalizarComOrigem.ts
 // Roda DEPOIS que a sessão de estudo foi salva com sucesso:
 //  1) se a sessão veio do calendário, marca aquela ocorrência como Feita
-//     (studyPlanService.setOccurrenceStatus: horas + Conteúdo + revisões);
+//     (studyPlanService.setOccurrenceStatus: Conteúdo + revisões; as horas já foram gravadas pela sessão);
 //  2) guarda o check-in pendente da Comunidade (matéria + minutos);
 //  3) esquece a origem (e fecha o cartão flutuante);
 //  4) abre a pergunta "Fazer check-in na Comunidade?".
