@@ -1,5 +1,7 @@
 // src/routes/simulados.$id.tsx
 import { useState, useEffect, useCallback, useRef } from "react";
+import { AvisoSemInternet } from "@/components/AvisoSemInternet";
+import { gravarPosicaoPlayer, lerPosicaoPlayer, limparPosicaoPlayer } from "@/lib/sessaoPersistida";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useAppUser } from "@/contexts/UserContext";
 import { AppShell } from "@/components/app-shell";
@@ -137,6 +139,8 @@ export default function SimuladoPlayerPage() {
   const [anotacoes, setAnotacoes] = useState<Map<string, AnotacaoQuestao[]>>(new Map());
 
   const [booted, setBooted] = useState(false);
+  // Já carregou uma vez: oscilações de login/conexão depois disso não derrubam a tela.
+  const jaCarregouRef = useRef(false);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -157,11 +161,14 @@ export default function SimuladoPlayerPage() {
   useEffect(() => {
     const loadData = async () => {
       if (!id || !user?.id) {
+        // Depois de carregado, uma oscilação passageira do usuário (ex.: internet
+        // caindo) não pode trocar o simulado por uma tela de erro.
+        if (jaCarregouRef.current) return;
         setLoading(false);
         setError("Usuário não autenticado");
         return;
       }
-      setLoading(true);
+      if (!jaCarregouRef.current) setLoading(true);
       setError(null);
 
       try {
@@ -211,8 +218,18 @@ export default function SimuladoPlayerPage() {
           setFase("resultado");
         }
 
+        // Volta exatamente para a questão em que a pessoa estava.
+        if (!jaCarregouRef.current) {
+          const pos = lerPosicaoPlayer('simulado', user.id, id);
+          if (pos) {
+            const ultima = simResult.data.questoes.length - 1;
+            setIdx(Math.max(0, Math.min(Number(pos.idx) || 0, ultima)));
+          }
+        }
+        jaCarregouRef.current = true;
+
       } catch (err: any) {
-        setError(err.message || "Erro ao carregar simulado");
+        if (!jaCarregouRef.current) setError(err.message || "Erro ao carregar simulado");
       } finally {
         setLoading(false);
         setBooted(true);
@@ -221,6 +238,16 @@ export default function SimuladoPlayerPage() {
 
     loadData();
   }, [id, user?.id, location.search]);
+
+  // Guarda a questão atual a cada mudança (as respostas já ficam no banco local).
+  useEffect(() => {
+    if (!id || !user?.id || !booted || !simulado) return;
+    if (fase === "resolvendo") {
+      gravarPosicaoPlayer('simulado', user.id, id, { idx });
+    } else {
+      limparPosicaoPlayer('simulado', user.id, id);
+    }
+  }, [id, user?.id, booted, simulado, fase, idx]);
 
   // Carregar grifos
   useEffect(() => {
@@ -779,6 +806,10 @@ export default function SimuladoPlayerPage() {
 
   return (
     <AppShell breadcrumb="Simulados">
+      <AvisoSemInternet
+        className="mb-3"
+        mensagem="Você está sem internet por enquanto. Você continua nesta questão: suas respostas ficam guardadas neste aparelho e sincronizam quando a conexão voltar."
+      />
       <div className="rf-card mb-4 p-4 sm:p-5">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
           <div className="min-w-0">

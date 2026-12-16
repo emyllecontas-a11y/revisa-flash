@@ -5,6 +5,8 @@ import { getAnotacoesDeQuestoes, criarAnotacao, removerAnotacao, trocarCorAnotac
 import type { AnotacaoQuestao, CampoAlvo, CorGrifo, RectGrifo } from "@/lib/anotacoes-types";
 import { EnviarErrosModal, type QuestaoErrada } from "@/components/EnviarErrosModal";
 import { useToast } from "@/hooks/useToast";
+import { AvisoSemInternet } from "@/components/AvisoSemInternet";
+import type { EstadoPlayerBanco } from "@/lib/sessaoPersistida";
 import { Loader2, Play, CheckCircle2, XCircle, ChevronLeft, ArrowLeft, ArrowRight, X, Send, Clock, Shuffle, Grid } from "lucide-react";
 
 interface Props {
@@ -13,6 +15,10 @@ interface Props {
   startIndex?: number;
   resumoFiltro?: string;
   onSair: () => void;
+  /** Estado guardado de uma sessão em andamento (volta exatamente de onde parou). */
+  estadoInicial?: EstadoPlayerBanco | null;
+  /** Chamado a cada mudança relevante, para o pai guardar no aparelho. */
+  onEstadoChange?: (estado: EstadoPlayerBanco) => void;
 }
 
 function formatarTempo(segundos: number): string {
@@ -27,21 +33,29 @@ function getCorreta(q: QuestaoBanco): string | null {
   return q.gabarito_ce ? 'C' : 'E';
 }
 
-export function BancoPlayerInline({ userId, questoes, startIndex = 0, resumoFiltro, onSair }: Props) {
+export function BancoPlayerInline({ userId, questoes, startIndex = 0, resumoFiltro, onSair, estadoInicial, onEstadoChange }: Props) {
   // ===== 1. useState =====
   const toast = useToast();
-  const [idx, setIdx] = useState(startIndex);
-  const [selecionada, setSelecionada] = useState<string | null>(null);
-  const [respostasConfirmadas, setRespostasConfirmadas] = useState<Record<string, string>>({});
+  // Estado guardado (se houver) só vale se ainda combina com as questões recebidas.
+  const ini = estadoInicial && estadoInicial.idx < questoes.length ? estadoInicial : null;
+  const [idx, setIdx] = useState(ini ? ini.idx : startIndex);
+  const [selecionada, setSelecionada] = useState<string | null>(ini?.selecionada ?? null);
+  const [respostasConfirmadas, setRespostasConfirmadas] = useState<Record<string, string>>(ini?.respostas ?? {});
   const [salvando, setSalvando] = useState(false);
-  const [acertos, setAcertos] = useState(0);
-  const [erros, setErros] = useState(0);
-  const [questoesErradas, setQuestoesErradas] = useState<{ q: QuestaoBanco, suaResposta: string, respostaCorreta: string }[]>([]);
-  const [tempoQuestao, setTempoQuestao] = useState(0);
-  const [eliminadas, setEliminadas] = useState<Record<number, string[]>>({});
+  const [acertos, setAcertos] = useState(ini?.acertos ?? 0);
+  const [erros, setErros] = useState(ini?.erros ?? 0);
+  const [questoesErradas, setQuestoesErradas] = useState<{ q: QuestaoBanco, suaResposta: string, respostaCorreta: string }[]>(() => {
+    if (!ini) return [];
+    const porId = new Map(questoes.map(q => [String(q.id), q]));
+    return ini.erradas
+      .map(e => ({ q: porId.get(String(e.id)), suaResposta: e.suaResposta, respostaCorreta: e.respostaCorreta }))
+      .filter((e): e is { q: QuestaoBanco, suaResposta: string, respostaCorreta: string } => !!e.q);
+  });
+  const [tempoQuestao, setTempoQuestao] = useState(ini?.tempoQuestao ?? 0);
+  const [eliminadas, setEliminadas] = useState<Record<number, string[]>>(ini?.eliminadas ?? {});
   const [anotacoes, setAnotacoes] = useState<Map<string, AnotacaoQuestao[]>>(new Map());
   const [modalEnviar, setModalEnviar] = useState(false);
-  const [vistas, setVistas] = useState<Set<number>>(new Set());
+  const [vistas, setVistas] = useState<Set<number>>(() => new Set(ini?.vistas ?? []));
 
   // ===== 2. useRef =====
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -189,6 +203,46 @@ export function BancoPlayerInline({ userId, questoes, startIndex = 0, resumoFilt
   }, []);
 
   // ===== 6. useEffect =====
+  // Guarda onde a pessoa está (questão, respostas, eliminadas...) a cada mudança.
+  // O tempo da questão muda todo segundo, então vai por ref e só é gravado junto
+  // com as outras mudanças (e ao esconder a aba / cair a internet).
+  const tempoRef = useRef(tempoQuestao);
+  tempoRef.current = tempoQuestao;
+  const onEstadoRef = useRef(onEstadoChange);
+  onEstadoRef.current = onEstadoChange;
+
+  const montarEstado = useCallback((): EstadoPlayerBanco => ({
+    idx,
+    selecionada,
+    respostas: respostasConfirmadas,
+    acertos,
+    erros,
+    erradas: questoesErradas.map(e => ({ id: String(e.q.id), suaResposta: e.suaResposta, respostaCorreta: e.respostaCorreta })),
+    eliminadas,
+    vistas: Array.from(vistas),
+    tempoQuestao: tempoRef.current,
+  }), [idx, selecionada, respostasConfirmadas, acertos, erros, questoesErradas, eliminadas, vistas]);
+
+  const montarEstadoRef = useRef(montarEstado);
+  montarEstadoRef.current = montarEstado;
+
+  useEffect(() => {
+    onEstadoRef.current?.(montarEstado());
+  }, [montarEstado]);
+
+  useEffect(() => {
+    const gravarAgora = () => onEstadoRef.current?.(montarEstadoRef.current());
+    const aoEsconder = () => { if (document.visibilityState === "hidden") gravarAgora(); };
+    window.addEventListener("offline", gravarAgora);
+    window.addEventListener("pagehide", gravarAgora);
+    document.addEventListener("visibilitychange", aoEsconder);
+    return () => {
+      window.removeEventListener("offline", gravarAgora);
+      window.removeEventListener("pagehide", gravarAgora);
+      document.removeEventListener("visibilitychange", aoEsconder);
+    };
+  }, []);
+
   useEffect(() => {
     if (!userId || questoes.length === 0) return;
     const ids = questoes.map(q => q.id);
@@ -304,6 +358,12 @@ export function BancoPlayerInline({ userId, questoes, startIndex = 0, resumoFilt
           </div>
         </div>
       </header>
+
+      {/* Aviso de conexão: não bloqueia, a sessão continua nesta questão */}
+      <AvisoSemInternet
+        className="mx-4 mt-3 max-w-4xl self-center"
+        mensagem="Você está sem internet por enquanto. Você continua nesta questão e nada foi perdido; as questões desta sessão já estão no aparelho. Para filtrar e sortear questões novas, espere a conexão voltar."
+      />
 
       {/* Corpo: QuestaoCard */}
       <main className="flex-1 overflow-y-auto">

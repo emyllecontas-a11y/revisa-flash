@@ -1,5 +1,5 @@
 // src/components/BancoQuestoesTab.tsx
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useAppUser } from "@/contexts/UserContext";
 import { useToast } from "@/hooks/useToast";
 import {
@@ -13,6 +13,7 @@ import {
   buscarQuestoesCompletasPorIds,
   getFacetasBanco,
   salvarQuestoesNoLocal,
+  getQuestoesLocaisPorIds,
   type FiltrosBancoV2,
   type FacetasBanco,
 } from "@/services/bancoQuestoesRemoto";
@@ -36,6 +37,17 @@ import {
 } from "lucide-react";
 import { PlayerLivreModal } from "@/components/PlayerLivreModal";
 import { BancoPlayerInline } from "@/components/BancoPlayerInline";
+import { AvisoSemInternet } from "@/components/AvisoSemInternet";
+import {
+  gravarEstadoBanco,
+  gravarFiltroBanco,
+  gravarSessaoBanco,
+  lerEstadoBanco,
+  lerFiltroBanco,
+  lerSessaoBanco,
+  limparSessaoBanco,
+  type EstadoPlayerBanco,
+} from "@/lib/sessaoPersistida";
 import { CadernoDetalhesModal } from "@/components/CadernoDetalhesModal";
 import { CadernoRevisao } from "@/components/CadernoRevisao";
 import { FiltroBanco } from "@/components/banco/FiltroBanco";
@@ -63,6 +75,22 @@ function stripHtml(html: string) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   return doc.body.textContent || "";
 }
+
+/** Texto curto do filtro (usado no player e guardado junto com a sessão). */
+function montarResumoFiltro(e: EscolhasFiltro, tipo: string, busca: string): string {
+  const partes: string[] = [];
+  e.selecao.forEach((c) => partes.push(rotuloDaChave(c)));
+  e.bancas.forEach((b) => partes.push(b.trim()));
+  e.anos.forEach((a) => partes.push(a));
+  if (tipo) partes.push(tipo === "multipla_escolha" ? "Múltipla escolha" : "Certo/Errado");
+  if (busca) partes.push(`Busca: "${busca}"`);
+  return partes.join(" · ") || "Todas as questões";
+}
+
+const SEM_INTERNET_MSG = {
+  titulo: "Sem internet por enquanto",
+  descricao: "Para filtrar e sortear questões novas é preciso estar online. Quando a conexão voltar, é só tentar de novo.",
+};
 
 export function BancoQuestoesTab() {
   const { user } = useAppUser();
@@ -100,6 +128,11 @@ export function BancoQuestoesTab() {
 
   // Inline practice mode
   const [praticando, setPraticando] = useState<{ on: boolean; start: number }>({ on: false, start: 0 });
+  // Estado do player guardado no aparelho (quando a sessão é retomada).
+  const [estadoRestaurado, setEstadoRestaurado] = useState<EstadoPlayerBanco | null>(null);
+  const [filtrosCarregados, setFiltrosCarregados] = useState(false);
+  const sessaoRestauradaPara = useRef<string | null>(null);
+  const jaCarregouRef = useRef(false);
 
   const [modalFiltro, setModalFiltro] = useState(false);
   const [modalRelatorio, setModalRelatorio] = useState(false);
@@ -128,7 +161,10 @@ export function BancoQuestoesTab() {
   // filtros (estas últimas vêm de cache de 10 min). A lista tem efeito próprio.
   const load = useCallback(async () => {
     if (!user?.id) return;
-    setLoading(true);
+    // Só mostra o "carregando" da tela toda na primeira vez. Recarregar depois
+    // (volta da internet, evento de cadernos) não pode trocar a tela por um
+    // spinner: isso desmontaria o player e apagaria a sessão em andamento.
+    if (!jaCarregouRef.current) setLoading(true);
     setError(null);
     try {
       const [rf, r3, r4] = await Promise.all([
@@ -139,8 +175,10 @@ export function BancoQuestoesTab() {
       if (rf.success) setFacetas(rf.data);
       if (r3.success && r3.data) setPastas(r3.data);
       if (r4.success && r4.data) setCadernos(r4.data);
+      jaCarregouRef.current = true;
     } catch (e: any) {
-      setError(e?.message || "Erro inesperado.");
+      // Depois de carregado uma vez, falha (ex.: sem internet) não vira tela de erro.
+      if (!jaCarregouRef.current) setError(e?.message || "Erro inesperado.");
     } finally {
       setLoading(false);
     }
@@ -199,6 +237,56 @@ export function BancoQuestoesTab() {
   }, [user?.id, filtrosV2, paginaAtual, tentarListaDeNovo]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Volta do ponto em que a pessoa parou: se havia uma sessão de prática, reabre
+  // as MESMAS questões sorteadas, na mesma questão e com as mesmas respostas;
+  // se havia só filtros, devolve os filtros. Funciona sem internet.
+  useEffect(() => {
+    if (!user?.id || sessaoRestauradaPara.current === user.id) return;
+    sessaoRestauradaPara.current = user.id;
+    const userId = user.id;
+
+    const sessao = lerSessaoBanco(userId);
+    const filtro = sessao?.filtro ?? lerFiltroBanco(userId);
+    if (filtro) {
+      setEscolhas({
+        selecao: filtro.escolhas?.selecao ?? [],
+        bancas: filtro.escolhas?.bancas ?? [],
+        anos: filtro.escolhas?.anos ?? [],
+      });
+      setFTipo((filtro.tipo as TipoFiltro) ?? "");
+      setBusca(filtro.busca ?? "");
+      setOcultarFeitas(!!filtro.ocultarFeitas);
+    }
+
+    const abrir = (questoes: QuestaoBanco[]) => {
+      if (questoes.length === 0) { limparSessaoBanco(userId); return; }
+      setPlaylist(questoes);
+      setEstadoRestaurado(lerEstadoBanco(userId));
+      setPraticando({ on: true, start: Math.min(sessao?.inicio ?? 0, questoes.length - 1) });
+    };
+
+    if (sessao && sessao.ids.length > 0) {
+      if (sessao.questoes && sessao.questoes.length > 0) {
+        abrir(sessao.questoes);
+      } else {
+        // Sem cópia na sessão: lê do banco local (as questões da prática ficam lá).
+        getQuestoesLocaisPorIds(sessao.ids)
+          .then((locais) => {
+            const porId = new Map(locais.map((q) => [String(q.id), q]));
+            abrir(sessao.ids.map((id) => porId.get(String(id))).filter((q): q is QuestaoBanco => !!q));
+          })
+          .catch(() => limparSessaoBanco(userId));
+      }
+    }
+    setFiltrosCarregados(true);
+  }, [user?.id]);
+
+  // Guarda os filtros da tela para não se perderem.
+  useEffect(() => {
+    if (!user?.id || !filtrosCarregados) return;
+    gravarFiltroBanco(user.id, { escolhas, tipo: fTipo, busca, ocultarFeitas });
+  }, [user?.id, filtrosCarregados, escolhas, fTipo, busca, ocultarFeitas]);
 
   // Listener para atualizar cadernos quando houver mudança externa (ex.: caderno semanal de erros)
   useEffect(() => {
@@ -338,6 +426,10 @@ export function BancoQuestoesTab() {
   // alternativas) a partir de `offset`, e não mais o banco inteiro.
   const iniciarPratica = async (offset: number, startIdx: number) => {
     if (carregandoPratica) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      toast.error(SEM_INTERNET_MSG.titulo, { description: SEM_INTERNET_MSG.descricao });
+      return;
+    }
     setCarregandoPratica(true);
     try {
       const res = await buscarPaginaBancoV2(filtrosV2, offset, 200, { completo: true });
@@ -345,8 +437,20 @@ export function BancoQuestoesTab() {
       if (res.rows.length === 0) { toast.error("Nenhuma questão para praticar."); return; }
       // Guarda no aparelho: tentativas e relatórios dependem das questões locais.
       await salvarQuestoesNoLocal(res.rows);
+      const inicio = Math.min(startIdx, res.rows.length - 1);
+      if (user?.id) {
+        // Guarda a sessão: se a tela for recriada, volta nestas mesmas questões.
+        gravarSessaoBanco(user.id, {
+          ids: res.rows.map((q) => String(q.id)),
+          questoes: res.rows,
+          resumoFiltro: montarResumoFiltro(escolhas, fTipo, busca),
+          filtro: { escolhas, tipo: fTipo, busca, ocultarFeitas },
+          inicio,
+        });
+      }
+      setEstadoRestaurado(null);
       setPlaylist(res.rows);
-      setPraticando({ on: true, start: Math.min(startIdx, res.rows.length - 1) });
+      setPraticando({ on: true, start: inicio });
     } finally {
       setCarregandoPratica(false);
     }
@@ -356,6 +460,10 @@ export function BancoQuestoesTab() {
   // Devolve true se a prática abriu (o filtro então fecha).
   const praticarDoFiltro = async (novas: EscolhasFiltro, quantidade: number): Promise<boolean> => {
     if (carregandoPratica) return false;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      toast.error(SEM_INTERNET_MSG.titulo, { description: SEM_INTERNET_MSG.descricao });
+      return false;
+    }
     setCarregandoPratica(true);
     try {
       const sorteio = await buscarIdsSorteadosBanco({
@@ -372,6 +480,18 @@ export function BancoQuestoesTab() {
       if (!res.success) { toast.error("Não foi possível carregar as questões", { description: res.error }); return false; }
       if (res.rows.length === 0) { toast.error("Nenhuma questão para praticar."); return false; }
       await salvarQuestoesNoLocal(res.rows);
+      if (user?.id) {
+        // As questões sorteadas ficam guardadas: se a internet cair e a tela
+        // for recriada, volta nestas MESMAS questões (sem sortear outras).
+        gravarSessaoBanco(user.id, {
+          ids: res.rows.map((q) => String(q.id)),
+          questoes: res.rows,
+          resumoFiltro: montarResumoFiltro(novas, fTipo, busca),
+          filtro: { escolhas: novas, tipo: fTipo, busca, ocultarFeitas },
+          inicio: 0,
+        });
+      }
+      setEstadoRestaurado(null);
       setEscolhas(novas);
       setPlaylist(res.rows);
       setPraticando({ on: true, start: 0 });
@@ -406,15 +526,14 @@ export function BancoQuestoesTab() {
   const cadernosFiltrados = useMemo(() => { if (!pastaSelecionada) return cadernos; if (pastaSelecionada === "sem-pasta") return cadernos.filter(c => !c.pasta_id); return cadernos.filter(c => c.pasta_id === pastaSelecionada); }, [cadernos, pastaSelecionada]);
 
   // Texto do filtro atual para o player inline (antes dos early returns para evitar erro #310)
-  const textoDoFiltroAtual = useMemo(() => {
-    const partes: string[] = [];
-    escolhas.selecao.forEach((c) => partes.push(rotuloDaChave(c)));
-    escolhas.bancas.forEach((b) => partes.push(b.trim()));
-    escolhas.anos.forEach((a) => partes.push(a));
-    if (fTipo) partes.push(fTipo === "multipla_escolha" ? "Múltipla escolha" : "Certo/Errado");
-    if (busca) partes.push(`Busca: "${busca}"`);
-    return partes.join(" · ") || "Todas as questões";
-  }, [escolhas, fTipo, busca]);
+  const textoDoFiltroAtual = useMemo(() => montarResumoFiltro(escolhas, fTipo, busca), [escolhas, fTipo, busca]);
+
+  // Sair da prática descarta a sessão guardada.
+  const sairDaPratica = () => {
+    if (user?.id) limparSessaoBanco(user.id);
+    setEstadoRestaurado(null);
+    setPraticando({ on: false, start: 0 });
+  };
 
   // Resumo curto para o botão do filtro.
   const rotuloFiltro = [
@@ -424,8 +543,9 @@ export function BancoQuestoesTab() {
   ].filter(Boolean).join(" · ");
 
   // Mostra loading enquanto carrega as questões OU enquanto carrega o set de "feitas" (se o filtro está ligado)
-  if (loading || (ocultarFeitas && feitasLoading)) return <div className="flex items-center justify-center min-h-[300px]"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
-  if (error) return <div className="rf-card p-6 text-center"><p className="text-accent">{error}</p><button onClick={load} className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground">Tentar novamente</button></div>;
+  // Com a prática aberta, nunca troca a tela por spinner/erro: o player precisa continuar montado.
+  if (!praticando.on && (loading || (ocultarFeitas && feitasLoading))) return <div className="flex items-center justify-center min-h-[300px]"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+  if (error && !praticando.on) return <div className="rf-card p-6 text-center"><p className="text-accent">{error}</p><button onClick={load} className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground">Tentar novamente</button></div>;
 
   return (
     <>
@@ -490,6 +610,13 @@ export function BancoQuestoesTab() {
               <button onClick={() => setViewMode("cadernos")} className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground/70 hover:bg-surface-2 transition-colors"><Folder className="h-4 w-4" /> Meus Cadernos</button>
             </div>
           </div>
+
+          {!praticando.on && (
+            <AvisoSemInternet
+              className="mb-3"
+              mensagem="Você está sem internet por enquanto. Filtrar e sortear questões novas precisa de conexão; assim que ela voltar, é só continuar."
+            />
+          )}
 
           <div className="mb-4 rf-card p-3 space-y-4">
             <div className="flex flex-col sm:flex-row gap-2">
@@ -631,7 +758,17 @@ export function BancoQuestoesTab() {
             </div>
           )}
 
-          {erroLista ? (
+          {praticando.on ? (
+            <BancoPlayerInline
+              userId={user!.id}
+              questoes={playlist}
+              startIndex={praticando.start}
+              estadoInicial={estadoRestaurado}
+              onEstadoChange={(e) => { if (user?.id) gravarEstadoBanco(user.id, e); }}
+              resumoFiltro={textoDoFiltroAtual}
+              onSair={sairDaPratica}
+            />
+          ) : erroLista ? (
             <div className="rf-card p-6 text-center">
               <p className="text-sm text-accent">{erroLista}</p>
               <button onClick={() => setTentarListaDeNovo(n => n + 1)} className="mt-4 rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground">Tentar novamente</button>
@@ -648,14 +785,6 @@ export function BancoQuestoesTab() {
               <p className="text-xs text-foreground/45">Nenhuma questão encontrada com esses filtros.</p>
               {temFiltroAtivo && (<button onClick={limparFiltros} className="mt-3 text-xs text-primary hover:underline">Limpar filtros</button>)}
             </div>
-          ) : praticando.on ? (
-            <BancoPlayerInline
-              userId={user!.id}
-              questoes={playlist}
-              startIndex={praticando.start}
-              resumoFiltro={textoDoFiltroAtual}
-              onSair={() => setPraticando({ on: false, start: 0 })}
-            />
           ) : (
             <>
               <div className="rf-card p-2 sm:p-3">
