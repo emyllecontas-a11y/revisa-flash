@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Loader2, CheckCircle2, XCircle, MinusCircle, RotateCcw, BarChart3, Pencil, Trash2, Play, Share2 } from "lucide-react";
-import { QuestaoCard, type AlternativaView } from "@/components/QuestaoCard";
+import type { AlternativaView } from "@/components/QuestaoCard";
+import { QuestaoComCaneta } from "@/components/QuadroCaneta";
 import { getQuestoesDoCaderno, getUltimoResultadoCaderno, getTentativasDoCaderno } from "@/services/cadernoService";
 import { getAnotacoesDeQuestoes, criarAnotacao, removerAnotacao, trocarCorAnotacao } from "@/services/anotacaoQuestaoService";
 import type { AnotacaoQuestao, CampoAlvo, CorGrifo, RectGrifo } from "@/lib/anotacoes-types";
@@ -384,7 +385,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
               </div>
             </div>
 
-            <QuestaoCard
+            <QuestaoComCaneta
               numero={qAtual.numero ?? 0}
               total={total}
               ano={qAtual.ano}

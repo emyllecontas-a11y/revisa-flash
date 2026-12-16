@@ -7,6 +7,7 @@ export type FerramentaCaneta = 'caneta' | 'marca' | 'borracha';
 export interface PontoTraco {
   x1: number; y1: number; x2: number; y2: number;
   ink?: 'caneta' | 'marca';
+  c?: string; // cor real do traço (nos desenhos de questões)
   g?: number; // grossura escolhida (1 = média)
   p?: number; // pressão (0 a 1), só quando vem de uma caneta
 }
@@ -18,6 +19,7 @@ interface Props {
   grossura: number;
   endireitar: boolean;
   suavizar: boolean;
+  fundoQuestao?: boolean; // y relativo à largura e sem mesclagem (tema escuro)
   cores: Record<string, { dot: string }>;
   onNovo: (pontos: PontoTraco[]) => void;
   onApagar: (id: string) => void;
@@ -26,7 +28,7 @@ interface Props {
 // Estabilização igual à do Xournal++: "pesos gaussianos baseados em velocidade", sem pré-processador
 const SIGMA = 0.7;
 
-export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, suavizar, cores, onNovo, onApagar }: Props) {
+export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, suavizar, fundoQuestao, cores, onNovo, onApagar }: Props) {
   const ref = useRef<SVGSVGElement>(null);
   const pontos = useRef<PontoTraco[]>([]);
   const ponteiro = useRef<number | null>(null);
@@ -48,7 +50,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
     if (!endireitar || lista.length < 2 || lista[0].ink !== 'marca') return [...lista];
     let a = lista[0];
     let b = lista[lista.length - 1];
-    const deitado = Math.abs((b.y1 - a.y1) * tam.h) <= Math.abs((b.x1 - a.x1) * tam.w) * 0.18;
+    const deitado = Math.abs((b.y1 - a.y1) * (fundoQuestao ? tam.w : tam.h)) <= Math.abs((b.x1 - a.x1) * tam.w) * 0.18;
     if (deitado) {
       const y = lista.reduce((soma, p) => soma + p.y1, 0) / lista.length;
       const xs = lista.map((p) => p.x1);
@@ -56,7 +58,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
       b = { ...b, x1: Math.max(...xs), y1: y };
     }
     // pontos intermediários para a borracha continuar pegando o meio da linha
-    const n = Math.max(1, Math.ceil(Math.hypot((b.x1 - a.x1) * tam.w, (b.y1 - a.y1) * tam.h) / 6));
+    const n = Math.max(1, Math.ceil(Math.hypot((b.x1 - a.x1) * tam.w, (b.y1 - a.y1) * (fundoQuestao ? tam.w : tam.h)) / 6));
     return Array.from({ length: n + 1 }, (_, i) => {
       const x = a.x1 + ((b.x1 - a.x1) * i) / n;
       const y = a.y1 + ((b.y1 - a.y1) * i) / n;
@@ -69,12 +71,12 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
   }) => {
     const r = ref.current!.getBoundingClientRect();
     const x = (clientX - r.left) / r.width;
-    const y = (clientY - r.top) / r.height;
+    const y = (clientY - r.top) / (fundoQuestao ? r.width : r.height);
 
     if (ferramenta === 'borracha') {
       for (const t of tracos) {
         const tocou = t.rects.some(
-          (p) => Math.hypot((p.x1 - x) * r.width, (p.y1 - y) * r.height) < 12
+          (p) => Math.hypot((p.x1 - x) * r.width, (p.y1 - y) * (fundoQuestao ? r.width : r.height)) < 12
         );
         if (tocou && !apagados.current.has(t.id)) {
           apagados.current.add(t.id);
@@ -104,7 +106,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
       }
       amostras.current.length = usadas;
       ponto.x1 = ponto.x2 = (sx / somaPeso - r.left) / r.width;
-      ponto.y1 = ponto.y2 = (sy / somaPeso - r.top) / r.height;
+      ponto.y1 = ponto.y2 = (sy / somaPeso - r.top) / (fundoQuestao ? r.width : r.height);
       if (pointerType === 'pen') ponto.p = Math.round((sp / somaPeso) * 100) / 100;
     }
     pontos.current.push(ponto);
@@ -118,7 +120,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
     if (fim && pontos.current.length) {
       const r = ref.current!.getBoundingClientRect();
       const x = (fim.x - r.left) / r.width;
-      const y = (fim.y - r.top) / r.height;
+      const y = (fim.y - r.top) / (fundoQuestao ? r.width : r.height);
       pontos.current.push({ ...pontos.current[pontos.current.length - 1], x1: x, y1: y, x2: x, y2: y });
     }
     amostras.current = [];
@@ -141,8 +143,8 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
             return (
               <line
                 key={i}
-                x1={ant.x1 * tam.w} y1={ant.y1 * tam.h}
-                x2={pt.x1 * tam.w} y2={pt.y1 * tam.h}
+                x1={ant.x1 * tam.w} y1={ant.y1 * (fundoQuestao ? tam.w : tam.h)}
+                x2={pt.x1 * tam.w} y2={pt.y1 * (fundoQuestao ? tam.w : tam.h)}
                 strokeWidth={tam.w * 0.0035 * g * (0.3 + 1.6 * forca)}
               />
             );
@@ -150,7 +152,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
         </g>
       );
     }
-    const d = lista.map((p, i) => `${i ? 'L' : 'M'}${p.x1 * tam.w} ${p.y1 * tam.h}`).join(' ');
+    const d = lista.map((p, i) => `${i ? 'L' : 'M'}${p.x1 * tam.w} ${p.y1 * (fundoQuestao ? tam.w : tam.h)}`).join(' ');
     return (
       <path
         key={key}
@@ -168,10 +170,11 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
 
   return (
     <svg
+      data-caneta
       ref={ref}
       style={{
         position: 'absolute', inset: 0, width: '100%', height: '100%',
-        zIndex: 8, mixBlendMode: 'multiply',
+        zIndex: 8, mixBlendMode: fundoQuestao ? 'normal' : 'multiply',
         pointerEvents: ferramenta ? 'auto' : 'none',
         touchAction: ferramenta ? 'none' : 'auto', // impede "voltar página" e rolagem
         cursor: ferramenta === 'borracha' ? 'cell' : 'crosshair',

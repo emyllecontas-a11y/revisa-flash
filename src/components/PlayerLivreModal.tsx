@@ -1,7 +1,7 @@
 // src/components/PlayerLivreModal.tsx
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { QuestaoCard } from "@/components/QuestaoCard";
+import { QuestaoComCaneta } from "@/components/QuadroCaneta";
 import { salvarTentativaAvulsa, type QuestaoBanco } from "@/services/bancoQuestoesService";
 import { Loader2, Play, CheckCircle2, XCircle, ChevronLeft, ArrowLeft, ArrowRight, X, Send, Clock } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
@@ -341,7 +341,7 @@ export function PlayerLivreModal({ userId, questoes, onClose }: Props) {
 
         <div className="flex-1 overflow-y-auto">
           <div className="max-w-3xl mx-auto w-full p-4 sm:p-6 pb-8">
-            <QuestaoCard
+            <QuestaoComCaneta
               numero={idx + 1}
               total={total}
               ano={questaoAtual.ano}

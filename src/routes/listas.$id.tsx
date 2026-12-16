@@ -3,7 +3,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAppUser } from "@/contexts/UserContext";
 import { AppShell } from "@/components/app-shell";
-import { QuestaoCard } from "@/components/QuestaoCard";
+import { QuestaoComCaneta } from "@/components/QuadroCaneta";
 import {
   getListaCompleta,
   calcularResultadoLista,
@@ -850,7 +850,7 @@ export default function ListaPlayerPage() {
           </div>
         </div>
 
-        <QuestaoCard
+        <QuestaoComCaneta
           numero={q.numero}
           total={total}
           area={q.area || null}
@@ -1006,7 +1006,7 @@ export default function ListaPlayerPage() {
         </div>
       )}
 
-      <QuestaoCard
+      <QuestaoComCaneta
         numero={idx + 1}
         total={total}
         area={q.area || null}

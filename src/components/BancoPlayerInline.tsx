@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { QuestaoCard } from "@/components/QuestaoCard";
+import { QuestaoComCaneta } from "@/components/QuadroCaneta";
 import { salvarTentativaAvulsa, type QuestaoBanco, buscarComentarioSobDemanda } from "@/services/bancoQuestoesService";
 import { getAnotacoesDeQuestoes, criarAnotacao, removerAnotacao, trocarCorAnotacao } from "@/services/anotacaoQuestaoService";
 import type { AnotacaoQuestao, CampoAlvo, CorGrifo, RectGrifo } from "@/lib/anotacoes-types";
@@ -309,7 +309,7 @@ export function BancoPlayerInline({ userId, questoes, startIndex = 0, resumoFilt
       <main className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto w-full p-4 sm:p-6 pb-8">
           {questaoAtual && (
-            <QuestaoCard
+            <QuestaoComCaneta
               numero={idx + 1}
               total={total}
               ano={questaoAtual.ano}

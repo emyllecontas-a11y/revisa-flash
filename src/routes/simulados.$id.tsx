@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useAppUser } from "@/contexts/UserContext";
 import { AppShell } from "@/components/app-shell";
-import { QuestaoCard } from "@/components/QuestaoCard";
+import { QuestaoComCaneta } from "@/components/QuadroCaneta";
 import {
   getSimuladoCompleto,
   getProgresso,
@@ -715,7 +715,7 @@ export default function SimuladoPlayerPage() {
           </div>
         </div>
 
-        <QuestaoCard
+        <QuestaoComCaneta
           numero={q.numero}
           total={total}
           area={q.area || null}
@@ -844,7 +844,7 @@ export default function SimuladoPlayerPage() {
         </div>
       </div>
 
-      <QuestaoCard
+      <QuestaoComCaneta
         numero={idx + 1}
         total={total}
         area={q.area || null}
