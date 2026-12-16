@@ -8,6 +8,7 @@ import { enqueueOperation } from '@/services/queueService';
 import { uid } from '@/utils/helpers';
 import { ensureCached, getPdfBlob } from '@/services/pdfCache';
 import { useAppUser } from '@/contexts/UserContext';
+import { CamadaCaneta, type FerramentaCaneta, type PontoTraco } from '@/components/CamadaCaneta';
 
 import { setupPdfWorker } from '@/lib/pdfWorker';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -186,6 +187,34 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
   const [buscaErro, setBuscaErro] = useState<string | null>(null);
 
   const [highlights, setHighlights] = useState<PdfHighlight[]>([]);
+  const [ferramenta, setFerramenta] = useState<FerramentaCaneta | null>(null);
+  const [corCaneta, setCorCaneta] = useState('blue');
+
+  // Atalhos (para os botões da caneta): C = caneta, M = marca-texto, E = borracha.
+  // Repetir a tecla da ferramenta ativa desliga o modo.
+  useEffect(() => {
+    if (!fileId) return;
+    const atalhos: Record<string, FerramentaCaneta> = { c: 'caneta', m: 'marca', e: 'borracha' };
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; // não rouba Ctrl+C etc.
+      const alvo = e.target as HTMLElement;
+      if (alvo.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const escolhida = atalhos[e.key.toLowerCase()];
+      if (!escolhida) return;
+      e.preventDefault();
+      setFerramenta((atual) => (atual === escolhida ? null : escolhida));
+    };
+    window.addEventListener('keydown', aoTeclar);
+    return () => window.removeEventListener('keydown', aoTeclar);
+  }, [fileId]);
+
+  // Evita que arrastar para o lado no Chrome volte à página anterior
+  useEffect(() => {
+    const els = [document.documentElement, document.body];
+    const antes = els.map((el) => el.style.overscrollBehaviorX);
+    els.forEach((el) => { el.style.overscrollBehaviorX = 'none'; });
+    return () => els.forEach((el, i) => { el.style.overscrollBehaviorX = antes[i]; });
+  }, []);
   const [selection, setSelection] = useState<{
     text: string;
     rects: HighlightRect[];
@@ -1380,6 +1409,44 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
             {fileId && (
               <button
                 type="button"
+                onClick={() => setFerramenta((f) => (f ? null : 'caneta'))}
+                className={`inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 ${ferramenta ? 'bg-white/25' : 'bg-white/5'}`}
+                title="Desenhar com caneta (C)"
+              >
+                <Pencil className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                <span className="hidden xs:inline">Caneta</span>
+              </button>
+            )}
+
+            {ferramenta && (
+              <span className="inline-flex flex-wrap items-center gap-1.5">
+                {([['caneta', 'Caneta'], ['marca', 'Marca-texto'], ['borracha', 'Borracha']] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setFerramenta(key)}
+                    title={`Atalho: ${key === 'borracha' ? 'E' : key === 'marca' ? 'M' : 'C'}`}
+                    className={`rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs text-white/80 ${ferramenta === key ? 'bg-white/25' : 'bg-white/5'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {Object.entries(CORES_GRIFO).map(([key, cfg]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCorCaneta(key)}
+                    className={`h-7 w-7 rounded-full border-2 ${corCaneta === key ? 'border-white' : 'border-white/20'}`}
+                    style={{ backgroundColor: cfg.dot }}
+                    title={cfg.label}
+                  />
+                ))}
+              </span>
+            )}
+
+            {fileId && (
+              <button
+                type="button"
                 onClick={handleAdicionarCaixa}
                 className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 hover:bg-white/10 transition-colors"
                 title="Adicionar caixa de texto"
@@ -1547,7 +1614,17 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                   customTextRenderer={customTextRenderer}
                 />
 
-                {highlightsDaPagina.map(h =>
+                <CamadaCaneta
+                  key={pageNumber}
+                  tracos={highlightsDaPagina.filter((h) => (h.rects[0] as PontoTraco | undefined)?.ink)}
+                  ferramenta={ferramenta}
+                  cor={corCaneta}
+                  cores={CORES_GRIFO}
+                  onNovo={(pontos) => aplicarMarcacao('[desenho]', pontos, pageNumber, corCaneta)}
+                  onApagar={handleRemoverGrifo}
+                />
+
+                {highlightsDaPagina.filter((h) => !(h.rects[0] as PontoTraco | undefined)?.ink).map(h =>
                   h.rects.map((rect, i) => {
                     const hasNote = notes.some(n => n.highlight_id === h.id && !n.isDeleted);
                     const isHovered = hoveredHighlight?.id === h.id;
