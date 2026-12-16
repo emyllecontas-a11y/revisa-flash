@@ -196,6 +196,8 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
   const [ferramenta, setFerramenta] = useState<FerramentaCaneta | null>(null);
   const [corCaneta, setCorCaneta] = useState('blue');
   const [grossura, setGrossura] = useState(1);
+  const [endireitar, setEndireitar] = useState(true);
+  const [suavizar, setSuavizar] = useState(true);
 
   // Atalhos (para os botões da caneta): C = caneta, M = marca-texto, E = borracha.
   // Repetir a tecla da ferramenta ativa desliga o modo.
@@ -1438,6 +1440,24 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                     {label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setEndireitar((v) => !v)}
+                  aria-pressed={endireitar}
+                  className={`rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs text-white/80 ${endireitar ? 'bg-white/25' : 'bg-white/5'}`}
+                  title="Deixa o marca-texto reto"
+                >
+                  Endireitar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSuavizar((v) => !v)}
+                  aria-pressed={suavizar}
+                  className={`rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs text-white/80 ${suavizar ? 'bg-white/25' : 'bg-white/5'}`}
+                  title="Tira a tremida da caneta"
+                >
+                  Suavizar
+                </button>
                 {([[0.5, 'Fina'], [1, 'Média'], [2, 'Grossa']] as const).map(([valor, label]) => (
                   <button
                     key={label}
@@ -1637,6 +1657,8 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                   ferramenta={ferramenta}
                   cor={corCaneta}
                   grossura={grossura}
+                  endireitar={endireitar}
+                  suavizar={suavizar}
                   cores={CORES_CANETA}
                   onNovo={(pontos) => aplicarMarcacao('[desenho]', pontos, pageNumber, corCaneta)}
                   onApagar={handleRemoverGrifo}
