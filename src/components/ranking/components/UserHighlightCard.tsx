@@ -1,6 +1,6 @@
 import { BookOpen, CheckCircle2, Clock, Sparkles } from "lucide-react";
 import type { CurrentUser } from "../types";
-import { fmtNum } from "../format";
+import { fmtMin, fmtNum } from "../format";
 import { RankingAvatar } from "./RankingAvatar";
 
 /** Card de destaque com a posição do próprio estudante. */
@@ -32,7 +32,7 @@ export function UserHighlightCard({ user }: { user: CurrentUser }) {
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
-        <Stat icon={<Clock className="h-4 w-4" />} value={`${user.horasEstudadas}h`} label="estudadas" />
+        <Stat icon={<Clock className="h-4 w-4" />} value={fmtMin(Math.round(user.horasEstudadas * 60))} label="estudadas" />
         <Stat icon={<CheckCircle2 className="h-4 w-4" />} value={fmtNum(user.questoesResolvidas)} label="questões" />
         <Stat icon={<BookOpen className="h-4 w-4" />} value={String(user.simuladosRealizados)} label="simulados" />
       </div>
