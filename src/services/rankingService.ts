@@ -233,6 +233,12 @@ export async function calcularRanking(userIdLogado: string, periodo: 'semanal' |
   return { lista: listaFinal, subiuDePosicao, posicaoAtual };
 }
 
+// Questões lançadas à mão (ex.: apostila). Simulados ficam de fora, pois contam à parte.
+function questoesManuais(r: any): number {
+  if (r.get('isDeleted') || r.get('source') === 'simulado') return 0;
+  return Math.max(0, r.get('questionsCount') || 0);
+}
+
 export async function getIndicadoresReais(userId: string): Promise<UserIndicators> {
   const db = await getDb();
   const { hojeIso, semanaIso, mesIso } = getPeriodos();
@@ -254,6 +260,15 @@ export async function getIndicadoresReais(userId: string): Promise<UserIndicator
     if (data >= hojeIso) qDia++;
     if (data >= semanaIso) qSemana++;
     if (data >= mesIso) qMes++;
+  });
+
+  records.forEach(r => {
+    const data = r.get('date'); const n = questoesManuais(r);
+    // compara só o dia, pois o registro pode não ter horário
+    const dia = String(data).slice(0, 10);
+    if (dia >= localDateStr(new Date(hojeIso))) qDia += n;
+    if (dia >= localDateStr(new Date(semanaIso))) qSemana += n;
+    if (dia >= localDateStr(new Date(mesIso))) qMes += n;
   });
 
   let sSemana = 0, sMes = 0;
@@ -316,7 +331,12 @@ export async function getMedalhas(userId: string): Promise<{ semanais: Medal[], 
   };
 
   const s2 = await checarMedalha('relogio_firme', refSemana, minEstudadosSemana >= 720, minEstudadosSemana / 720);
-  const s3 = await checarMedalha('mira_certeira', refSemana, questoesSemana.length >= 100, questoesSemana.length / 100);
+  const diaInicio = localDateStr(new Date(semanaIso));
+  const todosRegistros = await db.study_records.find({ selector: { user_id: userId } }).exec();
+  const totalQuestoesSemana = questoesSemana.length + todosRegistros
+    .filter(r => String(r.get('date')).slice(0, 10) >= diaInicio)
+    .reduce((acc, r) => acc + questoesManuais(r), 0);
+  const s3 = await checarMedalha('mira_certeira', refSemana, totalQuestoesSemana >= 100, totalQuestoesSemana / 100);
   const m2 = await checarMedalha('maratonista', refMes, minEstudadosMes >= 2880, minEstudadosMes / 2880);
   const s1 = await checarMedalha('chama_acesa', refSemana, diasEstudadosSemana >= 5, diasEstudadosSemana / 5);
   const s4 = await checarMedalha('simulado_semana', refSemana, simuladosSemana.length >= 1, simuladosSemana.length / 1);
