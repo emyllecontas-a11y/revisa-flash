@@ -26,6 +26,16 @@ import {
   getAulasCacheInfo,
 } from "@/services/aulaService";
 import {
+  buscarEstadosRemotos,
+  enviarEstados,
+  gravarMeta,
+  gravarSujos,
+  lerMeta,
+  lerSujos,
+  mesclarEstados,
+  montarEstadosLocais,
+} from "@/services/aulaEstadoService";
+import {
   getOfflineAulaIds,
   subscribeToDownloads,
   type DownloadState,
@@ -46,6 +56,10 @@ import type { AulaTone } from "../aulas/aulas-data";
 // Intervalo mínimo entre gravações do progresso do vídeo no localStorage.
 const INTERVALO_GRAVACAO_PROGRESSO_MS = 5000;
 const SETE_DIAS_MS = 7 * 24 * 60 * 60 * 1000;
+// Sincronização com o Supabase ("Estudei", favoritas e progresso do vídeo).
+const ESPERA_ENVIO_MS = 2000; // junta várias mudanças seguidas em um só envio
+const INTERVALO_ENVIO_PROGRESSO_MS = 30000; // progresso do vídeo sobe no máximo a cada 30 s
+const INTERVALO_RESINCRONIZAR_MS = 2 * 60 * 1000;
 const TONES: AulaTone[] = ["laranja", "rosa", "menta", "lavanda"];
 
 /** Transforma "Direito Previdenciário" em "direito-previdenciario" (usado na URL). */
@@ -262,6 +276,166 @@ export function AulasDataProvider({ children }: { children: ReactNode }) {
     };
   }, [user?.id, recarregar]);
 
+  // ------------------------------------------------------------
+  // SINCRONIZAÇÃO COM O SUPABASE (tabela aula_estado)
+  // O navegador continua sendo gravado na hora; o Supabase guarda a cópia segura.
+  // ------------------------------------------------------------
+  const temposRef = useRef(tempos);
+  temposRef.current = tempos;
+
+  const envioTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const enviandoRef = useRef(false);
+  const ultimaSincRef = useRef(0);
+  const ultimoEnvioProgressoRef = useRef(0);
+
+  /** Estado de todas as aulas como está agora no navegador. */
+  const lerEstadosLocais = useCallback(
+    (uid: string) =>
+      montarEstadosLocais(
+        lerJson<Record<string, boolean>>(storageKeyConcluidas, {}),
+        lerJson<Record<string, boolean>>(storageKeyFavoritas, {}),
+        { ...lerJson<Record<string, { current: number; total: number }>>(storageKeyProgresso, {}), ...temposRef.current },
+        lerMeta(uid),
+      ),
+    [storageKeyConcluidas, storageKeyFavoritas, storageKeyProgresso],
+  );
+
+  /** Envia ao Supabase as aulas alteradas que ainda não subiram. Falhou? Fica na fila e tenta de novo. */
+  const enviarPendentes = useCallback(async () => {
+    const uid = user?.id;
+    if (!uid || enviandoRef.current) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const sujos = lerSujos(uid);
+    if (sujos.length === 0) return;
+
+    enviandoRef.current = true;
+    try {
+      const metaAntes = lerMeta(uid);
+      const locais = lerEstadosLocais(uid);
+      const itens = sujos.filter((id) => locais[id]).map((id) => ({ id, estado: locais[id] }));
+      await enviarEstados(uid, itens);
+
+      // Só tira da fila o que NÃO mudou durante o envio (se mudou, sobe de novo na próxima).
+      const enviados = new Set(itens.map((i) => i.id));
+      const metaDepois = lerMeta(uid);
+      gravarSujos(
+        uid,
+        lerSujos(uid).filter(
+          (id) => enviados.has(id) && (metaDepois[id] || "") !== (metaAntes[id] || ""),
+        ),
+      );
+    } catch (e) {
+      console.warn("[Aulas] Não consegui salvar 'Estudei'/favoritas no Supabase agora; tento de novo depois.", e);
+    } finally {
+      enviandoRef.current = false;
+    }
+  }, [user?.id, lerEstadosLocais]);
+
+  const agendarEnvio = useCallback(
+    (esperaMs: number) => {
+      if (envioTimerRef.current) clearTimeout(envioTimerRef.current);
+      envioTimerRef.current = setTimeout(() => {
+        envioTimerRef.current = null;
+        void enviarPendentes();
+      }, esperaMs);
+    },
+    [enviarPendentes],
+  );
+
+  /** Registra que esta aula mudou (data + fila de envio) e agenda o envio. */
+  const marcarAlterada = useCallback(
+    (id: string, esperaMs: number = ESPERA_ENVIO_MS) => {
+      const uid = user?.id;
+      if (!uid) return;
+      const meta = lerMeta(uid);
+      meta[id] = new Date().toISOString();
+      gravarMeta(uid, meta);
+      gravarSujos(uid, [...lerSujos(uid), id]);
+      agendarEnvio(esperaMs);
+    },
+    [user?.id, agendarEnvio],
+  );
+
+  /** Baixa o que está no Supabase, junta com o navegador (vale o mais recente) e sobe o que faltar. */
+  const sincronizar = useCallback(async () => {
+    const uid = user?.id;
+    if (!uid) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    ultimaSincRef.current = Date.now();
+    try {
+      const remoto = await buscarEstadosRemotos(uid);
+      const agora = new Date().toISOString();
+      const { estados, aplicarLocal, enviar } = mesclarEstados(lerEstadosLocais(uid), remoto, agora);
+
+      // Datas finais das aulas que mudaram de lado
+      const meta = lerMeta(uid);
+      [...aplicarLocal, ...enviar].forEach((id) => {
+        meta[id] = estados[id].updated_at;
+      });
+      gravarMeta(uid, meta);
+
+      if (aplicarLocal.length > 0) {
+        const novasConcluidas: Record<string, boolean> = {};
+        const novasFavoritas: Record<string, boolean> = {};
+        const novosTempos: Record<string, { current: number; total: number }> = {};
+        aplicarLocal.forEach((id) => {
+          const e = estados[id];
+          novasConcluidas[id] = e.concluida;
+          novasFavoritas[id] = e.favorita;
+          novosTempos[id] = { current: e.atual, total: e.total };
+        });
+        setConcluidas((prev) => {
+          const updated = { ...prev, ...novasConcluidas };
+          try { localStorage.setItem(storageKeyConcluidas, JSON.stringify(updated)); } catch { /* ignora */ }
+          return updated;
+        });
+        setFavoritas((prev) => {
+          const updated = { ...prev, ...novasFavoritas };
+          try { localStorage.setItem(storageKeyFavoritas, JSON.stringify(updated)); } catch { /* ignora */ }
+          return updated;
+        });
+        setTempos((prev) => {
+          const updated = { ...prev, ...novosTempos };
+          try { localStorage.setItem(storageKeyProgresso, JSON.stringify(updated)); } catch { /* ignora */ }
+          return updated;
+        });
+      }
+
+      if (enviar.length > 0) gravarSujos(uid, [...lerSujos(uid), ...enviar]);
+      await enviarPendentes();
+    } catch (e) {
+      console.warn("[Aulas] Não consegui sincronizar 'Estudei'/favoritas com o Supabase agora.", e);
+    }
+  }, [user?.id, lerEstadosLocais, enviarPendentes, storageKeyConcluidas, storageKeyFavoritas, storageKeyProgresso]);
+
+  // Ao abrir (e ao trocar de usuário): sincroniza.
+  useEffect(() => {
+    void sincronizar();
+  }, [sincronizar]);
+
+  // Internet voltou / voltou para a aba: sincroniza; saiu da aba: envia o que estiver pendente.
+  useEffect(() => {
+    const aoVoltarInternet = () => void sincronizar();
+    const aoMudarVisibilidade = () => {
+      if (document.visibilityState === "hidden") {
+        void enviarPendentes();
+      } else if (Date.now() - ultimaSincRef.current > INTERVALO_RESINCRONIZAR_MS) {
+        void sincronizar();
+      }
+    };
+    window.addEventListener("online", aoVoltarInternet);
+    document.addEventListener("visibilitychange", aoMudarVisibilidade);
+    return () => {
+      window.removeEventListener("online", aoVoltarInternet);
+      document.removeEventListener("visibilitychange", aoMudarVisibilidade);
+      if (envioTimerRef.current) {
+        clearTimeout(envioTimerRef.current);
+        envioTimerRef.current = null;
+      }
+      void enviarPendentes(); // ao sair da tela de Aulas, não deixa nada para trás
+    };
+  }, [sincronizar, enviarPendentes]);
+
   const toggleConcluida = useCallback(
     (id: string) => {
       setConcluidas((prev) => {
@@ -273,8 +447,9 @@ export function AulasDataProvider({ children }: { children: ReactNode }) {
         }
         return updated;
       });
+      marcarAlterada(id);
     },
-    [storageKeyConcluidas],
+    [storageKeyConcluidas, marcarAlterada],
   );
 
   const marcarConcluida = useCallback(
@@ -289,8 +464,9 @@ export function AulasDataProvider({ children }: { children: ReactNode }) {
         }
         return updated;
       });
+      marcarAlterada(id);
     },
-    [storageKeyConcluidas],
+    [storageKeyConcluidas, marcarAlterada],
   );
 
   const iniciarPlaylist = useCallback(
@@ -325,12 +501,19 @@ export function AulasDataProvider({ children }: { children: ReactNode }) {
         }
         return updated;
       });
+      marcarAlterada(id);
     },
-    [storageKeyFavoritas],
+    [storageKeyFavoritas, marcarAlterada],
   );
 
   const handleTimeUpdate = useCallback(
     (id: string, current: number, total: number) => {
+      // Progresso do vídeo sobe ao Supabase no máximo a cada 30 s (ao pausar/sair sobe na hora).
+      const agora = Date.now();
+      if (total > 0 && agora - ultimoEnvioProgressoRef.current >= INTERVALO_ENVIO_PROGRESSO_MS) {
+        ultimoEnvioProgressoRef.current = agora;
+        marcarAlterada(id);
+      }
       setTempos((prev) => {
         const next = { ...prev, [id]: { current, total } };
         // Grava no máximo uma vez a cada 5 s (evita I/O a cada frame).
@@ -346,11 +529,8 @@ export function AulasDataProvider({ children }: { children: ReactNode }) {
         return next;
       });
     },
-    [storageKeyProgresso],
+    [storageKeyProgresso, marcarAlterada],
   );
-
-  const temposRef = useRef(tempos);
-  temposRef.current = tempos;
 
   // Grava o progresso na hora (ao pausar e ao sair da aula).
   const gravarProgressoAgora = useCallback(
@@ -364,8 +544,9 @@ export function AulasDataProvider({ children }: { children: ReactNode }) {
         /* ignora */
       }
       ultimoProgressoWriteRef.current = Date.now();
+      if (registro.total > 0) marcarAlterada(id, 500); // pausou/saiu: sobe quase na hora
     },
-    [storageKeyProgresso],
+    [storageKeyProgresso, marcarAlterada],
   );
 
   // Troca a ordem com a aula vizinha do MESMO grupo (mesmo assunto + mesmo subassunto).
