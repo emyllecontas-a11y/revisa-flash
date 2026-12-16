@@ -83,6 +83,12 @@ const CORES_GRIFO: Record<string, { bg: string; label: string; dot: string }> = 
   red:    { bg: 'rgba(244, 67, 54, 0.45)',  label: 'Vermelho', dot: '#EF5350' },
 };
 
+// Cores do modo Caneta: as dos grifos mais o preto
+const CORES_CANETA = {
+  ...CORES_GRIFO,
+  black: { label: 'Preto', dot: '#111111' },
+};
+
 const CORES_CAIXA: Record<string, {
   bg: string;
   border: string;
@@ -189,6 +195,7 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
   const [highlights, setHighlights] = useState<PdfHighlight[]>([]);
   const [ferramenta, setFerramenta] = useState<FerramentaCaneta | null>(null);
   const [corCaneta, setCorCaneta] = useState('blue');
+  const [grossura, setGrossura] = useState(1);
 
   // Atalhos (para os botões da caneta): C = caneta, M = marca-texto, E = borracha.
   // Repetir a tecla da ferramenta ativa desliga o modo.
@@ -1431,7 +1438,17 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                     {label}
                   </button>
                 ))}
-                {Object.entries(CORES_GRIFO).map(([key, cfg]) => (
+                {([[0.5, 'Fina'], [1, 'Média'], [2, 'Grossa']] as const).map(([valor, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setGrossura(valor)}
+                    className={`rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs text-white/80 ${grossura === valor ? 'bg-white/25' : 'bg-white/5'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {Object.entries(CORES_CANETA).map(([key, cfg]) => (
                   <button
                     key={key}
                     type="button"
@@ -1619,7 +1636,8 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                   tracos={highlightsDaPagina.filter((h) => (h.rects[0] as PontoTraco | undefined)?.ink)}
                   ferramenta={ferramenta}
                   cor={corCaneta}
-                  cores={CORES_GRIFO}
+                  grossura={grossura}
+                  cores={CORES_CANETA}
                   onNovo={(pontos) => aplicarMarcacao('[desenho]', pontos, pageNumber, corCaneta)}
                   onApagar={handleRemoverGrifo}
                 />

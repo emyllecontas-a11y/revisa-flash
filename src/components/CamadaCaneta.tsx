@@ -7,6 +7,7 @@ export type FerramentaCaneta = 'caneta' | 'marca' | 'borracha';
 export interface PontoTraco {
   x1: number; y1: number; x2: number; y2: number;
   ink?: 'caneta' | 'marca';
+  g?: number; // grossura escolhida (1 = média)
   p?: number; // pressão (0 a 1), só quando vem de uma caneta
 }
 
@@ -14,12 +15,13 @@ interface Props {
   tracos: { id: string; color: string; rects: PontoTraco[] }[];
   ferramenta: FerramentaCaneta | null; // null = só exibe
   cor: string;
+  grossura: number;
   cores: Record<string, { dot: string }>;
   onNovo: (pontos: PontoTraco[]) => void;
   onApagar: (id: string) => void;
 }
 
-export function CamadaCaneta({ tracos, ferramenta, cor, cores, onNovo, onApagar }: Props) {
+export function CamadaCaneta({ tracos, ferramenta, cor, grossura, cores, onNovo, onApagar }: Props) {
   const ref = useRef<SVGSVGElement>(null);
   const pontos = useRef<PontoTraco[]>([]);
   const ponteiro = useRef<number | null>(null);
@@ -53,7 +55,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, cores, onNovo, onApagar 
       return;
     }
     const ink = ferramenta === 'marca' ? 'marca' : 'caneta';
-    const ponto: PontoTraco = { x1: x, y1: y, x2: x, y2: y, ink };
+    const ponto: PontoTraco = { x1: x, y1: y, x2: x, y2: y, ink, g: grossura };
     if (pointerType === 'pen') ponto.p = Math.round(pressure * 100) / 100;
     pontos.current.push(ponto);
   };
@@ -69,6 +71,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, cores, onNovo, onApagar 
   const desenhar = (lista: PontoTraco[], color: string, key: string) => {
     if (!lista.length) return null;
     const marca = lista[0].ink === 'marca';
+    const g = lista[0].g ?? 1;
     // Com pressão: cada trecho ganha a própria espessura
     if (!marca && lista[0].p !== undefined) {
       return (
@@ -81,7 +84,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, cores, onNovo, onApagar 
                 key={i}
                 x1={ant.x1 * tam.w} y1={ant.y1 * tam.h}
                 x2={pt.x1 * tam.w} y2={pt.y1 * tam.h}
-                strokeWidth={tam.w * 0.0035 * (0.3 + 1.6 * forca)}
+                strokeWidth={tam.w * 0.0035 * g * (0.3 + 1.6 * forca)}
               />
             );
           })}
@@ -96,7 +99,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, cores, onNovo, onApagar 
         d={`${d} l0 0`}
         fill="none"
         stroke={cores[color]?.dot ?? '#FFEB3B'}
-        strokeWidth={tam.w * (marca ? 0.022 : 0.0035)}
+        strokeWidth={tam.w * (marca ? 0.022 : 0.0035) * g}
         strokeOpacity={marca ? 0.45 : 1}
         strokeLinecap="round"
         strokeLinejoin="round"
