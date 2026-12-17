@@ -28,6 +28,11 @@ interface Props {
 // Estabilização igual à do Xournal++: "pesos gaussianos baseados em velocidade", sem pré-processador
 const SIGMA = 0.7;
 
+// Endireitar o lápis: só vira reta se o traço já for "quase uma reta" (senão estragaria a letra)
+const RETA_MIN_PX = 60;      // traço mais curto que isso nunca é endireitado (letras, sinais de + e -)
+const RETA_DESVIO = 0.08;    // quanto o traço pode "embarrigar" em relação ao comprimento (8%)
+const ENCAIXE = 0.18;        // tangente de ~10°: quase horizontal/vertical vira exatamente horizontal/vertical
+
 export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, suavizar, fundoQuestao, cores, onNovo, onApagar }: Props) {
   const ref = useRef<SVGSVGElement>(null);
   const pontos = useRef<PontoTraco[]>([]);
@@ -45,24 +50,59 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
     return () => ro.disconnect();
   }, []);
 
-  // Transforma o marca-texto em linha reta; quase horizontal (até 10°) vira horizontal
-  const ajustar = (lista: PontoTraco[]): PontoTraco[] => {
-    if (!endireitar || lista.length < 2 || lista[0].ink !== 'marca') return [...lista];
+  // O traço já é quase uma reta? (comprimento mínimo + desvio máximo em relação à corda)
+  const ehReta = (lista: PontoTraco[]): boolean => {
+    const sy = fundoQuestao ? tam.w : tam.h;
+    const pts = lista.map((p) => ({ x: p.x1 * tam.w, y: p.y1 * sy }));
+    const a = pts[0];
+    const b = pts[pts.length - 1];
+    const corda = Math.hypot(b.x - a.x, b.y - a.y);
+    if (corda < RETA_MIN_PX) return false;
+    let desvio = 0;
+    for (const p of pts) {
+      // distância do ponto até a reta que liga o início ao fim
+      const d = Math.abs((b.x - a.x) * (a.y - p.y) - (a.x - p.x) * (b.y - a.y)) / corda;
+      if (d > desvio) desvio = d;
+    }
+    return desvio <= corda * RETA_DESVIO;
+  };
+
+  // Transforma o traço em linha reta; quase horizontal (até 10°) vira horizontal.
+  // Marca-texto: sempre (como antes). Lápis: só ao soltar a caneta e só se o traço já for quase reto;
+  // quase vertical também vira vertical.
+  const ajustar = (lista: PontoTraco[], final = false): PontoTraco[] => {
+    if (!endireitar || lista.length < 2) return [...lista];
+    const marca = lista[0].ink === 'marca';
+    if (!marca && !(final && ehReta(lista))) return [...lista];
+    const sy = fundoQuestao ? tam.w : tam.h;
     let a = lista[0];
     let b = lista[lista.length - 1];
-    const deitado = Math.abs((b.y1 - a.y1) * (fundoQuestao ? tam.w : tam.h)) <= Math.abs((b.x1 - a.x1) * tam.w) * 0.18;
+    const dx = (b.x1 - a.x1) * tam.w;
+    const dy = (b.y1 - a.y1) * sy;
+    const deitado = Math.abs(dy) <= Math.abs(dx) * ENCAIXE;
+    const empe = !marca && Math.abs(dx) <= Math.abs(dy) * ENCAIXE;
     if (deitado) {
       const y = lista.reduce((soma, p) => soma + p.y1, 0) / lista.length;
       const xs = lista.map((p) => p.x1);
       a = { ...a, x1: Math.min(...xs), y1: y };
       b = { ...b, x1: Math.max(...xs), y1: y };
+    } else if (empe) {
+      const x = lista.reduce((soma, p) => soma + p.x1, 0) / lista.length;
+      const ys = lista.map((p) => p.y1);
+      a = { ...a, x1: x, y1: Math.min(...ys) };
+      b = { ...b, x1: x, y1: Math.max(...ys) };
     }
+    // a reta toda usa a pressão média (o primeiro ponto costuma ter pressão quase zero)
+    const comPressao = lista.filter((p) => p.p !== undefined);
+    const pMedia = comPressao.length
+      ? Math.round((comPressao.reduce((s, p) => s + (p.p ?? 0), 0) / comPressao.length) * 100) / 100
+      : undefined;
     // pontos intermediários para a borracha continuar pegando o meio da linha
-    const n = Math.max(1, Math.ceil(Math.hypot((b.x1 - a.x1) * tam.w, (b.y1 - a.y1) * (fundoQuestao ? tam.w : tam.h)) / 6));
+    const n = Math.max(1, Math.ceil(Math.hypot((b.x1 - a.x1) * tam.w, (b.y1 - a.y1) * sy) / 6));
     return Array.from({ length: n + 1 }, (_, i) => {
       const x = a.x1 + ((b.x1 - a.x1) * i) / n;
       const y = a.y1 + ((b.y1 - a.y1) * i) / n;
-      return { ...lista[0], x1: x, y1: y, x2: x, y2: y };
+      return { ...lista[0], x1: x, y1: y, x2: x, y2: y, ...(pMedia !== undefined ? { p: pMedia } : {}) };
     });
   };
 
@@ -124,7 +164,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
       pontos.current.push({ ...pontos.current[pontos.current.length - 1], x1: x, y1: y, x2: x, y2: y });
     }
     amostras.current = [];
-    if (pontos.current.length) onNovo(ajustar(pontos.current));
+    if (pontos.current.length) onNovo(ajustar(pontos.current, true));
     pontos.current = [];
     setAtual([]);
   };
