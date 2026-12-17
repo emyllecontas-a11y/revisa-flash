@@ -879,6 +879,7 @@ export default function ListaPlayerPage() {
         </div>
 
         <QuestaoComCaneta
+          idFavorito={`lista:${q.id}`}
           numero={q.numero}
           total={total}
           area={q.area || null}
@@ -1039,6 +1040,7 @@ export default function ListaPlayerPage() {
       )}
 
       <QuestaoComCaneta
+        idFavorito={`lista:${q.id}`}
         numero={idx + 1}
         total={total}
         area={q.area || null}

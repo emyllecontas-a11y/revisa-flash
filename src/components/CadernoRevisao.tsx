@@ -403,6 +403,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
               permitirEliminar={false}
               onSelecionar={() => {}}
               questaoId={qAtual.id}
+              idFavorito={`caderno:${qAtual.id}`}
               anotacoes={anotacoes.get(qAtual.id) ?? []}
               onGrifar={(campo, cor, texto, rects) => handleGrifar(campo, cor, texto, rects, qAtual.id)}
               onRemoverGrifo={handleRemoverGrifo}

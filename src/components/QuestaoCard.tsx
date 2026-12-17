@@ -1,5 +1,16 @@
 // src/components/QuestaoCard.tsx
-import { Bookmark, Check, Loader2, Scissors, X } from "lucide-react";
+import {
+  Bookmark,
+  BookOpen,
+  CalendarDays,
+  Check,
+  GraduationCap,
+  Hand,
+  Loader2,
+  MessageCircle,
+  Scissors,
+  X,
+} from "lucide-react";
 import { Fragment } from "react";
 import parse from 'html-react-parser';
 import { TextoGrifavel } from "@/components/TextoGrifavel";
@@ -59,6 +70,9 @@ export interface QuestaoCardProps {
   onRemoverGrifo?: (id: string) => void;
   onTrocarCorGrifo?: (id: string, cor: CorGrifo) => void;
   grifarAtivo?: boolean;
+
+  /** Tamanho da letra: 1 = padrão, 1.2 = 20% maior, 0.9 = 10% menor. */
+  escalaFonte?: number;
 }
 
 const campoAlternativa = (letra: string): CampoAlvo => `alternativa_${letra}` as CampoAlvo;
@@ -176,8 +190,11 @@ export function QuestaoCard({
   onRemoverGrifo,
   onTrocarCorGrifo,
   grifarAtivo = true,
+  escalaFonte = 1,
 }: QuestaoCardProps) {
   const isCertoErrado = tipo === "certo_errado";
+  // Tamanho dos textos (em rem) multiplicado pela escolha da pessoa
+  const fonte = (rem: number) => ({ fontSize: `${(rem * escalaFonte).toFixed(3)}rem` });
   const grifoHabilitado = !!onGrifar;
   const podeGrifar = grifoHabilitado && grifarAtivo;
 
@@ -198,34 +215,52 @@ export function QuestaoCard({
   };
 
   return (
-    <article className="overflow-hidden rounded-3xl border border-border bg-surface">
-      <div className="grid gap-3 bg-sidebar px-5 py-4 text-sidebar-foreground sm:grid-cols-2 lg:px-7">
-        <div className="space-y-0.5 text-sm">
-          <p className="font-display text-lg font-bold">
-            Questão {numero} <span className="text-sm font-medium opacity-70">de {total}</span>
-          </p>
-          {ano !== undefined && ano !== null && ano !== "" && (
-            <p className="opacity-80">Ano: <b>{ano}</b></p>
-          )}
-        </div>
+    <article className="overflow-hidden rounded-3xl border border-border bg-surface shadow-sm">
+      {/* Cabeçalho: número da questão + chips com ícone */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-2/50 px-5 py-3.5 lg:px-7">
+        <span className="inline-flex items-center gap-2 rounded-full bg-primary/15 px-3.5 py-1.5 font-display text-sm font-bold text-primary">
+          Questão {numero}
+          <span className="text-xs font-medium opacity-70">de {total}</span>
+        </span>
 
-        <div className="space-y-0.5 text-sm sm:text-right">
-          {area && <p className="opacity-80">Área: <b>{area}</b></p>}
-          {instituicao && <p className="opacity-80">Instituição: <b>{instituicao}</b></p>}
-          {onMarcar && (
-            <button
-              type="button"
-              onClick={onMarcar}
-              className={[
-                "mt-1 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold transition-colors",
-                marcada ? "bg-primary text-primary-foreground" : "bg-background/30",
-              ].join(" ")}
-            >
-              <Bookmark className={["h-3.5 w-3.5", marcada ? "fill-current" : ""].join(" ")} />
-              {marcada ? "Marcada" : "Marcar"}
-            </button>
-          )}
-        </div>
+        {instituicao && (
+          <ChipMeta
+            icone={<GraduationCap className="h-4 w-4" />}
+            cor="text-amber-500 bg-amber-500/15"
+            titulo="Instituição"
+            texto={instituicao}
+          />
+        )}
+        {area && (
+          <ChipMeta
+            icone={<BookOpen className="h-4 w-4" />}
+            cor="text-sky-500 bg-sky-500/15"
+            titulo="Área"
+            texto={area}
+          />
+        )}
+        {ano !== undefined && ano !== null && ano !== "" && (
+          <ChipMeta
+            icone={<CalendarDays className="h-4 w-4" />}
+            cor="text-emerald-500 bg-emerald-500/15"
+            titulo="Ano"
+            texto={String(ano)}
+          />
+        )}
+
+        {onMarcar && (
+          <button
+            type="button"
+            onClick={onMarcar}
+            className={[
+              "ml-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition-colors",
+              marcada ? "bg-primary text-primary-foreground" : "bg-background/40 text-foreground/70 hover:bg-background/70",
+            ].join(" ")}
+          >
+            <Bookmark className={["h-3.5 w-3.5", marcada ? "fill-current" : ""].join(" ")} />
+            {marcada ? "Marcada" : "Marcar"}
+          </button>
+        )}
       </div>
 
       <div className="p-5 lg:p-7">
@@ -237,7 +272,7 @@ export function QuestaoCard({
             onRemover={onRemoverGrifo}
             onTrocarCor={onTrocarCorGrifo}
           >
-            <div className="text-sm leading-relaxed">
+            <div className="leading-relaxed" style={fonte(0.9375)}>
               <TextoFormatado
                 texto={enunciado}
                 sublinhados={sublinhadosEnunciado}
@@ -247,7 +282,7 @@ export function QuestaoCard({
             </div>
           </TextoGrifavel>
         ) : (
-          <div className="text-sm leading-relaxed">
+          <div className="leading-relaxed" style={fonte(0.9375)}>
             <TextoFormatado
               texto={enunciado}
               sublinhados={sublinhadosEnunciado}
@@ -270,13 +305,16 @@ export function QuestaoCard({
           </div>
         )}
 
-        <p className="mt-6 text-xs text-muted-foreground">
-          {isCertoErrado ? "Escolha Certo ou Errado" : permitirEliminar ? "Toque na alternativa para responder · use a tesoura para eliminar" : "Toque na alternativa para responder"}
-          {grifoHabilitado && podeGrifar && <> · selecione um trecho para grifar</>}
+        <p className="mt-6 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Hand className="h-3.5 w-3.5 shrink-0 text-violet-500" />
+          <span>
+            {isCertoErrado ? "Escolha Certo ou Errado" : permitirEliminar ? "Toque na alternativa para responder · use a tesoura para eliminar" : "Toque na alternativa para responder"}
+            {grifoHabilitado && podeGrifar && <> · selecione um trecho para grifar</>}
+          </span>
         </p>
 
         {!isCertoErrado && (
-          <div className="mt-2 space-y-2.5">
+          <div className="mt-2.5 space-y-2.5">
             {alternativas.map((a) => {
               const isSel = selecionada === a.letra;
               const isCorreta = revelar && correta === a.letra;
@@ -290,21 +328,23 @@ export function QuestaoCard({
                 : isErrada
                 ? "border-destructive bg-destructive/15"
                 : isSel
-                ? "border-primary bg-surface-2"
-                : "border-transparent bg-muted hover:bg-surface-2";
+                ? "border-primary bg-primary/10"
+                : "border-border/60 bg-muted/60 hover:border-primary/40 hover:bg-surface-2";
 
               return (
                 <div
                   key={a.letra}
-                  className={`flex items-center gap-2 rounded-2xl border-2 p-2.5 text-sm transition-colors ${borderCls}`}
+                  className={`flex items-center gap-2 rounded-2xl border-2 p-2.5 transition-colors ${borderCls}`}
+                  style={fonte(0.875)}
                 >
                   {permitirEliminar && onEliminar && (
                     <button
                       type="button"
                       onClick={() => onEliminar(a.letra)}
                       aria-label={`Eliminar ${a.letra}`}
-                      className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${
-                        cut ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"
+                      title="Eliminar alternativa"
+                      className={`grid h-8 w-8 shrink-0 place-items-center rounded-full transition-colors ${
+                        cut ? "bg-rose-500/20 text-rose-500" : "text-muted-foreground hover:bg-rose-500/10 hover:text-rose-500"
                       }`}
                     >
                       <Scissors className="h-4 w-4" />
@@ -325,7 +365,7 @@ export function QuestaoCard({
                     className={`flex flex-1 items-center gap-3 text-left ${cut ? "cursor-not-allowed" : "cursor-pointer"}`}
                   >
                     <span
-                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border text-xs font-bold ${
+                      className={`grid h-8 w-8 shrink-0 place-items-center rounded-full border-2 text-xs font-bold ${
                         isSel && !revelar ? "border-primary bg-primary text-primary-foreground" : "border-border"
                       }`}
                     >
@@ -356,7 +396,7 @@ export function QuestaoCard({
         )}
 
         {isCertoErrado && (
-          <div className="mt-2 grid grid-cols-2 gap-3">
+          <div className="mt-2.5 grid grid-cols-2 gap-3">
             {alternativas.map((a) => {
               const isSel = selecionada === a.letra;
               const isCorreta = revelar && correta === a.letra;
@@ -369,8 +409,8 @@ export function QuestaoCard({
                 : isErrada
                 ? "border-destructive bg-destructive/15"
                 : isSel
-                ? "border-primary bg-surface-2"
-                : "border-transparent bg-muted hover:bg-surface-2";
+                ? "border-primary bg-primary/10"
+                : "border-border/60 bg-muted/60 hover:border-primary/40 hover:bg-surface-2";
 
               return (
                 <div
@@ -394,12 +434,12 @@ export function QuestaoCard({
                       onRemover={onRemoverGrifo}
                       onTrocarCor={onTrocarCorGrifo}
                     >
-                      <div className={`font-display text-sm font-semibold ${isCorreta ? "text-green-500" : isErrada ? "text-destructive" : isSel ? "text-primary" : "text-foreground/70"}`}>
+                      <div style={fonte(0.875)} className={`font-display font-semibold ${isCorreta ? "text-green-500" : isErrada ? "text-destructive" : isSel ? "text-primary" : "text-foreground/70"}`}>
                         <TextoFormatado texto={a.texto} sublinhados={a.sublinhados} negritos={a.negritos} italicos={a.italicos} />
                       </div>
                     </TextoGrifavel>
                   ) : (
-                    <div className={`font-display text-sm font-semibold ${isCorreta ? "text-green-500" : isErrada ? "text-destructive" : isSel ? "text-primary" : "text-foreground/70"}`}>
+                    <div style={fonte(0.875)} className={`font-display font-semibold ${isCorreta ? "text-green-500" : isErrada ? "text-destructive" : isSel ? "text-primary" : "text-foreground/70"}`}>
                       <TextoFormatado texto={a.texto} sublinhados={a.sublinhados} negritos={a.negritos} italicos={a.italicos} />
                     </div>
                   )}
@@ -411,8 +451,9 @@ export function QuestaoCard({
         )}
 
         {revelar && (carregandoComentario || comentarioResolvido || erroComentario) && (
-          <div className="mt-6 rounded-2xl bg-muted p-4">
-            <p className="flex items-center gap-2 text-sm font-bold text-primary">
+          <div className="mt-6 rounded-2xl border border-border/60 bg-muted p-4">
+            <p className="flex items-center gap-2 text-sm font-bold text-blue-500">
+              <MessageCircle className="h-4 w-4 fill-current" />
               Comentário
               {carregandoComentario && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             </p>
@@ -434,12 +475,12 @@ export function QuestaoCard({
                   onRemover={onRemoverGrifo}
                   onTrocarCor={onTrocarCorGrifo}
                 >
-                  <div className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  <div className="mt-2 leading-relaxed text-muted-foreground" style={fonte(0.875)}>
                     <TextoFormatado texto={comentarioResolvido} sublinhados={sublinhadosComentario} negritos={negritosComentario} italicos={italicosComentario} />
                   </div>
                 </TextoGrifavel>
               ) : (
-                <div className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                <div className="mt-2 leading-relaxed text-muted-foreground" style={fonte(0.875)}>
                   <TextoFormatado texto={comentarioResolvido} sublinhados={sublinhadosComentario} negritos={negritosComentario} italicos={italicosComentario} />
                 </div>
               )
@@ -455,5 +496,28 @@ export function QuestaoCard({
         )}
       </div>
     </article>
+  );
+}
+
+// Chip com ícone colorido (instituição, área, ano)
+function ChipMeta({
+  icone,
+  cor,
+  titulo,
+  texto,
+}: {
+  icone: React.ReactNode;
+  cor: string;
+  titulo: string;
+  texto: string;
+}) {
+  return (
+    <span
+      title={titulo}
+      className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/60 bg-background/40 py-1 pl-1 pr-3 text-xs font-medium"
+    >
+      <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${cor}`}>{icone}</span>
+      <span className="truncate">{texto}</span>
+    </span>
   );
 }

@@ -7,6 +7,17 @@ import { CamadaCaneta, type FerramentaCaneta, type PontoTraco } from '@/componen
 import { OpacidadeGrifo } from '@/components/OpacidadeGrifo';
 import { PainelCaneta } from '@/components/PainelCaneta';
 import { CORES_NEON, useOpacidadeGrifo } from '@/lib/coresGrifo';
+import { useTheme } from '@/contexts/ThemeContext';
+import { BotaoFavorito, BotaoTema, ControleFonte, ListaFavoritas, botaoIcone } from '@/components/ControlesQuestao';
+import {
+  ESCALA_PADRAO,
+  alternarFavorita,
+  lerEscalaFonte,
+  resumirEnunciado,
+  restaurarFonte,
+  useEscalaFonte,
+  useFavoritas,
+} from '@/lib/preferenciasQuestao';
 
 const botao = (ativo: boolean) =>
   `rounded-full border border-border px-3 h-9 text-xs font-medium text-foreground ${ativo ? 'bg-primary/30' : 'bg-surface'}`;
@@ -54,7 +65,15 @@ function assinar(avisar: () => void) {
 // e a questão inteira encolhe em telas menores, para o risco não sair do lugar.
 const LARGURA = 720;
 
-export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
+type PropsQuestao = ComponentProps<typeof QuestaoCard> & {
+  /**
+   * Identificador usado para favoritar (ex.: "lista:123"). Se não vier, usa a
+   * questaoId do banco ("banco:123"). Sem nenhum dos dois, o botão de favoritar fica desativado.
+   */
+  idFavorito?: string | null;
+};
+
+export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
   const chave = String(props.questaoId);
   const todas = props.anotacoes ?? [];
   const ehDesenho = (a: (typeof todas)[number]) => !!(a.rects[0] as PontoTraco | undefined)?.ink;
@@ -65,13 +84,19 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
     assinar, () => estado, () => estado
   );
   const opacidade = useOpacidadeGrifo();
+  const escalaFonte = useEscalaFonte();
+  const fonteAlterada = Math.abs(escalaFonte - ESCALA_PADRAO) > 0.001;
+  const favoritas = useFavoritas();
+  const idFav = idFavorito ?? (props.questaoId ? `banco:${props.questaoId}` : null);
+  const favorita = idFav ? favoritas.some((f) => f.id === idFav) : false;
   const area = useRef<HTMLDivElement>(null);
   const moldura = useRef<HTMLDivElement>(null);
   const [disponivel, setDisponivel] = useState(LARGURA);
   const [textoGrande, setTextoGrande] = useState(false);
 
   // no tema escuro o "preto" vira branco, senão não aparece
-  const escuro = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+  const { theme } = useTheme();
+  const escuro = theme === 'escuro';
   // mesmas cores neon dos grifos e do PDF (paleta única em lib/coresGrifo.ts)
   // "black" é o preto antigo (virava branco no tema escuro): fica só para desenhar traços já salvos.
   const cores = {
@@ -99,11 +124,30 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
     if (ferramenta) setTextoGrande(false);
   }, [ferramenta]);
 
+  // Ao escolher a caneta/marca-texto/borracha com a letra diferente do padrão, a letra volta
+  // ao normal: os rabiscos são guardados pela posição na tela e só batem com o texto no tamanho padrão.
+  useEffect(() => {
+    if (ferramenta && Math.abs(lerEscalaFonte() - ESCALA_PADRAO) > 0.001) restaurarFonte();
+  }, [ferramenta]);
+
   const telaMenor = disponivel < LARGURA;
   const temDesenho = tracos.length > 0 || ferramenta !== null;
-  const ampliado = telaMenor && textoGrande;
+  // Com a letra fora do padrão o texto quebra em outros lugares, então os rabiscos ficam escondidos
+  const ampliado = (telaMenor && textoGrande) || fonteAlterada;
   const fixo = temDesenho && !ampliado;
+  const escondeuRabiscos = fonteAlterada && tracos.length > 0;
 
+  const aoMudarFonte = () => mudar({ ferramenta: null });
+  const aoFavoritar = () => {
+    if (!idFav) return;
+    alternarFavorita({
+      id: idFav,
+      resumo: resumirEnunciado(props.enunciado),
+      area: props.area ?? null,
+      instituicao: props.instituicao ?? null,
+      ano: props.ano ?? null,
+    });
+  };
   const novo = (pontos: PontoTraco[]) => {
     // Um toque em cima de um botão (alternativa) continua valendo como clique
     const r = area.current!.getBoundingClientRect();
@@ -127,7 +171,12 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
 
   return (
     <div>
-      <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-background/95 py-2">
+      <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-border/60 bg-background/95 px-2 py-2 backdrop-blur">
+        <BotaoFavorito favorita={favorita} onAlternar={aoFavoritar} desabilitado={!idFav} />
+        <ListaFavoritas />
+
+        <span className="mx-0.5 hidden h-6 w-px bg-border sm:block" aria-hidden />
+
         <PainelCaneta
           ferramenta={ferramenta}
           cor={cor}
@@ -140,16 +189,34 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
           onGrossura={(g) => mudar({ grossura: g })}
           onEndireitar={(v) => mudar({ endireitar: v })}
           onSuavizar={(v) => mudar({ suavizar: v })}
-          classeBotao={botao}
+          classeBotao={botaoIcone}
+          rotuloClassName="hidden"
+          iconeClassName="h-5 w-5 text-purple-500"
         />
         <OpacidadeGrifo
-          className={`${botao(false)} inline-flex items-center gap-1.5`}
+          className={`${botaoIcone(false)}`}
+          rotuloClassName="hidden"
+          iconeClassName="h-5 w-5 text-teal-500"
         />
-        {telaMenor && temDesenho && (
-          <button type="button" className={botao(textoGrande)}
+
+        <span className="mx-0.5 hidden h-6 w-px bg-border sm:block" aria-hidden />
+
+        <ControleFonte aoMudar={aoMudarFonte} />
+        <BotaoTema />
+
+        {telaMenor && temDesenho && !fonteAlterada && (
+          <button type="button" className={`${botao(textoGrande)} ml-auto`}
             onClick={() => { setTextoGrande((v) => !v); mudar({ ferramenta: null }); }}>
             {textoGrande ? 'Mostrar rabiscos' : 'Texto grande'}
           </button>
+        )}
+        {escondeuRabiscos && (
+          <span className="ml-auto text-[11px] text-foreground/60">
+            Rabiscos escondidos: a letra não está no padrão.{' '}
+            <button type="button" onClick={restaurarFonte} className="font-semibold text-primary underline">
+              Voltar ao padrão
+            </button>
+          </span>
         )}
       </div>
       <div ref={moldura}>
@@ -158,7 +225,7 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
         className="relative"
         style={fixo ? { width: LARGURA, zoom: Math.min(1, disponivel / LARGURA) } : undefined}
       >
-        <QuestaoCard {...props} anotacoes={todas.filter((a) => !ehDesenho(a))} />
+        <QuestaoCard {...props} escalaFonte={escalaFonte} anotacoes={todas.filter((a) => !ehDesenho(a))} />
         {!ampliado && <CamadaCaneta
           key={chave}
           tracos={tracos}

@@ -27,6 +27,8 @@ interface Props {
   classeBotao: (ativo: boolean) => string;
   /** Classes do texto do botão (ex.: esconder no celular). */
   rotuloClassName?: string;
+  /** Classes do ícone do botão (ex.: para pintar de uma cor). */
+  iconeClassName?: string;
 }
 
 const FERRAMENTAS = [
@@ -104,6 +106,7 @@ export function PainelCaneta({
   onSuavizar,
   classeBotao,
   rotuloClassName = '',
+  iconeClassName = 'h-4 w-4 sm:h-3.5 sm:w-3.5',
 }: Props) {
   const [pos, setPos] = useState<{ x: number; y: number; abaixo: boolean; maxH: number } | null>(null);
   const botaoRef = useRef<HTMLButtonElement | null>(null);
@@ -169,7 +172,7 @@ export function PainelCaneta({
         title="Caneta: ferramenta, espessura, cor e ajustes"
         className={`${classeBotao(ferramenta !== null)} inline-flex items-center gap-1.5`}
       >
-        <IconeAtual className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+        <IconeAtual className={iconeClassName} />
         <span className={rotuloClassName}>{atual?.nome ?? 'Caneta'}</span>
         {ferramenta && ferramenta !== 'borracha' && (
           <span

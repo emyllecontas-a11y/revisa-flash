@@ -21,12 +21,18 @@ interface Props {
   className?: string;
   /** Classes do texto "Opacidade" ao lado da gota. */
   rotuloClassName?: string;
+  /** Classes do ícone da gota (ex.: para pintar de uma cor). */
+  iconeClassName?: string;
 }
 
 const LARGURA_PAINEL = 264;
 const ALTURA_PAINEL = 200;
 
-export function OpacidadeGrifo({ className, rotuloClassName = '' }: Props) {
+export function OpacidadeGrifo({
+  className,
+  rotuloClassName = '',
+  iconeClassName = 'h-4 w-4 sm:h-3.5 sm:w-3.5',
+}: Props) {
   const [pos, setPos] = useState<{ x: number; y: number; abaixo: boolean } | null>(null);
   const botaoRef = useRef<HTMLButtonElement | null>(null);
   const painelRef = useRef<HTMLDivElement | null>(null);
@@ -83,7 +89,7 @@ export function OpacidadeGrifo({ className, rotuloClassName = '' }: Props) {
         title="Opacidade das cores do grifo e do marca-texto"
         className={className}
       >
-        <Droplet className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+        <Droplet className={iconeClassName} />
         <span className={rotuloClassName}>Opacidade</span>
       </button>
 

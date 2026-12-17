@@ -743,6 +743,7 @@ export default function SimuladoPlayerPage() {
         </div>
 
         <QuestaoComCaneta
+          idFavorito={`simulado:${q.id}`}
           numero={q.numero}
           total={total}
           area={q.area || null}
@@ -876,6 +877,7 @@ export default function SimuladoPlayerPage() {
       </div>
 
       <QuestaoComCaneta
+        idFavorito={`simulado:${q.id}`}
         numero={idx + 1}
         total={total}
         area={q.area || null}
