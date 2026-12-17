@@ -9,6 +9,9 @@ import { uid } from '@/utils/helpers';
 import { ensureCached, getPdfBlob } from '@/services/pdfCache';
 import { useAppUser } from '@/contexts/UserContext';
 import { CamadaCaneta, type FerramentaCaneta, type PontoTraco } from '@/components/CamadaCaneta';
+import { OpacidadeGrifo } from '@/components/OpacidadeGrifo';
+import { PainelCaneta } from '@/components/PainelCaneta';
+import { CORES_NEON, corComOpacidade, escurecerCor, useOpacidadeGrifo } from '@/lib/coresGrifo';
 
 import { setupPdfWorker } from '@/lib/pdfWorker';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -75,18 +78,23 @@ const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3;
 const ZOOM_STEP = 0.25;
 
-const CORES_GRIFO: Record<string, { bg: string; label: string; dot: string }> = {
-  yellow: { bg: 'rgba(255, 235, 59, 0.55)', label: 'Amarelo', dot: '#FFEB3B' },
-  green:  { bg: 'rgba(139, 195, 74, 0.55)', label: 'Verde',   dot: '#8BC34A' },
-  pink:   { bg: 'rgba(244, 143, 177, 0.55)', label: 'Rosa',   dot: '#F48FB1' },
-  blue:   { bg: 'rgba(100, 181, 246, 0.55)', label: 'Azul',   dot: '#64B5F6' },
-  red:    { bg: 'rgba(244, 67, 54, 0.45)',  label: 'Vermelho', dot: '#EF5350' },
-};
+// Paleta neon única do app (src/lib/coresGrifo.ts). A opacidade do grifo vem do seletor (useOpacidadeGrifo).
+const CORES_GRIFO: Record<string, { label: string; dot: string }> = CORES_NEON;
 
 // Cores do modo Caneta: as dos grifos mais o preto
 const CORES_CANETA = {
   ...CORES_GRIFO,
   black: { label: 'Preto', dot: '#111111' },
+};
+
+// Caixas de texto (post-it): mesmas cores neon, sempre sólidas para o texto ficar legível.
+// O estilo do fundo (linhas, quadriculado) continua por cor, como antes.
+const PADRAO_CAIXA: Record<string, 'lines' | 'grid' | 'plain'> = {
+  yellow: 'lines',
+  green: 'grid',
+  pink: 'lines',
+  blue: 'lines',
+  red: 'lines',
 };
 
 const CORES_CAIXA: Record<string, {
@@ -96,51 +104,23 @@ const CORES_CAIXA: Record<string, {
   dot: string;
   pattern: 'lines' | 'grid' | 'plain';
   lineColor: string;
-}> = {
-  yellow: {
-    bg: '#FFF3A8',
-    border: '#E8C400',
-    label: 'Amarelo',
-    dot: '#FFEB3B',
-    pattern: 'lines',
-    lineColor: 'rgba(180, 140, 0, 0.20)',
-  },
-  green: {
-    bg: '#D4E8C1',
-    border: '#7CB342',
-    label: 'Verde',
-    dot: '#8BC34A',
-    pattern: 'grid',
-    lineColor: 'rgba(70, 120, 40, 0.18)',
-  },
-  pink: {
-    bg: '#FBD5DD',
-    border: '#EC407A',
-    label: 'Rosa',
-    dot: '#F48FB1',
-    pattern: 'lines',
-    lineColor: 'rgba(200, 60, 100, 0.22)',
-  },
-  blue: {
-    bg: '#CFE7FA',
-    border: '#42A5F5',
-    label: 'Azul',
-    dot: '#64B5F6',
-    pattern: 'lines',
-    lineColor: 'rgba(40, 100, 170, 0.20)',
-  },
-  red: {
-    bg: '#FCE4EC',
-    border: '#EF5350',
-    label: 'Vermelho',
-    dot: '#EF5350',
-    pattern: 'lines',
-    lineColor: 'rgba(180, 50, 50, 0.18)',
-  },
-};
+}> = Object.fromEntries(
+  Object.entries(CORES_NEON).map(([chave, c]) => [
+    chave,
+    {
+      bg: c.dot,
+      border: escurecerCor(c.dot, 0.75), // fita de arrastar e canto de redimensionar
+      label: c.label,
+      dot: c.dot,
+      pattern: PADRAO_CAIXA[chave] ?? 'lines',
+      lineColor: 'rgba(0, 0, 0, 0.16)',
+    },
+  ])
+);
 
-const COR_RISCADO = '#E53935';
-const COR_SUBLINHADO = '#1976D2';
+// Riscado e sublinhado também em tom neon (não dependem da opacidade)
+const COR_RISCADO = '#FF1744';
+const COR_SUBLINHADO = '#1F51FF';
 
 function escapeRegex(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -193,6 +173,7 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
   const [buscaErro, setBuscaErro] = useState<string | null>(null);
 
   const [highlights, setHighlights] = useState<PdfHighlight[]>([]);
+  const opacidadeGrifo = useOpacidadeGrifo();
   const [ferramenta, setFerramenta] = useState<FerramentaCaneta | null>(null);
   const [corCaneta, setCorCaneta] = useState('blue');
   const [grossura, setGrossura] = useState(1);
@@ -1416,69 +1397,30 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
             )}
 
             {fileId && (
-              <button
-                type="button"
-                onClick={() => setFerramenta((f) => (f ? null : 'caneta'))}
-                className={`inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 ${ferramenta ? 'bg-white/25' : 'bg-white/5'}`}
-                title="Desenhar com caneta (C)"
-              >
-                <Pencil className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                <span className="hidden xs:inline">Caneta</span>
-              </button>
+              <PainelCaneta
+                ferramenta={ferramenta}
+                cor={corCaneta}
+                grossura={grossura}
+                endireitar={endireitar}
+                suavizar={suavizar}
+                cores={CORES_CANETA}
+                onFerramenta={setFerramenta}
+                onCor={setCorCaneta}
+                onGrossura={setGrossura}
+                onEndireitar={setEndireitar}
+                onSuavizar={setSuavizar}
+                classeBotao={(ativo) =>
+                  `rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 transition-colors ${ativo ? 'bg-white/25' : 'bg-white/5 hover:bg-white/10'}`
+                }
+                rotuloClassName="hidden xs:inline"
+              />
             )}
 
-            {ferramenta && (
-              <span className="inline-flex flex-wrap items-center gap-1.5">
-                {([['caneta', 'Caneta'], ['marca', 'Marca-texto'], ['borracha', 'Borracha']] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setFerramenta(key)}
-                    title={`Atalho: ${key === 'borracha' ? 'E' : key === 'marca' ? 'M' : 'C'}`}
-                    className={`rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs text-white/80 ${ferramenta === key ? 'bg-white/25' : 'bg-white/5'}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setEndireitar((v) => !v)}
-                  aria-pressed={endireitar}
-                  className={`rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs text-white/80 ${endireitar ? 'bg-white/25' : 'bg-white/5'}`}
-                  title="Deixa o marca-texto reto"
-                >
-                  Endireitar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSuavizar((v) => !v)}
-                  aria-pressed={suavizar}
-                  className={`rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs text-white/80 ${suavizar ? 'bg-white/25' : 'bg-white/5'}`}
-                  title="Tira a tremida da caneta"
-                >
-                  Suavizar
-                </button>
-                {([[0.5, 'Fina'], [1, 'Média'], [2, 'Grossa']] as const).map(([valor, label]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => setGrossura(valor)}
-                    className={`rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs text-white/80 ${grossura === valor ? 'bg-white/25' : 'bg-white/5'}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-                {Object.entries(CORES_CANETA).map(([key, cfg]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setCorCaneta(key)}
-                    className={`h-7 w-7 rounded-full border-2 ${corCaneta === key ? 'border-white' : 'border-white/20'}`}
-                    style={{ backgroundColor: cfg.dot }}
-                    title={cfg.label}
-                  />
-                ))}
-              </span>
+            {fileId && (
+              <OpacidadeGrifo
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 hover:bg-white/10 transition-colors"
+                rotuloClassName="hidden xs:inline"
+              />
             )}
 
             {fileId && (
@@ -1660,6 +1602,7 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                   endireitar={endireitar}
                   suavizar={suavizar}
                   cores={CORES_CANETA}
+                  opacidadeMarca={opacidadeGrifo}
                   onNovo={(pontos) => aplicarMarcacao('[desenho]', pontos, pageNumber, corCaneta)}
                   onApagar={handleRemoverGrifo}
                 />
@@ -1688,7 +1631,10 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                     };
 
                     if (type === 'highlight') {
-                      style.backgroundColor = CORES_GRIFO[h.color]?.bg || CORES_GRIFO.yellow.bg;
+                      style.backgroundColor = corComOpacidade(
+                        (CORES_GRIFO[h.color] ?? CORES_GRIFO.yellow).dot,
+                        opacidadeGrifo
+                      );
                       style.borderRadius = 2;
                       style.mixBlendMode = 'multiply';
                     } else if (type === 'strike') {

@@ -1,5 +1,7 @@
 // src/lib/anotacoes-types.ts
 
+import { CORES_NEON, OPACIDADE_PADRAO, corComOpacidade } from './coresGrifo';
+
 export type QuestaoOrigem = 'lista' | 'simulado' | 'caderno';
 
 /** Campo onde o grifo foi feito. Alternativas usam "alternativa_A", "alternativa_B"... */
@@ -31,10 +33,18 @@ export interface AnotacaoQuestao {
   isdeleted: boolean;
 }
 
+// Cores neon (paleta única do app, em src/lib/coresGrifo.ts).
+// "bg" usa a opacidade padrão; quem desenha o grifo de verdade usa a opacidade escolhida
+// pela usuária (useOpacidadeGrifo + corComOpacidade).
+const montarCor = (k: CorGrifo) => ({
+  ...CORES_NEON[k],
+  bg: corComOpacidade(CORES_NEON[k].dot, OPACIDADE_PADRAO),
+});
+
 export const CORES_GRIFO: Record<CorGrifo, { label: string; dot: string; bg: string }> = {
-  yellow: { label: 'Amarelo', dot: '#FFEB3B', bg: 'rgba(255, 235, 59, 0.45)' },
-  green:  { label: 'Verde',   dot: '#8BC34A', bg: 'rgba(139, 195, 74, 0.45)' },
-  pink:   { label: 'Rosa',    dot: '#F48FB1', bg: 'rgba(244, 143, 177, 0.45)' },
-  blue:   { label: 'Azul',    dot: '#64B5F6', bg: 'rgba(100, 181, 246, 0.45)' },
-  red:    { label: 'Vermelho',dot: '#EF5350', bg: 'rgba(244, 67, 54, 0.35)' },
+  yellow: montarCor('yellow'),
+  green: montarCor('green'),
+  pink: montarCor('pink'),
+  blue: montarCor('blue'),
+  red: montarCor('red'),
 };

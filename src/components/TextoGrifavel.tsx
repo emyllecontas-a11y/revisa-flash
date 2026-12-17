@@ -21,6 +21,7 @@ import {
   type RectGrifo,
 } from '@/lib/anotacoes-types';
 import { Trash2 } from 'lucide-react';
+import { corComOpacidade, useOpacidadeGrifo } from '@/lib/coresGrifo';
 
 interface Props {
   grifos: AnotacaoQuestao[];
@@ -115,6 +116,7 @@ export function TextoGrifavel({
   children,
 }: Props) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const opacidade = useOpacidadeGrifo();
   const [selecao, setSelecao] = useState<SelecaoState | null>(null);
   const [selecionado, setSelecionado] = useState<GrifoSelecionado | null>(null);
   const [posicoes, setPosicoes] = useState<Map<string, RectGrifo[]>>(new Map());
@@ -300,7 +302,10 @@ export function TextoGrifavel({
                 top: `${r.y1 * 100}%`,
                 width: `${(r.x2 - r.x1) * 100}%`,
                 height: `${(r.y2 - r.y1) * 100}%`,
-                backgroundColor: CORES_GRIFO[g.cor]?.bg || CORES_GRIFO.yellow.bg,
+                backgroundColor: corComOpacidade(
+                  (CORES_GRIFO[g.cor] ?? CORES_GRIFO.yellow).dot,
+                  opacidade
+                ),
                 mixBlendMode: 'multiply',
                 pointerEvents: 'auto',
                 cursor: 'pointer',

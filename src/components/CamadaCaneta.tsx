@@ -21,6 +21,7 @@ interface Props {
   suavizar: boolean;
   fundoQuestao?: boolean; // y relativo à largura e sem mesclagem (tema escuro)
   cores: Record<string, { dot: string }>;
+  opacidadeMarca?: number; // opacidade do marca-texto (0 a 1); o lápis é sempre sólido
   onNovo: (pontos: PontoTraco[]) => void;
   onApagar: (id: string) => void;
 }
@@ -33,7 +34,7 @@ const RETA_MIN_PX = 60;      // traço mais curto que isso nunca é endireitado 
 const RETA_DESVIO = 0.08;    // quanto o traço pode "embarrigar" em relação ao comprimento (8%)
 const ENCAIXE = 0.18;        // tangente de ~10°: quase horizontal/vertical vira exatamente horizontal/vertical
 
-export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, suavizar, fundoQuestao, cores, onNovo, onApagar }: Props) {
+export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, suavizar, fundoQuestao, cores, opacidadeMarca = 0.45, onNovo, onApagar }: Props) {
   const ref = useRef<SVGSVGElement>(null);
   const pontos = useRef<PontoTraco[]>([]);
   const ponteiro = useRef<number | null>(null);
@@ -201,7 +202,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
         fill="none"
         stroke={cores[color]?.dot ?? '#FFEB3B'}
         strokeWidth={tam.w * (marca ? 0.022 : 0.0035) * g}
-        strokeOpacity={marca ? 0.45 : 1}
+        strokeOpacity={marca ? opacidadeMarca : 1}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

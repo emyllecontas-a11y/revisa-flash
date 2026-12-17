@@ -4,6 +4,9 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps 
 import { QuestaoCard } from '@/components/QuestaoCard';
 import type { CorGrifo } from '@/lib/anotacoes-types';
 import { CamadaCaneta, type FerramentaCaneta, type PontoTraco } from '@/components/CamadaCaneta';
+import { OpacidadeGrifo } from '@/components/OpacidadeGrifo';
+import { PainelCaneta } from '@/components/PainelCaneta';
+import { CORES_NEON, useOpacidadeGrifo } from '@/lib/coresGrifo';
 
 const botao = (ativo: boolean) =>
   `rounded-full border border-border px-3 h-9 text-xs font-medium text-foreground ${ativo ? 'bg-primary/30' : 'bg-surface'}`;
@@ -61,6 +64,7 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
   const { ferramenta, cor, grossura, endireitar, suavizar } = useSyncExternalStore(
     assinar, () => estado, () => estado
   );
+  const opacidade = useOpacidadeGrifo();
   const area = useRef<HTMLDivElement>(null);
   const moldura = useRef<HTMLDivElement>(null);
   const [disponivel, setDisponivel] = useState(LARGURA);
@@ -68,12 +72,19 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
 
   // no tema escuro o "preto" vira branco, senão não aparece
   const escuro = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+  // mesmas cores neon dos grifos e do PDF (paleta única em lib/coresGrifo.ts)
+  // "black" é o preto antigo (virava branco no tema escuro): fica só para desenhar traços já salvos.
   const cores = {
-    blue: { label: 'Azul', dot: '#3B82F6' },
-    yellow: { label: 'Amarelo', dot: '#FACC15' },
-    green: { label: 'Verde', dot: '#22C55E' },
-    pink: { label: 'Rosa', dot: '#EC4899' },
-    black: { label: escuro ? 'Preto (branco no tema escuro)' : 'Preto', dot: escuro ? '#F5F5F5' : '#111111' },
+    ...CORES_NEON,
+    black: { label: 'Preto', dot: escuro ? '#F5F5F5' : '#111111' },
+    preto: { label: 'Preto', dot: '#000000' },
+    branco: { label: 'Branco', dot: '#FFFFFF' },
+  };
+  // cores que aparecem no painel (o branco só faz sentido no tema escuro)
+  const coresPainel: Record<string, { label: string; dot: string }> = {
+    ...CORES_NEON,
+    preto: cores.preto,
+    ...(escuro ? { branco: cores.branco } : {}),
   };
 
   useEffect(() => {
@@ -108,7 +119,7 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
     // o banco só conhece as cores dos grifos; a cor real vai dentro dos pontos
     props.onGrifar?.(
       'enunciado',
-      cor === 'black' ? 'blue' : (cor as CorGrifo),
+      ['black', 'preto', 'branco'].includes(cor) ? 'blue' : (cor as CorGrifo),
       '[desenho]',
       pontos.map((p) => ({ ...p, c: cor }))
     );
@@ -117,26 +128,23 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
   return (
     <div>
       <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-1.5 rounded-xl bg-background/95 py-2">
-        {([['caneta', 'Lápis (C)'], ['marca', 'Marca-texto (M)'], ['borracha', 'Borracha (E)']] as const).map(([k, rotulo]) => (
-          <button key={k} type="button" className={botao(ferramenta === k)}
-            onClick={() => alternar(k)}>
-            {rotulo}
-          </button>
-        ))}
-        {ferramenta && (
-          <>
-            <button type="button" className={botao(suavizar)} onClick={() => mudar({ suavizar: !suavizar })}>Suavizar</button>
-            <button type="button" className={botao(endireitar)} onClick={() => mudar({ endireitar: !endireitar })}>Endireitar</button>
-            {([[0.5, 'Fina'], [1, 'Média'], [2, 'Grossa']] as const).map(([v, rotulo]) => (
-              <button key={v} type="button" className={botao(grossura === v)} onClick={() => mudar({ grossura: v })}>{rotulo}</button>
-            ))}
-            {Object.entries(cores).map(([k, c]) => (
-              <button key={k} type="button" title={c.label} onClick={() => mudar({ cor: k })}
-                className={`h-7 w-7 rounded-full border-2 ${cor === k ? 'border-primary' : 'border-border'}`}
-                style={{ backgroundColor: c.dot }} />
-            ))}
-          </>
-        )}
+        <PainelCaneta
+          ferramenta={ferramenta}
+          cor={cor}
+          grossura={grossura}
+          endireitar={endireitar}
+          suavizar={suavizar}
+          cores={coresPainel}
+          onFerramenta={(f) => mudar({ ferramenta: f })}
+          onCor={(c) => mudar({ cor: c })}
+          onGrossura={(g) => mudar({ grossura: g })}
+          onEndireitar={(v) => mudar({ endireitar: v })}
+          onSuavizar={(v) => mudar({ suavizar: v })}
+          classeBotao={botao}
+        />
+        <OpacidadeGrifo
+          className={`${botao(false)} inline-flex items-center gap-1.5`}
+        />
         {telaMenor && temDesenho && (
           <button type="button" className={botao(textoGrande)}
             onClick={() => { setTextoGrande((v) => !v); mudar({ ferramenta: null }); }}>
@@ -160,6 +168,7 @@ export function QuestaoComCaneta(props: ComponentProps<typeof QuestaoCard>) {
           endireitar={endireitar}
           suavizar={suavizar}
           cores={cores}
+          opacidadeMarca={opacidade}
           fundoQuestao
           onNovo={novo}
           onApagar={(id) => props.onRemoverGrifo?.(id)}
