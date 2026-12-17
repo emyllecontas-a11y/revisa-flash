@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAppUser } from "@/contexts/UserContext";
+import { useSincronizarQuestoes } from "@/hooks/useSincronizarQuestoes";
 import { useFlashcardContext } from "@/contexts/FlashcardContext";
 import { useClerk } from "@clerk/react";
 import { getSupabaseWithToken } from "@/lib/supabaseClient";
@@ -107,6 +108,8 @@ function AppShellInner({
   const { refresh: refreshErrors } = useErrors();
   const { records: studyRecords, refresh: refreshStudy } = useStudy();
   const { count: comunidadeBadge } = useComunidadeBadge(user?.id);
+  // Favoritas e tamanho da letra das questões: sincroniza com o Supabase
+  useSincronizarQuestoes(user?.id);
 
   const [profileName, setProfileName] = useState<string>("Usuário");
   const [avatarFromSupabase, setAvatarFromSupabase] = useState<string | null>(null);

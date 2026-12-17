@@ -1,16 +1,20 @@
 // src/lib/preferenciasQuestao.ts
 //
-// Preferências da tela de questões, salvas neste aparelho (localStorage):
+// Preferências da tela de questões:
 //  - tamanho da letra (diminuir / padrão / aumentar)
 //  - questões favoritas (com um resumo, para listar depois)
 //
-// Segue o mesmo padrão de lib/coresGrifo.ts: um valor único compartilhado,
-// então todos os componentes que usam atualizam juntos.
+// Tudo é gravado NESTE aparelho na hora (rápido e funciona offline), separado por usuário.
+// A sincronização com o Supabase fica em services/questaoPreferenciasService.ts +
+// hooks/useSincronizarQuestoes.ts, que usam as funções "para a sincronização" no fim deste arquivo.
 
 import { useSyncExternalStore } from 'react';
+import type { PreferenciaEscala, QuestaoFavorita } from '@/lib/mesclarQuestoes';
+
+export type { QuestaoFavorita } from '@/lib/mesclarQuestoes';
 
 /* ============================================================
- * Tamanho da letra
+ * Estado e gravação (por usuário)
  * ============================================================ */
 
 export const ESCALA_MIN = 0.8;
@@ -18,64 +22,141 @@ export const ESCALA_MAX = 1.8;
 export const ESCALA_PASSO = 0.1;
 export const ESCALA_PADRAO = 1;
 
-const CHAVE_ESCALA = 'revisaflash_escala_fonte_questao';
+const PREFIXO_ESCALA = 'revisaflash_escala_fonte_questao_v2_';
+const PREFIXO_FAVORITAS = 'revisaflash_questoes_favoritas_v2_';
+// Chaves da primeira versão (sem usuário): migradas para o primeiro usuário que entrar
+const LEGADO_ESCALA = 'revisaflash_escala_fonte_questao';
+const LEGADO_FAVORITAS = 'revisaflash_questoes_favoritas';
 
-let escala = ESCALA_PADRAO;
-let escalaCarregada = false;
+const VAZIO: QuestaoFavorita[] = [];
+
+let usuario: string | null = null;
+let carregadoPara: string | null = null; // sufixo da chave já carregada
+
+let escala: PreferenciaEscala = { valor: ESCALA_PADRAO, em: '' };
+let todas: QuestaoFavorita[] = VAZIO; // inclui as removidas (só para sincronizar)
+let visiveis: QuestaoFavorita[] = VAZIO; // o que a tela mostra
+
 const ouvintesEscala = new Set<() => void>();
+const ouvintesFavoritas = new Set<() => void>();
+const ouvintesMudancaLocal = new Set<() => void>();
+
+const sufixo = () => usuario ?? 'anon';
 
 function limitarEscala(v: number): number {
   if (!Number.isFinite(v)) return ESCALA_PADRAO;
   return Math.min(ESCALA_MAX, Math.max(ESCALA_MIN, Math.round(v * 100) / 100));
 }
 
-function carregarEscala() {
-  if (escalaCarregada || typeof window === 'undefined') return;
-  escalaCarregada = true;
+function recalcularVisiveis() {
+  const lista = todas.filter((f) => !f.removida).sort((a, b) => (a.em < b.em ? 1 : a.em > b.em ? -1 : 0));
+  visiveis = lista.length === 0 ? VAZIO : lista;
+}
+
+function lerJson(chave: string): unknown {
   try {
-    const bruto = window.localStorage.getItem(CHAVE_ESCALA);
-    if (bruto !== null) escala = limitarEscala(parseFloat(bruto));
+    const bruto = window.localStorage.getItem(chave);
+    return bruto ? JSON.parse(bruto) : null;
   } catch {
-    /* sem localStorage: usa o padrão */
+    return null;
   }
 }
 
+function gravar(chave: string, valor: unknown) {
+  try {
+    window.localStorage.setItem(chave, JSON.stringify(valor));
+  } catch {
+    /* sem localStorage: vale só até fechar a página */
+  }
+}
+
+function itemFavoritaValido(f: any): f is QuestaoFavorita {
+  return f && typeof f.id === 'string';
+}
+
+function carregar(forcar = false) {
+  if (typeof window === 'undefined') return;
+  if (!forcar && carregadoPara === sufixo()) return;
+  carregadoPara = sufixo();
+
+  const chaveEsc = PREFIXO_ESCALA + sufixo();
+  const chaveFav = PREFIXO_FAVORITAS + sufixo();
+
+  // Migração da primeira versão (só para usuário identificado)
+  if (usuario) {
+    try {
+      const legFav = window.localStorage.getItem(LEGADO_FAVORITAS);
+      if (legFav && window.localStorage.getItem(chaveFav) === null) {
+        const lista = JSON.parse(legFav);
+        if (Array.isArray(lista)) {
+          const migradas: QuestaoFavorita[] = lista.filter(itemFavoritaValido).map((f: any) => ({
+            ...f,
+            em: f.em || new Date().toISOString(),
+            atualizadoEm: f.em || new Date().toISOString(),
+            removida: false,
+          }));
+          gravar(chaveFav, migradas);
+        }
+        window.localStorage.removeItem(LEGADO_FAVORITAS);
+      }
+      const legEsc = window.localStorage.getItem(LEGADO_ESCALA);
+      if (legEsc !== null && window.localStorage.getItem(chaveEsc) === null) {
+        gravar(chaveEsc, { valor: limitarEscala(parseFloat(legEsc)), em: '' });
+        window.localStorage.removeItem(LEGADO_ESCALA);
+      }
+    } catch {
+      /* ignora: começa do zero */
+    }
+  }
+
+  const e = lerJson(chaveEsc) as Partial<PreferenciaEscala> | null;
+  escala =
+    e && typeof e.valor === 'number'
+      ? { valor: limitarEscala(e.valor), em: typeof e.em === 'string' ? e.em : '' }
+      : { valor: ESCALA_PADRAO, em: '' };
+
+  const f = lerJson(chaveFav);
+  todas = Array.isArray(f) ? f.filter(itemFavoritaValido) : VAZIO;
+  recalcularVisiveis();
+}
+
+const avisar = (ouvintes: Set<() => void>) => ouvintes.forEach((cb) => cb());
+const avisarMudancaLocal = () => avisar(ouvintesMudancaLocal);
+
+/** Chamado quando o usuário entra, troca ou sai. Recarrega as preferências dele. */
+export function definirUsuarioQuestoes(id: string | null) {
+  if (usuario === id && carregadoPara === sufixo()) return;
+  usuario = id;
+  carregar(true);
+  avisar(ouvintesEscala);
+  avisar(ouvintesFavoritas);
+}
+
+/* ============================================================
+ * Tamanho da letra
+ * ============================================================ */
+
 export function lerEscalaFonte(): number {
-  carregarEscala();
-  return escala;
+  carregar();
+  return escala.valor;
 }
 
 export function definirEscalaFonte(valor: number) {
-  carregarEscala();
-  escala = limitarEscala(valor);
-  try {
-    window.localStorage.setItem(CHAVE_ESCALA, String(escala));
-  } catch {
-    /* vale só até fechar a página */
-  }
-  ouvintesEscala.forEach((avisar) => avisar());
+  carregar();
+  escala = { valor: limitarEscala(valor), em: new Date().toISOString() };
+  gravar(PREFIXO_ESCALA + sufixo(), escala);
+  avisar(ouvintesEscala);
+  avisarMudancaLocal();
 }
 
 export const aumentarFonte = () => definirEscalaFonte(lerEscalaFonte() + ESCALA_PASSO);
 export const diminuirFonte = () => definirEscalaFonte(lerEscalaFonte() - ESCALA_PASSO);
 export const restaurarFonte = () => definirEscalaFonte(ESCALA_PADRAO);
 
-function aoMudarEscalaEmOutraAba(e: StorageEvent) {
-  if (e.key !== CHAVE_ESCALA) return;
-  escala = limitarEscala(parseFloat(e.newValue ?? ''));
-  ouvintesEscala.forEach((avisar) => avisar());
-}
-
-function assinarEscala(avisar: () => void) {
-  if (ouvintesEscala.size === 0 && typeof window !== 'undefined') {
-    window.addEventListener('storage', aoMudarEscalaEmOutraAba);
-  }
-  ouvintesEscala.add(avisar);
+function assinarEscala(cb: () => void) {
+  ouvintesEscala.add(cb);
   return () => {
-    ouvintesEscala.delete(avisar);
-    if (ouvintesEscala.size === 0 && typeof window !== 'undefined') {
-      window.removeEventListener('storage', aoMudarEscalaEmOutraAba);
-    }
+    ouvintesEscala.delete(cb);
   };
 }
 
@@ -88,53 +169,9 @@ export function useEscalaFonte(): number {
  * Questões favoritas
  * ============================================================ */
 
-export interface QuestaoFavorita {
-  /** Chave única, ex.: "banco:123", "lista:abc", "simulado:xyz". */
-  id: string;
-  /** Começo do enunciado, só para reconhecer a questão na lista. */
-  resumo: string;
-  area?: string | null;
-  instituicao?: string | null;
-  ano?: string | number | null;
-  /** ISO de quando foi favoritada. */
-  em: string;
-}
-
-const CHAVE_FAVORITAS = 'revisaflash_questoes_favoritas';
-const VAZIO: QuestaoFavorita[] = [];
-
-let favoritas: QuestaoFavorita[] = VAZIO;
-let favoritasCarregadas = false;
-const ouvintesFavoritas = new Set<() => void>();
-
-function carregarFavoritas() {
-  if (favoritasCarregadas || typeof window === 'undefined') return;
-  favoritasCarregadas = true;
-  try {
-    const bruto = window.localStorage.getItem(CHAVE_FAVORITAS);
-    if (!bruto) return;
-    const lista = JSON.parse(bruto);
-    if (Array.isArray(lista)) {
-      favoritas = lista.filter((f) => f && typeof f.id === 'string');
-    }
-  } catch {
-    /* dado corrompido: começa vazio */
-  }
-}
-
-function gravarFavoritas(lista: QuestaoFavorita[]) {
-  favoritas = lista;
-  try {
-    window.localStorage.setItem(CHAVE_FAVORITAS, JSON.stringify(lista));
-  } catch {
-    /* vale só até fechar a página */
-  }
-  ouvintesFavoritas.forEach((avisar) => avisar());
-}
-
 export function lerFavoritas(): QuestaoFavorita[] {
-  carregarFavoritas();
-  return favoritas;
+  carregar();
+  return visiveis;
 }
 
 export function ehFavorita(id: string): boolean {
@@ -152,43 +189,107 @@ export function resumirEnunciado(texto: string, max = 140): string {
   return limpo.length > max ? `${limpo.slice(0, max).trimEnd()}…` : limpo;
 }
 
+function gravarFavoritas(lista: QuestaoFavorita[]) {
+  todas = lista;
+  recalcularVisiveis();
+  gravar(PREFIXO_FAVORITAS + sufixo(), todas);
+  avisar(ouvintesFavoritas);
+}
+
 /** Favorita se ainda não for; remove se já for. Devolve true se ficou favorita. */
-export function alternarFavorita(dados: Omit<QuestaoFavorita, 'em'>): boolean {
-  const atual = lerFavoritas();
-  if (atual.some((f) => f.id === dados.id)) {
-    gravarFavoritas(atual.filter((f) => f.id !== dados.id));
-    return false;
+export function alternarFavorita(
+  dados: Pick<QuestaoFavorita, 'id' | 'resumo' | 'area' | 'instituicao' | 'ano'>,
+): boolean {
+  carregar();
+  const agora = new Date().toISOString();
+  const existente = todas.find((f) => f.id === dados.id);
+
+  let favoritou: boolean;
+  let proxima: QuestaoFavorita[];
+  if (existente && !existente.removida) {
+    favoritou = false;
+    proxima = todas.map((f) => (f.id === dados.id ? { ...f, removida: true, atualizadoEm: agora } : f));
+  } else {
+    favoritou = true;
+    const nova: QuestaoFavorita = { ...dados, em: agora, atualizadoEm: agora, removida: false };
+    proxima = existente ? todas.map((f) => (f.id === dados.id ? nova : f)) : [nova, ...todas];
   }
-  gravarFavoritas([{ ...dados, em: new Date().toISOString() }, ...atual]);
-  return true;
+  gravarFavoritas(proxima);
+  avisarMudancaLocal();
+  return favoritou;
 }
 
 export function removerFavorita(id: string) {
-  gravarFavoritas(lerFavoritas().filter((f) => f.id !== id));
+  carregar();
+  const existente = todas.find((f) => f.id === id);
+  if (!existente || existente.removida) return;
+  const agora = new Date().toISOString();
+  gravarFavoritas(todas.map((f) => (f.id === id ? { ...f, removida: true, atualizadoEm: agora } : f)));
+  avisarMudancaLocal();
 }
 
-function aoMudarFavoritasEmOutraAba(e: StorageEvent) {
-  if (e.key !== CHAVE_FAVORITAS) return;
-  favoritasCarregadas = false;
-  favoritas = VAZIO;
-  carregarFavoritas();
-  ouvintesFavoritas.forEach((avisar) => avisar());
-}
-
-function assinarFavoritas(avisar: () => void) {
-  if (ouvintesFavoritas.size === 0 && typeof window !== 'undefined') {
-    window.addEventListener('storage', aoMudarFavoritasEmOutraAba);
-  }
-  ouvintesFavoritas.add(avisar);
+function assinarFavoritas(cb: () => void) {
+  ouvintesFavoritas.add(cb);
   return () => {
-    ouvintesFavoritas.delete(avisar);
-    if (ouvintesFavoritas.size === 0 && typeof window !== 'undefined') {
-      window.removeEventListener('storage', aoMudarFavoritasEmOutraAba);
-    }
+    ouvintesFavoritas.delete(cb);
   };
 }
 
 /** Lista de favoritas (mais recentes primeiro). Atualiza em todo o app. */
 export function useFavoritas(): QuestaoFavorita[] {
   return useSyncExternalStore(assinarFavoritas, lerFavoritas, () => VAZIO);
+}
+
+/* ============================================================
+ * Para a sincronização com o Supabase (não usar nas telas)
+ * ============================================================ */
+
+export function lerUsuarioQuestoes(): string | null {
+  return usuario;
+}
+
+export function lerTodasFavoritas(): QuestaoFavorita[] {
+  carregar();
+  return todas;
+}
+
+export function lerEscalaCompleta(): PreferenciaEscala {
+  carregar();
+  return escala;
+}
+
+/** Aplica neste aparelho o que veio (ou foi decidido) na sincronização. Não dispara novo envio. */
+export function aplicarFavoritasSincronizadas(itens: QuestaoFavorita[]) {
+  if (itens.length === 0) return;
+  carregar();
+  const mapa = new Map(todas.map((f) => [f.id, f]));
+  itens.forEach((f) => mapa.set(f.id, f));
+  gravarFavoritas(Array.from(mapa.values()));
+}
+
+export function aplicarEscalaSincronizada(p: PreferenciaEscala) {
+  carregar();
+  escala = { valor: limitarEscala(p.valor), em: p.em };
+  gravar(PREFIXO_ESCALA + sufixo(), escala);
+  avisar(ouvintesEscala);
+}
+
+/** Avisa quando a PESSOA muda algo (favoritar, tamanho da letra). Mudanças vindas da sincronização não avisam. */
+export function aoMudarLocalQuestoes(cb: () => void): () => void {
+  ouvintesMudancaLocal.add(cb);
+  return () => {
+    ouvintesMudancaLocal.delete(cb);
+  };
+}
+
+// Se o app estiver aberto em duas abas do mesmo navegador, a outra aba acompanha
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (!e.key) return;
+    if (e.key === PREFIXO_ESCALA + sufixo() || e.key === PREFIXO_FAVORITAS + sufixo()) {
+      carregar(true);
+      avisar(ouvintesEscala);
+      avisar(ouvintesFavoritas);
+    }
+  });
 }

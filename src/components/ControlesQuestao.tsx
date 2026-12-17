@@ -225,8 +225,8 @@ export function ControleFonte({ aoMudar }: { aoMudar?: () => void }) {
         </button>
       </div>
       <p className="mt-2.5 text-[10px] leading-snug text-foreground/60">
-        Vale para todas as questões e fica salvo neste aparelho. Para desenhar com a caneta a letra
-        volta ao padrão, assim os rabiscos ficam no lugar certo.
+        Vale para todas as questões e fica salvo na sua conta, em todos os aparelhos. Enquanto a caneta
+        estiver ligada a letra fica em 100%, assim os rabiscos ficam no lugar certo.
       </p>
     </BotaoComPainel>
   );
@@ -323,7 +323,7 @@ export function ListaFavoritas() {
         </ul>
       )}
 
-      <p className="mt-2.5 text-[10px] leading-snug text-foreground/60">Ficam salvas neste aparelho.</p>
+      <p className="mt-2.5 text-[10px] leading-snug text-foreground/60">Ficam salvas na sua conta.</p>
     </BotaoComPainel>
   );
 }

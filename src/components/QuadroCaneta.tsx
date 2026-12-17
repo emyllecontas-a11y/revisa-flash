@@ -12,7 +12,6 @@ import { BotaoFavorito, BotaoTema, ControleFonte, ListaFavoritas, botaoIcone } f
 import {
   ESCALA_PADRAO,
   alternarFavorita,
-  lerEscalaFonte,
   resumirEnunciado,
   restaurarFonte,
   useEscalaFonte,
@@ -84,7 +83,10 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
     assinar, () => estado, () => estado
   );
   const opacidade = useOpacidadeGrifo();
-  const escalaFonte = useEscalaFonte();
+  const escalaEscolhida = useEscalaFonte();
+  // Os rabiscos só batem com o texto no tamanho padrão: enquanto uma ferramenta de desenho
+  // está ligada, a letra fica em 100% (a preferência salva não muda e volta ao desligar).
+  const escalaFonte = ferramenta ? ESCALA_PADRAO : escalaEscolhida;
   const fonteAlterada = Math.abs(escalaFonte - ESCALA_PADRAO) > 0.001;
   const favoritas = useFavoritas();
   const idFav = idFavorito ?? (props.questaoId ? `banco:${props.questaoId}` : null);
@@ -122,12 +124,6 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
 
   useEffect(() => {
     if (ferramenta) setTextoGrande(false);
-  }, [ferramenta]);
-
-  // Ao escolher a caneta/marca-texto/borracha com a letra diferente do padrão, a letra volta
-  // ao normal: os rabiscos são guardados pela posição na tela e só batem com o texto no tamanho padrão.
-  useEffect(() => {
-    if (ferramenta && Math.abs(lerEscalaFonte() - ESCALA_PADRAO) > 0.001) restaurarFonte();
   }, [ferramenta]);
 
   const telaMenor = disponivel < LARGURA;
