@@ -10,8 +10,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Library, Minimize2, Moon, Star, Sun, Trash2, Type, ZoomIn, ZoomOut } from 'lucide-react';
+import { Library, Maximize, Minimize, Minimize2, Moon, Star, Sun, Trash2, Type, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
+import { alternarModoFoco, useModoFoco } from '@/lib/modoFoco';
 import {
   ESCALA_MAX,
   ESCALA_MIN,
@@ -158,6 +159,26 @@ export function BotaoTema() {
 }
 
 /* ------------------------------------------------------------
+ * Tela cheia (modo foco): só a questão, sem menu nem barras do app
+ * ------------------------------------------------------------ */
+export function BotaoTelaCheia() {
+  const foco = useModoFoco();
+  const rotulo = foco ? 'Sair da tela cheia (T)' : 'Tela cheia: só a questão (T)';
+  return (
+    <button
+      type="button"
+      onClick={alternarModoFoco}
+      aria-pressed={foco}
+      aria-label={rotulo}
+      title={rotulo}
+      className={botaoIcone(foco)}
+    >
+      {foco ? <Minimize className="h-5 w-5 text-orange-500" /> : <Maximize className="h-5 w-5 text-orange-500" />}
+    </button>
+  );
+}
+
+/* ------------------------------------------------------------
  * Tamanho da letra
  * ------------------------------------------------------------ */
 export function ControleFonte({ aoMudar }: { aoMudar?: () => void }) {
@@ -225,8 +246,8 @@ export function ControleFonte({ aoMudar }: { aoMudar?: () => void }) {
         </button>
       </div>
       <p className="mt-2.5 text-[10px] leading-snug text-foreground/60">
-        Vale para todas as questões e fica salvo na sua conta, em todos os aparelhos. Enquanto a caneta
-        estiver ligada a letra fica em 100%, assim os rabiscos ficam no lugar certo.
+        Vale para todas as questões e fica salvo neste aparelho. Para desenhar com a caneta a letra
+        volta ao padrão, assim os rabiscos ficam no lugar certo.
       </p>
     </BotaoComPainel>
   );
@@ -323,7 +344,7 @@ export function ListaFavoritas() {
         </ul>
       )}
 
-      <p className="mt-2.5 text-[10px] leading-snug text-foreground/60">Ficam salvas na sua conta.</p>
+      <p className="mt-2.5 text-[10px] leading-snug text-foreground/60">Ficam salvas neste aparelho.</p>
     </BotaoComPainel>
   );
 }

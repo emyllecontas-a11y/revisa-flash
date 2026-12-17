@@ -721,3 +721,35 @@
   0%, 60% { transform: translateX(-120%); }
   100% { transform: translateX(120%); }
 }
+
+/* ------------------------------------------------------------
+ * Modo foco (botão "Tela cheia" das questões): esconde o menu, as barras e os
+ * cartões flutuantes do app e deixa só a questão. O atributo é ligado em
+ * lib/modoFoco.ts; os data-rf-* estão no app-shell e nos cartões flutuantes.
+ * ------------------------------------------------------------ */
+html[data-modo-foco='true'] [data-rf-chrome] {
+  display: none !important;
+}
+html[data-modo-foco='true'] [data-rf-recuo] {
+  padding-left: 0 !important;
+}
+html[data-modo-foco='true'] [data-rf-moldura] {
+  padding: 0 !important;
+}
+html[data-modo-foco='true'] [data-rf-cartao] {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-height: 100vh !important;
+}
+html[data-modo-foco='true'] [data-rf-main] {
+  padding-top: 0.75rem !important;
+  padding-bottom: 1.5rem !important;
+}
+/* Player de questões do Banco: cobre a tela inteira (inclusive filtros e abas da página) */
+html[data-modo-foco='true'] [data-rf-player] {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 60 !important;
+  height: auto !important;
+  min-height: 0 !important;
+}

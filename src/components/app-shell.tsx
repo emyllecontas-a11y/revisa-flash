@@ -8,7 +8,6 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAppUser } from "@/contexts/UserContext";
-import { useSincronizarQuestoes } from "@/hooks/useSincronizarQuestoes";
 import { useFlashcardContext } from "@/contexts/FlashcardContext";
 import { useClerk } from "@clerk/react";
 import { getSupabaseWithToken } from "@/lib/supabaseClient";
@@ -108,8 +107,6 @@ function AppShellInner({
   const { refresh: refreshErrors } = useErrors();
   const { records: studyRecords, refresh: refreshStudy } = useStudy();
   const { count: comunidadeBadge } = useComunidadeBadge(user?.id);
-  // Favoritas e tamanho da letra das questões: sincroniza com o Supabase
-  useSincronizarQuestoes(user?.id);
 
   const [profileName, setProfileName] = useState<string>("Usuário");
   const [avatarFromSupabase, setAvatarFromSupabase] = useState<string | null>(null);
@@ -424,6 +421,7 @@ function AppShellInner({
 
       {/* AQUI COMEÇA O APP NORMAL */}
       <aside
+        data-rf-chrome
         className={`fixed inset-y-0 left-0 z-40 hidden flex-col lg:flex transition-all duration-300 ${
           isSidebarMinimized ? "w-[76px]" : "w-[248px]"
         }`}
@@ -516,9 +514,10 @@ function AppShellInner({
         </div>
       </aside>
 
-      <div className={`transition-all duration-300 ${isSidebarMinimized ? "lg:pl-[76px]" : "lg:pl-[248px]"}`}>
-        <div className="p-2 lg:p-3" style={{ backgroundColor: 'var(--sidebar)' }}>
+      <div data-rf-recuo className={`transition-all duration-300 ${isSidebarMinimized ? "lg:pl-[76px]" : "lg:pl-[248px]"}`}>
+        <div data-rf-moldura className="p-2 lg:p-3" style={{ backgroundColor: 'var(--sidebar)' }}>
           <div
+            data-rf-cartao
             className="flex flex-col overflow-hidden"
             style={{
               backgroundColor: 'var(--background)',
@@ -527,7 +526,7 @@ function AppShellInner({
               minHeight: 'calc(100vh - 16px)',
             }}
           >
-            <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+            <header data-rf-chrome className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6 lg:px-8">
               <div className="flex min-w-0 items-center gap-3">
                 <Link to="/" className="flex items-center gap-2 lg:hidden">
                   <UnaVoxLogo variant="simbolo" className="h-7 w-auto" />
@@ -564,9 +563,9 @@ function AppShellInner({
               </div>
             </header>
 
-            <main className="rf-fade-in mx-auto w-full max-w-7xl flex-1 overflow-x-hidden px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-10">
+            <main data-rf-main className="rf-fade-in mx-auto w-full max-w-7xl flex-1 overflow-x-hidden px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-10">
               {title && (
-                <div id={`${breadcrumb?.toLowerCase() || 'page'}-header`} className="mb-6 flex flex-col gap-1">
+                <div data-rf-chrome id={`${breadcrumb?.toLowerCase() || 'page'}-header`} className="mb-6 flex flex-col gap-1">
                   {breadcrumb && <span className="text-[11px] font-medium uppercase tracking-widest text-foreground/40">{breadcrumb}</span>}
                   <h1 className="font-display text-2xl font-bold tracking-tight text-balance sm:text-3xl">{title}</h1>
                 </div>
@@ -618,7 +617,7 @@ function BottomNav({ pathname, comunidadeBadge }: { pathname: string; comunidade
 
   return (
     <>
-      <nav className="fixed inset-x-3 bottom-3 z-40 lg:hidden">
+      <nav data-rf-chrome className="fixed inset-x-3 bottom-3 z-40 lg:hidden">
         <div
           className="mx-auto flex w-full max-w-md items-center justify-around gap-1 rounded-3xl px-2 py-2"
           style={{

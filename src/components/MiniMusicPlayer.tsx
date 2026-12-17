@@ -20,6 +20,7 @@ export function MiniMusicPlayer() {
 
   return (
     <div
+      data-rf-chrome
       className="fixed bottom-4 right-4 z-50 rf-card shadow-2xl"
       style={{ minWidth: expanded ? 220 : "auto" }}
     >

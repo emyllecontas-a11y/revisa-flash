@@ -321,7 +321,7 @@ export function BancoPlayerInline({ userId, questoes, startIndex = 0, resumoFilt
 
   // ===== 7. RENDER =====
   return (
-    <div className="flex flex-col h-full min-h-[calc(100vh-200px)] bg-background">
+    <div data-rf-player className="flex flex-col h-full min-h-[calc(100vh-200px)] bg-background">
       {/* Cabeçalho do player */}
       <header className="shrink-0 bg-surface/80 backdrop-blur-md border-b border-border px-4 py-3">
         <div className="max-w-4xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

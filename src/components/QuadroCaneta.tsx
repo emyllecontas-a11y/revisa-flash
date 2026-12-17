@@ -1,17 +1,20 @@
 // Barra de ferramentas + camada de desenho por cima de uma questão.
 // Quem usa o quadro é responsável por salvar e apagar os traços.
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type MutableRefObject } from 'react';
+import { Redo2, Trash2, Undo2 } from 'lucide-react';
 import { QuestaoCard } from '@/components/QuestaoCard';
 import type { CorGrifo } from '@/lib/anotacoes-types';
-import { CamadaCaneta, type FerramentaCaneta, type PontoTraco } from '@/components/CamadaCaneta';
+import { CamadaCaneta, type FerramentaCaneta, type PontoTraco, type TracoApagado } from '@/components/CamadaCaneta';
 import { OpacidadeGrifo } from '@/components/OpacidadeGrifo';
 import { PainelCaneta } from '@/components/PainelCaneta';
 import { CORES_NEON, useOpacidadeGrifo } from '@/lib/coresGrifo';
 import { useTheme } from '@/contexts/ThemeContext';
-import { BotaoFavorito, BotaoTema, ControleFonte, ListaFavoritas, botaoIcone } from '@/components/ControlesQuestao';
+import { BotaoFavorito, BotaoTelaCheia, BotaoTema, ControleFonte, ListaFavoritas, botaoIcone } from '@/components/ControlesQuestao';
+import { alternarModoFoco, registrarUsoModoFoco } from '@/lib/modoFoco';
 import {
   ESCALA_PADRAO,
   alternarFavorita,
+  lerEscalaFonte,
   resumirEnunciado,
   restaurarFonte,
   useEscalaFonte,
@@ -24,20 +27,56 @@ const botao = (ativo: boolean) =>
 // Ferramenta compartilhada entre todas as questões na tela, com um único ouvinte de atalhos
 let estado = {
   ferramenta: null as FerramentaCaneta | null,
+  anterior: null as FerramentaCaneta | null, // ferramenta usada antes da borracha (tecla X volta para ela)
   cor: 'blue', grossura: 1, endireitar: true, suavizar: true,
 };
 const ouvintes = new Set<() => void>();
 const mudar = (parte: Partial<typeof estado>) => {
+  if (parte.ferramenta === 'borracha' && estado.ferramenta !== 'borracha') {
+    parte = { ...parte, anterior: estado.ferramenta ?? 'caneta' };
+  }
   estado = { ...estado, ...parte };
   ouvintes.forEach((avisar) => avisar());
 };
 const alternar = (f: FerramentaCaneta) => mudar({ ferramenta: estado.ferramenta === f ? null : f });
 
+// Desfazer / refazer da questão em que a pessoa mexeu por último
+interface Api { desfazer: () => boolean; refazer: () => boolean }
+let ativo: MutableRefObject<Api> | null = null;
+
 const aoTeclar = (ev: KeyboardEvent) => {
-  if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
   if ((ev.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  const tecla = ev.key.toLowerCase();
+
+  // Ctrl+Z desfaz; Ctrl+Y ou Ctrl+Shift+Z refaz
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (tecla === 'z' || tecla === 'y')) {
+    const api = ativo?.current;
+    if (!api) return;
+    const refazer = tecla === 'y' || ev.shiftKey;
+    if (refazer ? api.refazer() : api.desfazer()) {
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+    return;
+  }
+
+  if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
+  // T liga/desliga a tela cheia (só a questão)
+  if (tecla === 't') {
+    ev.preventDefault();
+    ev.stopPropagation();
+    alternarModoFoco();
+    return;
+  }
+  // X troca entre a borracha e a ferramenta que estava em uso
+  if (tecla === 'x') {
+    ev.preventDefault();
+    ev.stopPropagation();
+    mudar({ ferramenta: estado.ferramenta === 'borracha' ? (estado.anterior ?? 'caneta') : 'borracha' });
+    return;
+  }
   const atalhos: Record<string, FerramentaCaneta> = { c: 'caneta', m: 'marca', e: 'borracha' };
-  const escolhida = atalhos[ev.key.toLowerCase()];
+  const escolhida = atalhos[tecla];
   if (!escolhida) return;
   ev.preventDefault();
   ev.stopPropagation(); // senão C e E também marcariam a alternativa
@@ -64,6 +103,20 @@ function assinar(avisar: () => void) {
 // e a questão inteira encolhe em telas menores, para o risco não sair do lugar.
 const LARGURA = 720;
 
+// ----- Histórico (desfazer / refazer) -----
+// Um traço guardado: onGrifar não devolve o id, então o id é descoberto quando o traço
+// aparece na lista de anotações (casando pelo tamanho e pelo primeiro ponto).
+interface Entrada { rects: PontoTraco[]; cor: string; id?: string; remover?: boolean }
+interface Op { tipo: 'criar' | 'apagar'; entradas: Entrada[] }
+interface Historico {
+  chave: string;
+  feitos: Op[];
+  desfeitos: Op[];
+  pendentes: Entrada[];
+  conhecidos: Set<string>;
+}
+const LIMITE_HISTORICO = 100;
+
 type PropsQuestao = ComponentProps<typeof QuestaoCard> & {
   /**
    * Identificador usado para favoritar (ex.: "lista:123"). Se não vier, usa a
@@ -83,10 +136,7 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
     assinar, () => estado, () => estado
   );
   const opacidade = useOpacidadeGrifo();
-  const escalaEscolhida = useEscalaFonte();
-  // Os rabiscos só batem com o texto no tamanho padrão: enquanto uma ferramenta de desenho
-  // está ligada, a letra fica em 100% (a preferência salva não muda e volta ao desligar).
-  const escalaFonte = ferramenta ? ESCALA_PADRAO : escalaEscolhida;
+  const escalaFonte = useEscalaFonte();
   const fonteAlterada = Math.abs(escalaFonte - ESCALA_PADRAO) > 0.001;
   const favoritas = useFavoritas();
   const idFav = idFavorito ?? (props.questaoId ? `banco:${props.questaoId}` : null);
@@ -95,6 +145,105 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
   const moldura = useRef<HTMLDivElement>(null);
   const [disponivel, setDisponivel] = useState(LARGURA);
   const [textoGrande, setTextoGrande] = useState(false);
+  const [, setVersao] = useState(0);
+  const atualizarBotoes = () => setVersao((v) => v + 1);
+
+  // ----- Histórico desta questão (zera ao trocar de questão) -----
+  const hist = useRef<Historico | null>(null);
+  if (!hist.current || hist.current.chave !== chave) {
+    hist.current = { chave, feitos: [], desfeitos: [], pendentes: [], conhecidos: new Set(tracos.map((t) => t.id)) };
+  }
+  const H = () => hist.current!;
+
+  // Descobre o id dos traços que acabaram de ser salvos (e remove os que o desfazer pediu cedo demais)
+  useEffect(() => {
+    const h = H();
+    for (const t of tracos) {
+      if (h.conhecidos.has(t.id)) continue;
+      h.conhecidos.add(t.id);
+      let i = h.pendentes.findIndex(
+        (e) =>
+          e.rects.length === t.rects.length &&
+          Math.abs(e.rects[0].x1 - t.rects[0].x1) < 1e-6 &&
+          Math.abs(e.rects[0].y1 - t.rects[0].y1) < 1e-6
+      );
+      if (i < 0 && h.pendentes.length === 1) i = 0;
+      if (i < 0) continue;
+      const [e] = h.pendentes.splice(i, 1);
+      e.id = t.id;
+      if (e.remover) {
+        e.remover = false;
+        props.onRemoverGrifo?.(t.id);
+      }
+    }
+  });
+
+  // Fora das questões o modo "tela cheia" desliga sozinho
+  useEffect(() => registrarUsoModoFoco(), []);
+
+  const corGrifo = (c: string): CorGrifo => (['black', 'preto', 'branco'].includes(c) ? 'blue' : (c as CorGrifo));
+  // o banco só conhece as cores dos grifos; a cor real vai dentro dos pontos
+  const salvar = (rects: PontoTraco[], c: string) =>
+    props.onGrifar?.('enunciado', corGrifo(c), '[desenho]', rects.map((p) => ({ ...p, c })));
+
+  const executar = (op: Op, adicionar: boolean) => {
+    for (const e of op.entradas) {
+      if (adicionar) {
+        e.id = undefined;
+        e.remover = false;
+        H().pendentes.push(e);
+        salvar(e.rects, e.cor);
+      } else if (e.id) {
+        props.onRemoverGrifo?.(e.id);
+      } else {
+        e.remover = true; // ainda está sendo salvo: remove assim que o id aparecer
+      }
+    }
+  };
+
+  const registrarOp = (op: Op) => {
+    const h = H();
+    h.feitos.push(op);
+    if (h.feitos.length > LIMITE_HISTORICO) h.feitos.shift();
+    h.desfeitos = [];
+    ativo = api;
+    atualizarBotoes();
+  };
+
+  const desfazer = (): boolean => {
+    const h = H();
+    const op = h.feitos.pop();
+    if (!op) return false;
+    executar(op, op.tipo === 'apagar'); // desfazer um "apagar" coloca o traço de volta
+    h.desfeitos.push(op);
+    atualizarBotoes();
+    return true;
+  };
+
+  const refazer = (): boolean => {
+    const h = H();
+    const op = h.desfeitos.pop();
+    if (!op) return false;
+    executar(op, op.tipo === 'criar');
+    h.feitos.push(op);
+    atualizarBotoes();
+    return true;
+  };
+
+  const api = useRef<Api>({ desfazer, refazer });
+  api.current = { desfazer, refazer };
+  useEffect(() => () => { if (ativo === api) ativo = null; }, []);
+
+  const apagou = (lista: TracoApagado[]) =>
+    registrarOp({ tipo: 'apagar', entradas: lista.map((t) => ({ id: t.id, rects: t.rects, cor: t.color })) });
+
+  const limpar = () => {
+    if (!tracos.length) return;
+    if (!window.confirm('Apagar todos os rabiscos desta questão? (dá para desfazer com Ctrl+Z)')) return;
+    const entradas = tracos.map((t) => ({ id: t.id, rects: t.rects, cor: t.color }));
+    registrarOp({ tipo: 'apagar', entradas });
+    entradas.forEach((e) => props.onRemoverGrifo?.(e.id));
+  };
 
   // no tema escuro o "preto" vira branco, senão não aparece
   const { theme } = useTheme();
@@ -124,6 +273,12 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
 
   useEffect(() => {
     if (ferramenta) setTextoGrande(false);
+  }, [ferramenta]);
+
+  // Ao escolher a caneta/marca-texto/borracha com a letra diferente do padrão, a letra volta
+  // ao normal: os rabiscos são guardados pela posição na tela e só batem com o texto no tamanho padrão.
+  useEffect(() => {
+    if (ferramenta && Math.abs(lerEscalaFonte() - ESCALA_PADRAO) > 0.001) restaurarFonte();
   }, [ferramenta]);
 
   const telaMenor = disponivel < LARGURA;
@@ -156,14 +311,17 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
         ?.closest<HTMLElement>('button, a, label, [role="button"]');
       if (alvo) return alvo.click();
     }
-    // o banco só conhece as cores dos grifos; a cor real vai dentro dos pontos
-    props.onGrifar?.(
-      'enunciado',
-      ['black', 'preto', 'branco'].includes(cor) ? 'blue' : (cor as CorGrifo),
-      '[desenho]',
-      pontos.map((p) => ({ ...p, c: cor }))
-    );
+    const rects = pontos.map((p) => ({ ...p, c: cor }));
+    const entrada: Entrada = { rects, cor };
+    H().pendentes.push(entrada);
+    registrarOp({ tipo: 'criar', entradas: [entrada] });
+    salvar(rects, cor);
   };
+
+  const podeDesfazer = H().feitos.length > 0;
+  const podeRefazer = H().desfeitos.length > 0;
+  const botaoHistorico = (habilitado: boolean) =>
+    `${botaoIcone(false)} ${habilitado ? '' : 'cursor-not-allowed opacity-40'}`;
 
   return (
     <div>
@@ -195,10 +353,43 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
           iconeClassName="h-5 w-5 text-teal-500"
         />
 
+        <button
+          type="button"
+          onClick={desfazer}
+          disabled={!podeDesfazer}
+          aria-label="Desfazer (Ctrl+Z)"
+          title="Desfazer (Ctrl+Z)"
+          className={botaoHistorico(podeDesfazer)}
+        >
+          <Undo2 className="h-5 w-5 text-sky-500" />
+        </button>
+        <button
+          type="button"
+          onClick={refazer}
+          disabled={!podeRefazer}
+          aria-label="Refazer (Ctrl+Y)"
+          title="Refazer (Ctrl+Y)"
+          className={botaoHistorico(podeRefazer)}
+        >
+          <Redo2 className="h-5 w-5 text-sky-500" />
+        </button>
+        {tracos.length > 0 && (
+          <button
+            type="button"
+            onClick={limpar}
+            aria-label="Apagar todos os rabiscos desta questão"
+            title="Apagar todos os rabiscos desta questão"
+            className={botaoIcone(false)}
+          >
+            <Trash2 className="h-5 w-5 text-rose-500" />
+          </button>
+        )}
+
         <span className="mx-0.5 hidden h-6 w-px bg-border sm:block" aria-hidden />
 
         <ControleFonte aoMudar={aoMudarFonte} />
         <BotaoTema />
+        <BotaoTelaCheia />
 
         {telaMenor && temDesenho && !fonteAlterada && (
           <button type="button" className={`${botao(textoGrande)} ml-auto`}
@@ -220,6 +411,7 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
         ref={area}
         className="relative"
         style={fixo ? { width: LARGURA, zoom: Math.min(1, disponivel / LARGURA) } : undefined}
+        onPointerDownCapture={() => { ativo = api; }}
       >
         <QuestaoCard {...props} escalaFonte={escalaFonte} anotacoes={todas.filter((a) => !ehDesenho(a))} />
         {!ampliado && <CamadaCaneta
@@ -235,6 +427,7 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
           fundoQuestao
           onNovo={novo}
           onApagar={(id) => props.onRemoverGrifo?.(id)}
+          onApagados={apagou}
         />}
       </div>
       </div>
