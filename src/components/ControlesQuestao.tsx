@@ -36,13 +36,15 @@ export const botaoIcone = (ativo = false) =>
 /* ------------------------------------------------------------
  * Popover simples ancorado no botão (fecha ao clicar fora / Esc / rolar)
  * ------------------------------------------------------------ */
-function BotaoComPainel({
+export function BotaoComPainel({
   titulo,
   largura,
   alturaEstimada,
   ativo,
   botaoConteudo,
   children,
+  fecharAoRolar = true,
+  alturaMax = 'min(70vh, 460px)',
 }: {
   titulo: string;
   largura: number;
@@ -50,6 +52,9 @@ function BotaoComPainel({
   ativo?: boolean;
   botaoConteudo: ReactNode;
   children: ReactNode;
+  /** false em painéis com campo de texto: o teclado do celular rola a página e fecharia o painel. */
+  fecharAoRolar?: boolean;
+  alturaMax?: string;
 }) {
   const [pos, setPos] = useState<{ x: number; y: number; abaixo: boolean } | null>(null);
   const botaoRef = useRef<HTMLButtonElement | null>(null);
@@ -72,13 +77,13 @@ function BotaoComPainel({
     };
     document.addEventListener('pointerdown', aoClicar, true);
     document.addEventListener('keydown', aoTeclar);
-    window.addEventListener('scroll', aoRolar, true);
+    if (fecharAoRolar) window.addEventListener('scroll', aoRolar, true);
     return () => {
       document.removeEventListener('pointerdown', aoClicar, true);
       document.removeEventListener('keydown', aoTeclar);
-      window.removeEventListener('scroll', aoRolar, true);
+      if (fecharAoRolar) window.removeEventListener('scroll', aoRolar, true);
     };
-  }, [aberto]);
+  }, [aberto, fecharAoRolar]);
 
   const alternar = () => {
     if (aberto) {
@@ -121,7 +126,7 @@ function BotaoComPainel({
               top: pos.y,
               width: largura,
               maxWidth: 'calc(100vw - 16px)',
-              maxHeight: 'min(70vh, 460px)',
+              maxHeight: alturaMax,
               overflowY: 'auto',
               transform: pos.abaixo ? 'none' : 'translateY(-100%)',
               zIndex: 10020,

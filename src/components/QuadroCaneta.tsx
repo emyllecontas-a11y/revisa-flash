@@ -1,6 +1,6 @@
 // Barra de ferramentas + camada de desenho por cima de uma questão.
 // Quem usa o quadro é responsável por salvar e apagar os traços.
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type MutableRefObject } from 'react';
 import { Redo2, Trash2, Undo2 } from 'lucide-react';
 import { QuestaoCard } from '@/components/QuestaoCard';
 import type { CorGrifo } from '@/lib/anotacoes-types';
@@ -10,7 +10,12 @@ import { PainelCaneta } from '@/components/PainelCaneta';
 import { CORES_NEON, useOpacidadeGrifo } from '@/lib/coresGrifo';
 import { useTheme } from '@/contexts/ThemeContext';
 import { BotaoFavorito, BotaoTelaCheia, BotaoTema, ControleFonte, ListaFavoritas, botaoIcone } from '@/components/ControlesQuestao';
+import { BotaoAtalhosMesa } from '@/components/AtalhosMesa';
+import { BotaoComentarios } from '@/components/ComentariosQuestao';
+import { useComentarioQuestao } from '@/hooks/useComentarioQuestao';
+import { comboDoEvento, estaGravandoAtalho, lerAtalhosMesa } from '@/lib/atalhosMesa';
 import { alternarModoFoco, registrarUsoModoFoco } from '@/lib/modoFoco';
+import { chaveDaQuestao } from '@/services/questaoComentariosService';
 import {
   ESCALA_PADRAO,
   alternarFavorita,
@@ -44,7 +49,23 @@ const alternar = (f: FerramentaCaneta) => mudar({ ferramenta: estado.ferramenta 
 interface Api { desfazer: () => boolean; refazer: () => boolean }
 let ativo: MutableRefObject<Api> | null = null;
 
+// Botão 1 da mesa: um toque = lápis; dois toques rápidos = marca-texto
+let ultimoToqueBotao1 = -Infinity;
+const acaoBotao1 = (instante: number) => {
+  if (instante - ultimoToqueBotao1 <= lerAtalhosMesa().janelaMs) {
+    ultimoToqueBotao1 = -Infinity; // o próximo toque começa de novo
+    mudar({ ferramenta: 'marca' });
+  } else {
+    ultimoToqueBotao1 = instante;
+    mudar({ ferramenta: 'caneta' });
+  }
+};
+// Botão 2 da mesa: borracha; apertando de novo, volta para a ferramenta de antes
+const acaoBotao2 = () =>
+  mudar({ ferramenta: estado.ferramenta === 'borracha' ? (estado.anterior ?? 'caneta') : 'borracha' });
+
 const aoTeclar = (ev: KeyboardEvent) => {
+  if (estaGravandoAtalho()) return; // o painel "Botões da mesa" está esperando uma tecla
   if ((ev.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"]')) return;
   const tecla = ev.key.toLowerCase();
 
@@ -60,27 +81,34 @@ const aoTeclar = (ev: KeyboardEvent) => {
     return;
   }
 
+  const trata = (acao: () => void) => {
+    ev.preventDefault();
+    ev.stopPropagation(); // senão C e E também marcariam a alternativa
+    acao();
+  };
+
+  // Teclas que a pessoa gravou para os botões da caneta (podem ter Ctrl/Shift/Alt)
+  const combo = comboDoEvento(ev);
+  if (!combo) return;
+  const { botao1, botao2 } = lerAtalhosMesa();
+  if (combo === botao1) {
+    if (!ev.repeat) trata(() => acaoBotao1(ev.timeStamp));
+    else ev.preventDefault();
+    return;
+  }
+  if (combo === botao2) {
+    if (!ev.repeat) trata(acaoBotao2);
+    else ev.preventDefault();
+    return;
+  }
+
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
   // T liga/desliga a tela cheia (só a questão)
-  if (tecla === 't') {
-    ev.preventDefault();
-    ev.stopPropagation();
-    alternarModoFoco();
-    return;
-  }
-  // X troca entre a borracha e a ferramenta que estava em uso
-  if (tecla === 'x') {
-    ev.preventDefault();
-    ev.stopPropagation();
-    mudar({ ferramenta: estado.ferramenta === 'borracha' ? (estado.anterior ?? 'caneta') : 'borracha' });
-    return;
-  }
-  const atalhos: Record<string, FerramentaCaneta> = { c: 'caneta', m: 'marca', e: 'borracha' };
-  const escolhida = atalhos[tecla];
-  if (!escolhida) return;
-  ev.preventDefault();
-  ev.stopPropagation(); // senão C e E também marcariam a alternativa
-  alternar(escolhida);
+  if (tecla === 't') return trata(alternarModoFoco);
+  // C = botão 1, E e X = botão 2, M = marca-texto (funcionam mesmo sem gravar nada)
+  if (tecla === 'c') return trata(() => acaoBotao1(ev.timeStamp));
+  if (tecla === 'e' || tecla === 'x') return trata(acaoBotao2);
+  if (tecla === 'm') return trata(() => alternar('marca'));
 };
 
 function assinar(avisar: () => void) {
@@ -141,6 +169,15 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
   const favoritas = useFavoritas();
   const idFav = idFavorito ?? (props.questaoId ? `banco:${props.questaoId}` : null);
   const favorita = idFav ? favoritas.some((f) => f.id === idFav) : false;
+  // Comentários: a chave é igual para todas as usuárias; o oficial vem do banco (mesmo sem responder)
+  const altKey = (props.alternativas ?? []).map((a) => `${a.letra}${a.texto}`).join('|');
+  const chaveComentarios = useMemo(
+    () => chaveDaQuestao({ questaoId: props.questaoId, enunciado: props.enunciado, alternativas: props.alternativas }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [props.questaoId, props.enunciado, altKey]
+  );
+  const { comentario: comentarioOficial } = useComentarioQuestao(props.questaoId, props.comentario, true);
+
   const area = useRef<HTMLDivElement>(null);
   const moldura = useRef<HTMLDivElement>(null);
   const [disponivel, setDisponivel] = useState(LARGURA);
@@ -328,6 +365,7 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
       <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-border/60 bg-background/95 px-2 py-2 backdrop-blur">
         <BotaoFavorito favorita={favorita} onAlternar={aoFavoritar} desabilitado={!idFav} />
         <ListaFavoritas />
+        <BotaoComentarios chave={chaveComentarios} comentarioOficial={comentarioOficial} />
 
         <span className="mx-0.5 hidden h-6 w-px bg-border sm:block" aria-hidden />
 
@@ -373,6 +411,7 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
         >
           <Redo2 className="h-5 w-5 text-sky-500" />
         </button>
+        <BotaoAtalhosMesa />
         {tracos.length > 0 && (
           <button
             type="button"
