@@ -4,8 +4,12 @@
 //  - Botão 1: um toque = lápis; dois toques rápidos = marca-texto
 //  - Botão 2: borracha (aperta de novo para voltar à ferramenta anterior)
 //
-// O app da mesa manda uma tecla (ou combinação) para cada botão da caneta. Aqui a pessoa
-// grava qual é a tecla de cada botão, e fica salvo neste aparelho (localStorage).
+// O programa da mesa (ex.: Wacom) manda uma tecla para cada botão da caneta. Já vem pronto:
+// botão 1 = C, botão 2 = E. Quem quiser outras teclas grava no painel "Botões da mesa".
+//
+// Gravado NESTE aparelho na hora (rápido e funciona offline), separado por usuário.
+// A sincronização entre aparelhos fica em services/atalhosMesaService.ts +
+// hooks/useSincronizarAtalhosMesa.ts, que usam as funções "para a sincronização" no fim deste arquivo.
 
 import { useSyncExternalStore } from 'react';
 
@@ -18,17 +22,31 @@ export interface AtalhosMesa {
   janelaMs: number;
 }
 
+/** Os atalhos junto com a data da última alteração (decide quem vence ao sincronizar). */
+export interface AtalhosComData {
+  valor: AtalhosMesa;
+  /** ISO. Vazio = nunca foi alterado pela pessoa (só o padrão). */
+  em: string;
+}
+
 export const JANELA_MIN = 250;
 export const JANELA_MAX = 800;
 export const ATALHOS_PADRAO: AtalhosMesa = { botao1: 'c', botao2: 'e', janelaMs: 400 };
 
-const CHAVE = 'revisaflash_atalhos_mesa';
+const PREFIXO = 'revisaflash_atalhos_mesa_v2_';
+const LEGADO = 'revisaflash_atalhos_mesa'; // primeira versão: sem usuário e sem data
 
+let usuario: string | null = null;
+let carregadoPara: string | null = null; // sufixo da chave já carregada
 let atual: AtalhosMesa = ATALHOS_PADRAO;
-let carregado = false;
-const ouvintes = new Set<() => void>();
+let alteradoEm = '';
 
-function limpar(v: Partial<AtalhosMesa> | null | undefined): AtalhosMesa {
+const ouvintes = new Set<() => void>();
+const ouvintesMudancaLocal = new Set<() => void>();
+const sufixo = () => usuario ?? 'anon';
+
+/** Garante valores válidos (usado também nos dados que vêm do Supabase). */
+export function limparAtalhos(v: Partial<AtalhosMesa> | null | undefined): AtalhosMesa {
   const janela = Number(v?.janelaMs);
   return {
     botao1: typeof v?.botao1 === 'string' && v.botao1 ? v.botao1 : ATALHOS_PADRAO.botao1,
@@ -39,15 +57,62 @@ function limpar(v: Partial<AtalhosMesa> | null | undefined): AtalhosMesa {
   };
 }
 
-function carregar() {
-  if (carregado || typeof window === 'undefined') return;
-  carregado = true;
+const iguaisAoPadrao = (v: AtalhosMesa) =>
+  v.botao1 === ATALHOS_PADRAO.botao1 && v.botao2 === ATALHOS_PADRAO.botao2 && v.janelaMs === ATALHOS_PADRAO.janelaMs;
+
+function lerJson(chave: string): unknown {
   try {
-    const bruto = window.localStorage.getItem(CHAVE);
-    if (bruto) atual = limpar(JSON.parse(bruto));
+    const bruto = window.localStorage.getItem(chave);
+    return bruto ? JSON.parse(bruto) : null;
   } catch {
-    /* sem localStorage ou dado corrompido: usa o padrão */
+    return null;
   }
+}
+
+function gravar() {
+  try {
+    window.localStorage.setItem(PREFIXO + sufixo(), JSON.stringify({ valor: atual, em: alteradoEm }));
+  } catch {
+    /* sem localStorage: vale só até fechar a página */
+  }
+}
+
+function carregar(forcar = false) {
+  if (typeof window === 'undefined') return;
+  if (!forcar && carregadoPara === sufixo()) return;
+  carregadoPara = sufixo();
+  const chave = PREFIXO + sufixo();
+
+  // Migração da primeira versão (só para usuário identificado): se tinha mudado algo, vira alteração de agora
+  if (usuario) {
+    try {
+      const legado = window.localStorage.getItem(LEGADO);
+      if (legado !== null && window.localStorage.getItem(chave) === null) {
+        const valor = limparAtalhos(JSON.parse(legado));
+        window.localStorage.setItem(
+          chave,
+          JSON.stringify({ valor, em: iguaisAoPadrao(valor) ? '' : new Date().toISOString() }),
+        );
+        window.localStorage.removeItem(LEGADO);
+      }
+    } catch {
+      /* ignora: começa do padrão */
+    }
+  }
+
+  const salvo = lerJson(chave) as Partial<AtalhosComData> | null;
+  atual = limparAtalhos(salvo?.valor);
+  alteradoEm = typeof salvo?.em === 'string' ? salvo.em : '';
+}
+
+const avisar = () => ouvintes.forEach((f) => f());
+
+/** Chamado quando o usuário entra, troca ou sai. Recarrega os atalhos dele. */
+export function definirUsuarioAtalhos(id: string | null) {
+  if (usuario === id && carregadoPara === sufixo()) return;
+  usuario = id;
+  carregar(true);
+  avisar();
 }
 
 export function lerAtalhosMesa(): AtalhosMesa {
@@ -57,34 +122,28 @@ export function lerAtalhosMesa(): AtalhosMesa {
 
 export function salvarAtalhosMesa(parte: Partial<AtalhosMesa>) {
   carregar();
-  atual = limpar({ ...atual, ...parte });
-  try {
-    window.localStorage.setItem(CHAVE, JSON.stringify(atual));
-  } catch {
-    /* vale só até fechar a página */
-  }
-  ouvintes.forEach((f) => f());
+  atual = limparAtalhos({ ...atual, ...parte });
+  alteradoEm = new Date().toISOString();
+  gravar();
+  avisar();
+  ouvintesMudancaLocal.forEach((f) => f());
 }
 
 export const restaurarAtalhosMesa = () => salvarAtalhosMesa(ATALHOS_PADRAO);
 
 function aoMudarEmOutraAba(e: StorageEvent) {
-  if (e.key !== CHAVE) return;
-  try {
-    atual = limpar(e.newValue ? JSON.parse(e.newValue) : null);
-  } catch {
-    atual = ATALHOS_PADRAO;
-  }
-  ouvintes.forEach((f) => f());
+  if (e.key !== PREFIXO + sufixo()) return;
+  carregar(true);
+  avisar();
 }
 
-function assinar(avisar: () => void) {
+function assinar(cb: () => void) {
   if (ouvintes.size === 0 && typeof window !== 'undefined') {
     window.addEventListener('storage', aoMudarEmOutraAba);
   }
-  ouvintes.add(avisar);
+  ouvintes.add(cb);
   return () => {
-    ouvintes.delete(avisar);
+    ouvintes.delete(cb);
     if (ouvintes.size === 0 && typeof window !== 'undefined') {
       window.removeEventListener('storage', aoMudarEmOutraAba);
     }
@@ -93,6 +152,36 @@ function assinar(avisar: () => void) {
 
 export function useAtalhosMesa(): AtalhosMesa {
   return useSyncExternalStore(assinar, lerAtalhosMesa, () => ATALHOS_PADRAO);
+}
+
+/* ============================================================
+ * Para a sincronização com o Supabase (não usar nas telas)
+ * ============================================================ */
+
+export function lerUsuarioAtalhos(): string | null {
+  return usuario;
+}
+
+export function lerAtalhosCompleto(): AtalhosComData {
+  carregar();
+  return { valor: atual, em: alteradoEm };
+}
+
+/** Aplica neste aparelho o que veio (ou foi decidido) na sincronização. Não dispara novo envio. */
+export function aplicarAtalhosSincronizados(p: AtalhosComData) {
+  carregar();
+  atual = limparAtalhos(p.valor);
+  alteradoEm = p.em;
+  gravar();
+  avisar();
+}
+
+/** Avisa quando a PESSOA muda os atalhos. Mudanças vindas da sincronização não avisam. */
+export function aoMudarLocalAtalhos(cb: () => void): () => void {
+  ouvintesMudancaLocal.add(cb);
+  return () => {
+    ouvintesMudancaLocal.delete(cb);
+  };
 }
 
 /* ------------------------------------------------------------
@@ -135,7 +224,7 @@ const NOMES: Record<string, string> = {
 export function nomeDoCombo(combo: string): string {
   return combo
     .split('+')
-    .map((p) => NOMES[p] ?? (p.length === 1 ? p.toUpperCase() : p.toUpperCase()))
+    .map((p) => NOMES[p] ?? p.toUpperCase())
     .join(' + ');
 }
 

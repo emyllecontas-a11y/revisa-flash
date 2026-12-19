@@ -142,9 +142,10 @@ export function BotaoAtalhosMesa() {
       </div>
 
       <p className="mt-2.5 text-[10px] leading-snug text-foreground/60">
-        No programa da mesa, deixe cada botão da caneta mandando uma tecla. Aqui, toque em
-        “Gravar” e aperte o botão da caneta: o app aprende qual tecla ele envia. Fica salvo neste
-        aparelho. Também funcionam as teclas C (lápis), M (marca-texto) e E ou X (borracha).
+        Já vem pronto: no programa da mesa (ex.: Wacom), deixe o botão 1 mandando a tecla C e o
+        botão 2 mandando a tecla E. Se preferir outras teclas, toque em “Gravar” e aperte o botão da
+        caneta: o app aprende qual tecla ele envia. Fica salvo na sua conta e vale em todos os
+        aparelhos. Também funcionam as teclas M (marca-texto) e X (borracha).
       </p>
 
       {alterado && (

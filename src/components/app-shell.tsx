@@ -22,6 +22,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { useComunidadeBadge } from "@/hooks/useComunidadeBadge";
+import { useSincronizarAtalhosMesa } from "@/hooks/useSincronizarAtalhosMesa";
 import { NotificacoesBell } from "@/components/NotificacoesBell";
 import { UserAvatar } from "@/components/ui/UserAvatar"; 
 import { NewOnboarding } from "@/components/NewOnboarding";
@@ -103,6 +104,8 @@ function AppShellInner({
   const confirmDialog = useConfirm();
 
   const { user, isLoaded } = useAppUser();
+  // Teclas dos botões da mesa digitalizadora: valem em todos os aparelhos da conta
+  useSincronizarAtalhosMesa(user?.id);
   const { loading: flashcardsLoading, refreshFlashcards } = useFlashcardContext();
   const { refresh: refreshErrors } = useErrors();
   const { records: studyRecords, refresh: refreshStudy } = useStudy();
