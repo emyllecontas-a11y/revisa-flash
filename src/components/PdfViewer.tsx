@@ -8,9 +8,12 @@ import { enqueueOperation } from '@/services/queueService';
 import { uid } from '@/utils/helpers';
 import { ensureCached, getPdfBlob } from '@/services/pdfCache';
 import { useAppUser } from '@/contexts/UserContext';
-import { CamadaCaneta, type FerramentaCaneta, type PontoTraco } from '@/components/CamadaCaneta';
+import { CamadaCaneta, type PontoTraco } from '@/components/CamadaCaneta';
 import { OpacidadeGrifo } from '@/components/OpacidadeGrifo';
 import { PainelCaneta } from '@/components/PainelCaneta';
+import { BotaoAtalhosMesa } from '@/components/AtalhosMesa';
+import { botaoIcone } from '@/components/ControlesQuestao';
+import { mudarCaneta, useCaneta } from '@/lib/ferramentaCaneta';
 import { CORES_NEON, corComOpacidade, escurecerCor, useOpacidadeGrifo } from '@/lib/coresGrifo';
 
 import { setupPdfWorker } from '@/lib/pdfWorker';
@@ -174,29 +177,12 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
 
   const [highlights, setHighlights] = useState<PdfHighlight[]>([]);
   const opacidadeGrifo = useOpacidadeGrifo();
-  const [ferramenta, setFerramenta] = useState<FerramentaCaneta | null>(null);
+  // Ferramenta (lápis / marca-texto / borracha) e atalhos dos botões da mesa: iguais aos das questões
+  const { ferramenta } = useCaneta(!!fileId);
   const [corCaneta, setCorCaneta] = useState('blue');
   const [grossura, setGrossura] = useState(1);
   const [endireitar, setEndireitar] = useState(true);
   const [suavizar, setSuavizar] = useState(true);
-
-  // Atalhos (para os botões da caneta): C = caneta, M = marca-texto, E = borracha.
-  // Repetir a tecla da ferramenta ativa desliga o modo.
-  useEffect(() => {
-    if (!fileId) return;
-    const atalhos: Record<string, FerramentaCaneta> = { c: 'caneta', m: 'marca', e: 'borracha' };
-    const aoTeclar = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; // não rouba Ctrl+C etc.
-      const alvo = e.target as HTMLElement;
-      if (alvo.closest('input, textarea, select, [contenteditable="true"]')) return;
-      const escolhida = atalhos[e.key.toLowerCase()];
-      if (!escolhida) return;
-      e.preventDefault();
-      setFerramenta((atual) => (atual === escolhida ? null : escolhida));
-    };
-    window.addEventListener('keydown', aoTeclar);
-    return () => window.removeEventListener('keydown', aoTeclar);
-  }, [fileId]);
 
   // Evita que arrastar para o lado no Chrome volte à página anterior
   useEffect(() => {
@@ -1272,10 +1258,8 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
       {numPages > 0 && (
         <div
           className={[
-            "sticky top-0 z-20 flex flex-col gap-2 rounded-xl border px-2 py-2 sm:px-3 shadow-lg backdrop-blur-sm",
-            readingMode
-              ? "border-white/10 bg-neutral-800/95"
-              : "border-border bg-surface/95",
+            "sticky top-0 z-20 flex flex-col gap-2 rounded-2xl border px-2 py-2 sm:px-3 shadow-lg backdrop-blur",
+            "border-border/60 bg-background/95",
           ].join(" ")}
         >
           <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
@@ -1283,13 +1267,13 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
               type="button"
               onClick={paginaAnterior}
               disabled={pageNumber <= 1}
-              className="grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full border border-white/10 bg-white/5 text-white/70 hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className={`${botaoIcone()} disabled:cursor-not-allowed disabled:opacity-40`}
               title="Página anterior (←)"
             >
-              <ChevronLeft className="h-5 w-5 sm:h-4 sm:w-4" />
+              <ChevronLeft className="h-5 w-5 text-foreground/70" />
             </button>
 
-            <div className="flex items-center gap-1.5 text-base sm:text-sm text-white/80">
+            <div className="flex items-center gap-1.5 text-base sm:text-sm text-foreground/80">
               <input
                 type="text"
                 inputMode="numeric"
@@ -1297,10 +1281,10 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                 onChange={(e) => setInputPage(e.target.value)}
                 onKeyDown={handleInputKeyDown}
                 onBlur={handleInputBlur}
-                className="w-16 sm:w-14 rounded-lg border border-white/10 bg-white/5 px-2 py-1.5 sm:py-1 text-center text-base sm:text-sm text-white outline-none focus:border-primary tabular-nums"
+                className="h-10 w-16 sm:w-14 rounded-xl border border-border bg-surface px-2 text-center text-base sm:text-sm text-foreground outline-none focus:border-primary tabular-nums"
                 aria-label="Número da página"
               />
-              <span className="text-white/50">de</span>
+              <span className="text-foreground/50">de</span>
               <span className="font-medium tabular-nums">{numPages}</span>
               {notesDaPagina.length > 0 && (
                 <span
@@ -1317,63 +1301,53 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
               type="button"
               onClick={proximaPagina}
               disabled={pageNumber >= numPages}
-              className="grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full border border-white/10 bg-white/5 text-white/70 hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className={`${botaoIcone()} disabled:cursor-not-allowed disabled:opacity-40`}
               title="Próxima página (→)"
             >
-              <ChevronRight className="h-5 w-5 sm:h-4 sm:w-4" />
+              <ChevronRight className="h-5 w-5 text-foreground/70" />
             </button>
 
-            <div className="hidden sm:block mx-1 h-5 w-px bg-white/10" />
+            <span className="mx-0.5 hidden h-6 w-px bg-border sm:block" aria-hidden />
 
             <button
               type="button"
               onClick={diminuirZoom}
               disabled={zoomMode === 'manual' && zoom <= ZOOM_MIN}
-              className="grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full border border-white/10 bg-white/5 text-white/70 hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className={`${botaoIcone()} disabled:cursor-not-allowed disabled:opacity-40`}
               title="Diminuir zoom (Ctrl -)"
             >
-              <ZoomOut className="h-5 w-5 sm:h-4 sm:w-4" />
+              <ZoomOut className="h-5 w-5 text-foreground/70" />
             </button>
-            <span className="min-w-[3.5rem] text-center text-xs font-medium text-white/70 tabular-nums">
+            <span className="min-w-[3.5rem] text-center text-xs font-medium text-foreground/70 tabular-nums">
               {zoomMode === 'fit-width' ? 'Largura' : `${Math.round(zoom * 100)}%`}
             </span>
             <button
               type="button"
               onClick={aumentarZoom}
               disabled={zoomMode === 'manual' && zoom >= ZOOM_MAX}
-              className="grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full border border-white/10 bg-white/5 text-white/70 hover:bg-white/10 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              className={`${botaoIcone()} disabled:cursor-not-allowed disabled:opacity-40`}
               title="Aumentar zoom (Ctrl +)"
             >
-              <ZoomIn className="h-5 w-5 sm:h-4 sm:w-4" />
+              <ZoomIn className="h-5 w-5 text-foreground/70" />
             </button>
             <button
               type="button"
               onClick={ajustarLargura}
-              className={[
-                "grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full border transition-colors",
-                zoomMode === 'fit-width'
-                  ? "border-primary/60 bg-primary/15 text-primary"
-                  : "border-white/10 bg-white/5 text-white/70 hover:bg-white/10",
-              ].join(" ")}
+              className={botaoIcone(zoomMode === 'fit-width')}
               title="Ajustar à largura (Ctrl 0)"
             >
-              <Maximize2 className="h-5 w-5 sm:h-4 sm:w-4" />
+              <Maximize2 className="h-5 w-5 text-emerald-500" />
             </button>
 
-            <div className="hidden sm:block mx-1 h-5 w-px bg-white/10" />
+            <span className="mx-0.5 hidden h-6 w-px bg-border sm:block" aria-hidden />
 
             <button
               type="button"
               onClick={() => setBuscaAberta((v) => !v)}
-              className={[
-                "grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full border transition-colors",
-                buscaAberta
-                  ? "border-primary/60 bg-primary/15 text-primary"
-                  : "border-white/10 bg-white/5 text-white/70 hover:bg-white/10",
-              ].join(" ")}
+              className={botaoIcone(buscaAberta)}
               title="Buscar no PDF (Ctrl F)"
             >
-              <Search className="h-5 w-5 sm:h-4 sm:w-4" />
+              <Search className="h-5 w-5 text-sky-500" />
             </button>
 
             {fileId && lendoDoCache && (
@@ -1404,34 +1378,36 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                 endireitar={endireitar}
                 suavizar={suavizar}
                 cores={CORES_CANETA}
-                onFerramenta={setFerramenta}
+                onFerramenta={(f) => mudarCaneta({ ferramenta: f })}
                 onCor={setCorCaneta}
                 onGrossura={setGrossura}
                 onEndireitar={setEndireitar}
                 onSuavizar={setSuavizar}
-                classeBotao={(ativo) =>
-                  `rounded-full border border-white/10 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 transition-colors ${ativo ? 'bg-white/25' : 'bg-white/5 hover:bg-white/10'}`
-                }
-                rotuloClassName="hidden xs:inline"
+                classeBotao={botaoIcone}
+                rotuloClassName="hidden"
+                iconeClassName="h-5 w-5 text-purple-500"
               />
             )}
 
             {fileId && (
               <OpacidadeGrifo
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 hover:bg-white/10 transition-colors"
-                rotuloClassName="hidden xs:inline"
+                className={botaoIcone(false)}
+                rotuloClassName="hidden"
+                iconeClassName="h-5 w-5 text-teal-500"
               />
             )}
+
+            {fileId && <BotaoAtalhosMesa />}
 
             {fileId && (
               <button
                 type="button"
                 onClick={handleAdicionarCaixa}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 hover:bg-white/10 transition-colors"
+                aria-label="Adicionar caixa de texto"
+                className={botaoIcone(false)}
                 title="Adicionar caixa de texto"
               >
-                <Square className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                <span className="hidden xs:inline">Caixa</span>
+                <Square className="h-5 w-5 text-orange-500" />
               </button>
             )}
 
@@ -1439,11 +1415,11 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
               <button
                 type="button"
                 onClick={handleAbrirNotaPagina}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 h-10 sm:h-8 text-xs font-medium text-white/70 hover:bg-white/10 transition-colors"
+                aria-label="Adicionar nota a esta página"
+                className={botaoIcone(false)}
                 title="Adicionar nota a esta página"
               >
-                <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                <span className="hidden xs:inline">Nota</span>
+                <Plus className="h-5 w-5 text-emerald-500" />
               </button>
             )}
 
@@ -1451,22 +1427,18 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
               <button
                 type="button"
                 onClick={() => setNotesDrawerOpen((v) => !v)}
-                className={[
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 h-10 sm:h-8 text-xs font-medium transition-colors",
-                  notesDrawerOpen
-                    ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
-                    : "border-white/10 bg-white/5 text-white/70 hover:bg-white/10",
-                ].join(" ")}
+                className={`${botaoIcone(notesDrawerOpen)} text-xs font-medium text-foreground/80`}
                 title="Ver todas as notas"
               >
-                <StickyNote className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                {totalNotas > 0 ? `Notas (${totalNotas})` : 'Notas'}
+                <StickyNote className="h-5 w-5 text-amber-500" />
+                <span className="hidden xs:inline">{totalNotas > 0 ? `Notas (${totalNotas})` : 'Notas'}</span>
+                {totalNotas > 0 && <span className="xs:hidden text-[11px] font-semibold text-amber-500">{totalNotas}</span>}
               </button>
             )}
 
             {fileId && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 h-10 sm:h-8 text-[11px] font-medium text-primary" title={`${highlights.filter(h => !h.isDeleted).length} grifos e ${totalCaixas} caixas`}>
-                <Highlighter className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
+              <span className="inline-flex h-10 items-center gap-1 rounded-xl border border-border bg-surface px-2.5 text-[11px] font-medium text-foreground/80" title={`${highlights.filter(h => !h.isDeleted).length} grifos e ${totalCaixas} caixas`}>
+                <Highlighter className="h-4 w-4 text-yellow-500" />
                 {highlights.filter(h => !h.isDeleted).length}
                 {totalCaixas > 0 && <> · {totalCaixas}□</>}
               </span>
@@ -1475,22 +1447,17 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
             <button
               type="button"
               onClick={() => setReadingMode((v) => !v)}
-              className={[
-                "inline-flex items-center gap-1.5 rounded-full border px-3 h-10 sm:h-8 text-xs font-medium transition-colors",
-                readingMode
-                  ? "border-primary/60 bg-primary/20 text-primary hover:bg-primary/30"
-                  : "border-white/10 bg-white/5 text-white/70 hover:bg-white/10",
-              ].join(" ")}
+              className={`${botaoIcone(readingMode)} text-xs font-medium text-foreground/80`}
               title={readingMode ? "Sair do modo leitura (Esc)" : "Modo leitura"}
             >
               {readingMode ? (
                 <>
-                  <Minimize2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                  <Minimize2 className="h-5 w-5 text-primary" />
                   <span>Sair</span>
                 </>
               ) : (
                 <>
-                  <BookOpen className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                  <BookOpen className="h-5 w-5 text-indigo-500" />
                   <span className="hidden xs:inline">Leitura</span>
                 </>
               )}
@@ -1498,14 +1465,14 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
           </div>
 
           {buscaAberta && (
-            <div className="flex flex-wrap items-center justify-center gap-2 border-t border-white/10 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-2 border-t border-border/60 pt-2">
               <input
                 type="text"
                 placeholder="Buscar palavra ou expressão…"
                 value={buscaTexto}
                 onChange={(e) => setBuscaTexto(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && buscarNoPdf()}
-                className="flex-1 min-w-[150px] sm:flex-none sm:w-64 rounded-lg border border-white/10 bg-white/5 px-3 py-2 sm:py-1.5 text-base sm:text-sm text-white outline-none focus:border-primary placeholder:text-white/40"
+                className="h-10 flex-1 min-w-[150px] sm:flex-none sm:w-64 rounded-xl border border-border bg-surface px-3 text-base sm:text-sm text-foreground outline-none focus:border-primary placeholder:text-foreground/40"
               />
               <button
                 type="button"
@@ -1521,11 +1488,11 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
               </button>
 
               {resultadosBusca.length > 0 && (
-                <div className="flex items-center gap-1.5 text-xs text-white/70">
+                <div className="flex items-center gap-1.5 text-xs text-foreground/70">
                   <button
                     type="button"
                     onClick={irParaResultadoAnterior}
-                    className="grid h-8 w-8 sm:h-6 sm:w-6 place-items-center rounded-full border border-white/10 bg-white/5 hover:bg-white/10"
+                    className="grid h-8 w-8 place-items-center rounded-xl border border-border bg-surface hover:bg-surface-2"
                     title="Resultado anterior"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
@@ -1536,7 +1503,7 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                   <button
                     type="button"
                     onClick={irParaProximoResultado}
-                    className="grid h-8 w-8 sm:h-6 sm:w-6 place-items-center rounded-full border border-white/10 bg-white/5 hover:bg-white/10"
+                    className="grid h-8 w-8 place-items-center rounded-xl border border-border bg-surface hover:bg-surface-2"
                     title="Próximo resultado"
                   >
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -1549,7 +1516,7 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
               <button
                 type="button"
                 onClick={fecharBusca}
-                className="grid h-8 w-8 sm:h-6 sm:w-6 place-items-center rounded-full text-white/50 hover:bg-white/10 hover:text-white"
+                className="grid h-8 w-8 place-items-center rounded-xl text-foreground/50 hover:bg-surface-2 hover:text-foreground"
                 title="Fechar busca"
               >
                 <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />

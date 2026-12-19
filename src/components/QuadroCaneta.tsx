@@ -1,6 +1,6 @@
 // Barra de ferramentas + camada de desenho por cima de uma questão.
 // Quem usa o quadro é responsável por salvar e apagar os traços.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type MutableRefObject } from 'react';
 import { Redo2, Trash2, Undo2 } from 'lucide-react';
 import { QuestaoCard } from '@/components/QuestaoCard';
 import type { CorGrifo } from '@/lib/anotacoes-types';
@@ -13,7 +13,7 @@ import { BotaoFavorito, BotaoTelaCheia, BotaoTema, ControleFonte, ListaFavoritas
 import { BotaoAtalhosMesa } from '@/components/AtalhosMesa';
 import { BotaoComentarios } from '@/components/ComentariosQuestao';
 import { useComentarioQuestao } from '@/hooks/useComentarioQuestao';
-import { comboDoEvento, estaGravandoAtalho, lerAtalhosMesa } from '@/lib/atalhosMesa';
+import { mudarCaneta as mudar, registrarTeclasExtras, useCaneta, type TeclaExtra } from '@/lib/ferramentaCaneta';
 import { alternarModoFoco, registrarUsoModoFoco } from '@/lib/modoFoco';
 import { chaveDaQuestao } from '@/services/questaoComentariosService';
 import {
@@ -29,103 +29,29 @@ import {
 const botao = (ativo: boolean) =>
   `rounded-full border border-border px-3 h-9 text-xs font-medium text-foreground ${ativo ? 'bg-primary/30' : 'bg-surface'}`;
 
-// Ferramenta compartilhada entre todas as questões na tela, com um único ouvinte de atalhos
-let estado = {
-  ferramenta: null as FerramentaCaneta | null,
-  anterior: null as FerramentaCaneta | null, // ferramenta usada antes da borracha (tecla X volta para ela)
-  cor: 'blue', grossura: 1, endireitar: true, suavizar: true,
-};
-const ouvintes = new Set<() => void>();
-const mudar = (parte: Partial<typeof estado>) => {
-  if (parte.ferramenta === 'borracha' && estado.ferramenta !== 'borracha') {
-    parte = { ...parte, anterior: estado.ferramenta ?? 'caneta' };
-  }
-  estado = { ...estado, ...parte };
-  ouvintes.forEach((avisar) => avisar());
-};
-const alternar = (f: FerramentaCaneta) => mudar({ ferramenta: estado.ferramenta === f ? null : f });
-
 // Desfazer / refazer da questão em que a pessoa mexeu por último
 interface Api { desfazer: () => boolean; refazer: () => boolean }
 let ativo: MutableRefObject<Api> | null = null;
 
-// Botão 1 da mesa: um toque = lápis; dois toques rápidos = marca-texto
-let ultimoToqueBotao1 = -Infinity;
-const acaoBotao1 = (instante: number) => {
-  if (instante - ultimoToqueBotao1 <= lerAtalhosMesa().janelaMs) {
-    ultimoToqueBotao1 = -Infinity; // o próximo toque começa de novo
-    mudar({ ferramenta: 'marca' });
-  } else {
-    ultimoToqueBotao1 = instante;
-    mudar({ ferramenta: 'caneta' });
-  }
-};
-// Botão 2 da mesa: borracha; apertando de novo, volta para a ferramenta de antes
-const acaoBotao2 = () =>
-  mudar({ ferramenta: estado.ferramenta === 'borracha' ? (estado.anterior ?? 'caneta') : 'borracha' });
-
-const aoTeclar = (ev: KeyboardEvent) => {
-  if (estaGravandoAtalho()) return; // o painel "Botões da mesa" está esperando uma tecla
-  if ((ev.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"]')) return;
-  const tecla = ev.key.toLowerCase();
-
+// Teclas só das questões (o resto, como C/E/X/M e as teclas da mesa, vem de lib/ferramentaCaneta)
+const teclaDesfazer: TeclaExtra = (ev, tecla) => {
   // Ctrl+Z desfaz; Ctrl+Y ou Ctrl+Shift+Z refaz
-  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (tecla === 'z' || tecla === 'y')) {
-    const api = ativo?.current;
-    if (!api) return;
-    const refazer = tecla === 'y' || ev.shiftKey;
-    if (refazer ? api.refazer() : api.desfazer()) {
-      ev.preventDefault();
-      ev.stopPropagation();
-    }
-    return;
-  }
-
-  const trata = (acao: () => void) => {
+  if (!((ev.ctrlKey || ev.metaKey) && !ev.altKey && (tecla === 'z' || tecla === 'y'))) return false;
+  const api = ativo?.current;
+  if (!api) return true;
+  const refazer = tecla === 'y' || ev.shiftKey;
+  if (refazer ? api.refazer() : api.desfazer()) {
     ev.preventDefault();
-    ev.stopPropagation(); // senão C e E também marcariam a alternativa
-    acao();
-  };
-
-  // Teclas que a pessoa gravou para os botões da caneta (podem ter Ctrl/Shift/Alt)
-  const combo = comboDoEvento(ev);
-  if (!combo) return;
-  const { botao1, botao2 } = lerAtalhosMesa();
-  if (combo === botao1) {
-    if (!ev.repeat) trata(() => acaoBotao1(ev.timeStamp));
-    else ev.preventDefault();
-    return;
+    ev.stopPropagation();
   }
-  if (combo === botao2) {
-    if (!ev.repeat) trata(acaoBotao2);
-    else ev.preventDefault();
-    return;
-  }
-
-  if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
-  // T liga/desliga a tela cheia (só a questão)
-  if (tecla === 't') return trata(alternarModoFoco);
-  // C = botão 1, E e X = botão 2, M = marca-texto (funcionam mesmo sem gravar nada)
-  if (tecla === 'c') return trata(() => acaoBotao1(ev.timeStamp));
-  if (tecla === 'e' || tecla === 'x') return trata(acaoBotao2);
-  if (tecla === 'm') return trata(() => alternar('marca'));
+  return true;
 };
-
-function assinar(avisar: () => void) {
-  if (ouvintes.size === 0) {
-    window.addEventListener('keydown', aoTeclar, true);
-    document.body.style.overscrollBehaviorX = 'none';
-  }
-  ouvintes.add(avisar);
-  return () => {
-    ouvintes.delete(avisar);
-    if (ouvintes.size === 0) {
-      window.removeEventListener('keydown', aoTeclar, true);
-      document.body.style.overscrollBehaviorX = '';
-      estado = { ...estado, ferramenta: null };
-    }
-  };
-}
+// T liga/desliga a tela cheia (só a questão)
+const teclaTelaCheia: TeclaExtra = (_ev, tecla, trata) => {
+  if (tecla !== 't') return false;
+  trata(alternarModoFoco);
+  return true;
+};
 
 // Largura do cartão no computador. Com rabiscos, o texto quebra sempre nesta largura
 // e a questão inteira encolhe em telas menores, para o risco não sair do lugar.
@@ -160,9 +86,14 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
   const tracos = todas
     .filter((a) => !a.isdeleted && ehDesenho(a))
     .map((a) => ({ id: a.id, color: (a.rects[0] as PontoTraco).c ?? a.cor, rects: a.rects as PontoTraco[] }));
-  const { ferramenta, cor, grossura, endireitar, suavizar } = useSyncExternalStore(
-    assinar, () => estado, () => estado
-  );
+  const { ferramenta, cor, grossura, endireitar, suavizar } = useCaneta();
+  useEffect(() => registrarTeclasExtras({ antes: teclaDesfazer, depois: teclaTelaCheia }), []);
+  // Evita que arrastar para o lado no Chrome volte à página anterior
+  useEffect(() => {
+    const antes = document.body.style.overscrollBehaviorX;
+    document.body.style.overscrollBehaviorX = 'none';
+    return () => { document.body.style.overscrollBehaviorX = antes; };
+  }, []);
   const opacidade = useOpacidadeGrifo();
   const escalaFonte = useEscalaFonte();
   const fonteAlterada = Math.abs(escalaFonte - ESCALA_PADRAO) > 0.001;

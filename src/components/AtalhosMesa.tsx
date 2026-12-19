@@ -1,7 +1,7 @@
 // src/components/AtalhosMesa.tsx
 //
 // Painel "Botões da mesa": a pessoa grava qual tecla cada botão da caneta manda.
-//   Botão 1: um toque = lápis, dois toques rápidos = marca-texto
+//   Botão 1: um toque = lápis (de novo desliga), dois toques rápidos = marca-texto
 //   Botão 2: borracha (aperta de novo para voltar à ferramenta de antes)
 // As teclas valem para qualquer teclado, não só para a mesa.
 
@@ -107,7 +107,7 @@ export function BotaoAtalhosMesa() {
       <div className="space-y-2">
         <LinhaBotao
           titulo="Botão 1 · lápis e marca-texto"
-          descricao="Um toque escolhe o lápis. Dois toques rápidos escolhem o marca-texto."
+          descricao="Um toque escolhe o lápis (com o lápis ligado, desliga). Dois toques rápidos escolhem o marca-texto."
           combo={atalhos.botao1}
           gravando={gravando === 'botao1'}
           onGravar={() => setGravando(gravando === 'botao1' ? null : 'botao1')}
