@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Plyr from "plyr";
 import "plyr/dist/plyr.css";
-import { RotateCcw, RotateCw, WifiOff, AlertTriangle } from "lucide-react";
+import { RotateCcw, RotateCw, WifiOff, AlertTriangle, RectangleHorizontal } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 
 interface AulaPlayerProps {
@@ -16,6 +16,10 @@ interface AulaPlayerProps {
   initialTime?: number;
   offlineObjectUrl?: string | null;
   isOnline?: boolean;
+  /** Modo teatro: o player fica mais largo, com a altura limitada à tela (meio termo entre o normal e a tela cheia). */
+  teatro?: boolean;
+  /** Se vier, aparece o botão "Modo teatro" ao lado dos botões de -10s / +10s. */
+  onAlternarTeatro?: () => void;
 }
 
 // Estado do overlay de mensagem do player.
@@ -46,6 +50,8 @@ export function AulaPlayer({
   initialTime = 0,
   offlineObjectUrl,
   isOnline = true,
+  teatro = false,
+  onAlternarTeatro,
 }: AulaPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerRef = useRef<Plyr | null>(null);
@@ -209,7 +215,11 @@ export function AulaPlayer({
   const mensagem = playerMessage ? MENSAGENS[playerMessage] : null;
 
   return (
-    <div className="relative group">
+    <div
+      className="relative group"
+      // No modo teatro a largura cabe na altura da tela (16:9), centralizada, sem cortar o vídeo
+      style={teatro ? { width: "min(100%, calc((100dvh - 7rem) * 16 / 9))", margin: "0 auto" } : undefined}
+    >
       <div className="rf-au-player relative aspect-video w-full overflow-hidden bg-black shadow-lg">
         {fonteInicial.src ? (
           <video
@@ -254,6 +264,23 @@ export function AulaPlayer({
         >
           +10s <RotateCw className="h-3.5 w-3.5" />
         </button>
+        {onAlternarTeatro ? (
+          <>
+            <span className="text-white/30">|</span>
+            <button
+              type="button"
+              onClick={onAlternarTeatro}
+              aria-pressed={teatro}
+              aria-label={teatro ? "Sair do modo teatro (T)" : "Modo teatro (T)"}
+              title={teatro ? "Sair do modo teatro (T)" : "Modo teatro (T)"}
+              className={`flex items-center rounded px-1.5 py-0.5 transition-colors hover:text-primary ${
+                teatro ? "text-primary" : "text-white"
+              }`}
+            >
+              <RectangleHorizontal className="h-4 w-4" />
+            </button>
+          </>
+        ) : null}
       </div>
     </div>
   );

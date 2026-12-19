@@ -1,7 +1,7 @@
 // src/components/aulas-redesign/AulaDetalhe.tsx
 // Tela 3 — página da aula: cabeçalho, ações, player real, vídeo/download e material de apoio.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -29,6 +29,8 @@ import { CriarFlashcardAulaModal } from "../CriarFlashcardAulaModal";
 import { aulaEhNova, useAulasData } from "./AulasDataContext";
 import { AulasRedesignStyles } from "./AulasRedesignStyles";
 import { localizarAula, resumirTopicos } from "./topicosUtils";
+
+const CHAVE_TEATRO = "revisaflash_aula_modo_teatro";
 
 // Nome do arquivo no download do vídeo: sem \ / : * ? " < > | e com até 120 caracteres.
 function nomeSeguroArquivo(titulo: string): string {
@@ -68,6 +70,44 @@ export function AulaDetalhe() {
   const [flashcardAberto, setFlashcardAberto] = useState(false);
   const [offlineSource, setOfflineSource] = useState<{ aulaId: string; url: string | null } | null>(null);
   const materiaisRef = useRef<HTMLDivElement>(null);
+  const playerBlocoRef = useRef<HTMLDivElement>(null);
+
+  // Modo teatro: player largo, com a altura limitada à tela. A escolha fica salva neste aparelho.
+  const [teatro, setTeatro] = useState(() => {
+    try {
+      return localStorage.getItem(CHAVE_TEATRO) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const alternarTeatro = useCallback(() => {
+    setTeatro((atual) => {
+      const novo = !atual;
+      try {
+        localStorage.setItem(CHAVE_TEATRO, novo ? "1" : "0");
+      } catch {
+        /* sem armazenamento: vale só nesta visita */
+      }
+      // Ao entrar, leva o player para o topo da tela (como no YouTube)
+      if (novo) requestAnimationFrame(() => playerBlocoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      return novo;
+    });
+  }, []);
+  // T liga/desliga; Esc sai (se a tela cheia estiver ligada, o Esc é dela)
+  useEffect(() => {
+    const aoTeclar = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      if (e.key.toLowerCase() === "t") {
+        e.preventDefault();
+        alternarTeatro();
+      } else if (e.key === "Escape" && teatro && !document.fullscreenElement) {
+        alternarTeatro();
+      }
+    };
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, [alternarTeatro, teatro]);
 
   const idDaAula = aula?.id ?? null;
 
@@ -279,11 +319,16 @@ export function AulaDetalhe() {
           ))}
         </div>
 
-        <div className="mt-5 grid gap-5 sm:mt-6 sm:gap-6 lg:grid-cols-[1fr_340px]">
-          <div className="min-w-0">
+        <div className={`mt-5 grid gap-5 sm:mt-6 sm:gap-6 ${teatro ? "" : "lg:grid-cols-[1fr_340px]"}`}>
+          <div
+            ref={playerBlocoRef}
+            // No modo teatro o player vira uma faixa preta de ponta a ponta do cartão
+            className={`min-w-0 scroll-mt-20 ${teatro ? "-mx-4 bg-black sm:-mx-6" : ""}`}
+          >
             {offlineSource?.aulaId !== aula.id ? (
               <div
-                className="rfx-player relative flex aspect-video w-full items-center justify-center"
+                className="rfx-player relative mx-auto flex aspect-video w-full items-center justify-center"
+                style={teatro ? { width: "min(100%, calc((100dvh - 7rem) * 16 / 9))" } : undefined}
                 aria-live="polite"
               >
                 <div className="flex flex-col items-center gap-3 text-foreground">
@@ -303,11 +348,13 @@ export function AulaDetalhe() {
                 autoPlay={tocarAutomatico}
                 offlineObjectUrl={offlineSource.url}
                 isOnline={isOnline}
+                teatro={teatro}
+                onAlternarTeatro={alternarTeatro}
               />
             )}
           </div>
 
-          <aside>
+          <aside className={teatro ? "lg:max-w-xl" : undefined}>
             <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-semibold text-foreground">
               <Video className="h-5 w-5 text-primary" /> Vídeo<sup className="text-xs text-muted-foreground">1</sup>
             </h2>
