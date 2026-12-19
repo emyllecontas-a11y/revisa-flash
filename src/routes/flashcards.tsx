@@ -17,6 +17,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { DeckPile } from "@/components/flashcards/DeckPile";
 import { StudyCard } from "@/components/flashcards/StudyCard";
 import { RfModal, StatTile } from "@/components/flashcards/RfModal";
+import { BotaoDitado } from "@/components/flashcards/BotaoDitado";
 import { compressAndUploadImage, deleteFlashcardImage, isValidImageFile } from "@/services/flashcardImageService";
 import { useAppUser } from "@/contexts/UserContext";
 import { useToast } from "@/hooks/useToast";
@@ -1721,6 +1722,7 @@ export default function FlashcardsPage() {
                 <button type="button" onClick={() => applyFormatting(newFrenteRef, 'bold', setNewCardFrente)} aria-label="Negrito"><Bold className="h-3 w-3" /></button>
                 <button type="button" onClick={() => applyFormatting(newFrenteRef, 'italic', setNewCardFrente)} aria-label="Itálico"><Italic className="h-3 w-3" /></button>
                 <button type="button" onClick={() => applyFormatting(newFrenteRef, 'list', setNewCardFrente)} aria-label="Lista"><List className="h-3 w-3" /></button>
+                <BotaoDitado textareaRef={newFrenteRef} valor={newCardFrente} onChange={setNewCardFrente} />
               </div>
             </div>
             <textarea
@@ -1742,6 +1744,7 @@ export default function FlashcardsPage() {
                 <button type="button" onClick={() => applyFormatting(newVersoRef, 'bold', setNewCardVerso)} aria-label="Negrito"><Bold className="h-3 w-3" /></button>
                 <button type="button" onClick={() => applyFormatting(newVersoRef, 'italic', setNewCardVerso)} aria-label="Itálico"><Italic className="h-3 w-3" /></button>
                 <button type="button" onClick={() => applyFormatting(newVersoRef, 'list', setNewCardVerso)} aria-label="Lista"><List className="h-3 w-3" /></button>
+                <BotaoDitado textareaRef={newVersoRef} valor={newCardVerso} onChange={setNewCardVerso} />
               </div>
             </div>
             <textarea
@@ -1942,6 +1945,7 @@ export default function FlashcardsPage() {
                 <button type="button" onClick={() => applyFormatting(editFrenteRef, 'bold', setEditFrente)} aria-label="Negrito"><Bold className="h-3 w-3" /></button>
                 <button type="button" onClick={() => applyFormatting(editFrenteRef, 'italic', setEditFrente)} aria-label="Itálico"><Italic className="h-3 w-3" /></button>
                 <button type="button" onClick={() => applyFormatting(editFrenteRef, 'list', setEditFrente)} aria-label="Lista"><List className="h-3 w-3" /></button>
+                <BotaoDitado textareaRef={editFrenteRef} valor={editFrente} onChange={setEditFrente} />
               </div>
             </div>
             <textarea
@@ -2028,6 +2032,7 @@ export default function FlashcardsPage() {
                 <button type="button" onClick={() => applyFormatting(editVersoRef, 'bold', setEditVerso)} aria-label="Negrito"><Bold className="h-3 w-3" /></button>
                 <button type="button" onClick={() => applyFormatting(editVersoRef, 'italic', setEditVerso)} aria-label="Itálico"><Italic className="h-3 w-3" /></button>
                 <button type="button" onClick={() => applyFormatting(editVersoRef, 'list', setEditVerso)} aria-label="Lista"><List className="h-3 w-3" /></button>
+                <BotaoDitado textareaRef={editVersoRef} valor={editVerso} onChange={setEditVerso} />
               </div>
             </div>
             <textarea

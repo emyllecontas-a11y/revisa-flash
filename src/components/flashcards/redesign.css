@@ -55,6 +55,17 @@ textarea.rfm-input { resize: vertical; min-height: 5.5rem; }
 .rfm-toolbar button { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 9999px; color: var(--muted-foreground); }
 .rfm-toolbar button:hover { background: var(--surface-2); color: var(--foreground); }
 
+/* botão de ditado por voz (microfone) */
+.rfm-toolbar button.rfm-mic--on { background: var(--destructive); color: #fff; animation: rfm-mic-pulse 1.2s ease-in-out infinite; }
+.rfm-toolbar button.rfm-mic--on:hover { background: var(--destructive); color: #fff; }
+@keyframes rfm-mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--destructive) 55%, transparent); }
+  50% { box-shadow: 0 0 0 .35rem color-mix(in oklab, var(--destructive) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rfm-toolbar button.rfm-mic--on { animation: none; }
+}
+
 /* cores do baralho */
 .rfm-swatch { width: 2rem; height: 2rem; border-radius: 9999px; background: var(--sw); box-shadow: 0 3px 0 0 color-mix(in oklab, var(--sw) 55%, #000); transition: transform .12s; }
 .rfm-swatch:hover { transform: translateY(-2px); }

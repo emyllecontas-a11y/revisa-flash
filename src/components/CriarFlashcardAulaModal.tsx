@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { X, Sparkles, Image, Trash2 } from "lucide-react";
+import { BotaoDitado } from "@/components/flashcards/BotaoDitado";
 import { useFlashcardContext } from "@/contexts/FlashcardContext";
 import { useToast } from "@/hooks/useToast";
 import { compressAndUploadImage, deleteFlashcardImage, isValidImageFile, formatFileSize } from "@/services/flashcardImageService";
@@ -30,6 +31,10 @@ export function CriarFlashcardAulaModal({ open, onClose, aulaTitulo, aulaDiscipl
   const [frontImagePreview, setFrontImagePreview] = useState<string | null>(null);
   const [backImagePreview, setBackImagePreview] = useState<string | null>(null);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+
+  // Refs dos campos de texto (usadas pelo ditado por voz)
+  const frontRef = useRef<HTMLTextAreaElement>(null);
+  const backRef = useRef<HTMLTextAreaElement>(null);
 
   if (!open) return null;
 
@@ -201,10 +206,14 @@ export function CriarFlashcardAulaModal({ open, onClose, aulaTitulo, aulaDiscipl
 
         <form onSubmit={handleSalvar} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-foreground/70 mb-1.5">
-              Frente <span className="text-primary">*</span>
-            </label>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-foreground/70">
+                Frente <span className="text-primary">*</span>
+              </label>
+              <BotaoDitado variante="pilula" textareaRef={frontRef} valor={front} onChange={setFront} disabled={isSaving} />
+            </div>
             <textarea
+              ref={frontRef}
               rows={3}
               placeholder="Escreva aqui a pergunta ou enunciado..."
               value={front}
@@ -250,10 +259,14 @@ export function CriarFlashcardAulaModal({ open, onClose, aulaTitulo, aulaDiscipl
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-foreground/70 mb-1.5">
-              Verso <span className="text-primary">*</span>
-            </label>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-foreground/70">
+                Verso <span className="text-primary">*</span>
+              </label>
+              <BotaoDitado variante="pilula" textareaRef={backRef} valor={back} onChange={setBack} disabled={isSaving} />
+            </div>
             <textarea
+              ref={backRef}
               rows={3}
               placeholder="Escreva aqui a resposta..."
               value={back}
