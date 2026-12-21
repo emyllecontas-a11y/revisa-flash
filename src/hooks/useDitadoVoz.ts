@@ -9,6 +9,7 @@
 // o texto entra no campo é o componente BotaoDitado.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { liberarDitadoAtivo, registrarDitadoAtivo } from "@/lib/ditadoAtivo";
 import { juntarTranscricoes, mensagemErroDitado } from "@/lib/ditadoVoz";
 
 // ----- Tipos mínimos da Web Speech API (o lib.dom do TypeScript não inclui) -----
@@ -68,9 +69,6 @@ interface OpcoesDitado {
   idioma?: string;
 }
 
-// Só um ditado ativo por vez na página (dois microfones abertos brigam entre si).
-let abortarAtivoGlobal: (() => void) | null = null;
-
 export function useDitadoVoz({ onTexto, onErro, idioma = "pt-BR" }: OpcoesDitado) {
   const [ouvindo, setOuvindo] = useState(false);
   const [suportado, setSuportado] = useState(false);
@@ -115,7 +113,7 @@ export function useDitadoVoz({ onTexto, onErro, idioma = "pt-BR" }: OpcoesDitado
         /* já estava parado */
       }
     }
-    if (abortarAtivoGlobal === abortar) abortarAtivoGlobal = null;
+    liberarDitadoAtivo(abortar);
     setOuvindo(false);
   }, []);
 
@@ -173,7 +171,7 @@ export function useDitadoVoz({ onTexto, onErro, idioma = "pt-BR" }: OpcoesDitado
         falhasRapidasRef.current = durou < 700 && !teveResultado ? falhasRapidasRef.current + 1 : 0;
         if (falhasRapidasRef.current >= 3) {
           querOuvirRef.current = false;
-          if (abortarAtivoGlobal === abortar) abortarAtivoGlobal = null;
+          liberarDitadoAtivo(abortar);
           setOuvindo(false);
           onErroRef.current?.(mensagemErroDitado("audio-capture"));
           return;
@@ -191,7 +189,7 @@ export function useDitadoVoz({ onTexto, onErro, idioma = "pt-BR" }: OpcoesDitado
         return;
       }
 
-      if (abortarAtivoGlobal === abortar) abortarAtivoGlobal = null;
+      liberarDitadoAtivo(abortar);
       setOuvindo(false);
     };
 
@@ -207,13 +205,13 @@ export function useDitadoVoz({ onTexto, onErro, idioma = "pt-BR" }: OpcoesDitado
     }
     if (querOuvirRef.current) return true;
 
-    abortarAtivoGlobal?.(); // fecha o ditado de outro campo, se houver
+    registrarDitadoAtivo(abortar); // fecha o ditado de outro campo (ao vivo ou pontuado), se houver
     abortar(); // limpa restos de uma sessão que ainda estava encerrando
 
     querOuvirRef.current = true;
     finalAcumuladoRef.current = "";
     falhasRapidasRef.current = 0;
-    abortarAtivoGlobal = abortar;
+    registrarDitadoAtivo(abortar);
     setOuvindo(true);
     try {
       abrirSessaoRef.current();

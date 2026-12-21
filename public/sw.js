@@ -12,7 +12,9 @@ const STATIC_ASSETS = [
   '/icons/favicon-64.png'
 ];
 
-const EXCLUDED_HOSTS = ['clerk', 'supabase', 'chrome-extension'];
+// jsdelivr/huggingface/hf.co: biblioteca e modelo do ditado com pontuação automática (Whisper).
+// O próprio transformers.js guarda o modelo no cache do navegador; o SW não deve interferir.
+const EXCLUDED_HOSTS = ['clerk', 'supabase', 'chrome-extension', 'jsdelivr', 'huggingface', 'hf.co'];
 
 // Rotas SPA que devem SEMPRE vir da rede (não são arquivos estáticos)
 const SPA_ROUTES = [

@@ -58,6 +58,8 @@ textarea.rfm-input { resize: vertical; min-height: 5.5rem; }
 /* botão de ditado por voz (microfone) */
 .rfm-toolbar button.rfm-mic--on { background: var(--destructive); color: #fff; animation: rfm-mic-pulse 1.2s ease-in-out infinite; }
 .rfm-toolbar button.rfm-mic--on:hover { background: var(--destructive); color: #fff; }
+/* botão que liga/desliga a pontuação automática (varinha) */
+.rfm-toolbar button.rfm-mic-modo--on { background: color-mix(in oklab, var(--primary) 18%, transparent); color: var(--primary); }
 @keyframes rfm-mic-pulse {
   0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--destructive) 55%, transparent); }
   50% { box-shadow: 0 0 0 .35rem color-mix(in oklab, var(--destructive) 0%, transparent); }
