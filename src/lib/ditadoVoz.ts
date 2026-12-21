@@ -103,34 +103,7 @@ export function mensagemErroDitado(codigo: string): string {
       return "O idioma do ditado não é suportado neste navegador.";
     case "nao-suportado":
       return "Ditado por voz não funciona neste navegador. Use Chrome, Edge ou Safari.";
-    case "nao-suportado-pontuado":
-      return "A pontuação automática não funciona neste navegador. Desligue-a para usar o ditado normal.";
-    case "microfone-ocupado":
-      return "Não consegui usar o microfone. Ele pode estar em uso por outro aplicativo.";
-    case "modelo-falhou":
-      return "Não consegui carregar o modelo de voz. Na primeira vez é preciso internet; verifique a conexão e tente de novo.";
-    case "audio-falhou":
-      return "Não consegui processar o áudio gravado. Tente de novo.";
     default:
       return "Não foi possível usar o ditado por voz agora. Tente de novo.";
-  }
-}
-
-/** Converte o erro do getUserMedia (permissão, microfone ausente...) em um código de mensagem. */
-export function codigoErroMicrofone(erro: unknown): string {
-  const nome =
-    typeof erro === "object" && erro !== null ? (erro as { name?: string }).name : undefined;
-  switch (nome) {
-    case "NotAllowedError":
-    case "SecurityError":
-      return "not-allowed";
-    case "NotFoundError":
-    case "OverconstrainedError":
-      return "audio-capture";
-    case "NotReadableError":
-    case "AbortError":
-      return "microfone-ocupado";
-    default:
-      return "generico";
   }
 }

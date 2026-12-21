@@ -1,24 +1,23 @@
 // src/components/flashcards/BotaoDitado.tsx
 //
 // Botão de microfone para ditar texto dentro de um <textarea> controlado.
-// O texto falado entra na posição do cursor (ou substitui o trecho selecionado)
-// e fica no campo, editável como qualquer texto.
+// O texto falado entra na posição do cursor (ou substitui o trecho selecionado),
+// aparece enquanto você fala e fica no campo, editável como qualquer texto.
 //
-// Dois modos (o segundo botão, com a varinha, alterna entre eles):
-//   - Ao vivo (padrão): o texto aparece enquanto você fala; pontuação por comando de voz.
-//   - Pontuação automática: grava e, ao parar, o Whisper (no próprio aparelho) devolve
-//     o texto já com vírgulas, pontos e maiúsculas. Sem servidor e sem custo.
+// A varinha (ligada por padrão) pontua o que foi ditado quando você para: o trecho vai
+// para uma IA (Gemini, via /api/pontuar), que devolve as mesmas palavras com vírgulas,
+// pontos e maiúsculas. Se a IA falhar ou mudar qualquer palavra, o texto fica como foi ditado.
 //
 // Uso:
 //   <BotaoDitado textareaRef={ref} valor={texto} onChange={setTexto} />
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Loader2, Mic, Square, Wand2 } from "lucide-react";
-import { useDitadoPontuado } from "@/hooks/useDitadoPontuado";
 import { useDitadoVoz, type TextoDitado } from "@/hooks/useDitadoVoz";
 import { useToast } from "@/hooks/useToast";
 import { juntarDitado } from "@/lib/ditadoVoz";
-import { useModoDitado } from "@/lib/preferenciaDitado";
+import { usePontuarComIA } from "@/lib/preferenciaPontuacao";
+import { mensagemErroPontuacao, pontuarTexto, type CodigoErroPontuacao } from "@/lib/pontuarTexto";
 
 interface BotaoDitadoProps {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
@@ -30,6 +29,9 @@ interface BotaoDitadoProps {
   disabled?: boolean;
 }
 
+// Cada aviso de falha da IA aparece só uma vez por abertura do app (evita repetir a cada ditado).
+const avisosJaMostrados = new Set<CodigoErroPontuacao>();
+
 export function BotaoDitado({
   textareaRef,
   valor,
@@ -38,13 +40,22 @@ export function BotaoDitado({
   disabled = false,
 }: BotaoDitadoProps) {
   const toast = useToast();
-  const [modo, definirModo] = useModoDitado();
-  const [progresso, setProgresso] = useState<number | null>(null);
+  const [pontuarIA, definirPontuarIA] = usePontuarComIA();
+  const [pontuando, setPontuando] = useState(false);
+
   const baseRef = useRef({ antes: "", depois: "" });
   const ultimoEscritoRef = useRef(valor);
+  const valorAtualRef = useRef(valor);
+  const pontuarIARef = useRef(pontuarIA);
+  const pontuacaoRef = useRef(0); // identifica a pontuação em andamento (para descartar as antigas)
   // O navegador pode informar o cursor na posição 0 em um campo que a pessoa nunca
   // tocou. Só respeitamos o cursor se ela realmente focou o campo; senão, acrescenta no fim.
   const campoFocadoRef = useRef(false);
+
+  useEffect(() => {
+    valorAtualRef.current = valor;
+    pontuarIARef.current = pontuarIA;
+  });
 
   useEffect(() => {
     const ta = textareaRef.current;
@@ -55,6 +66,14 @@ export function BotaoDitado({
     ta.addEventListener("focus", marcar);
     return () => ta.removeEventListener("focus", marcar);
   }, [textareaRef]);
+
+  // Ao desmontar (modal fechado), uma pontuação ainda em andamento é descartada.
+  useEffect(
+    () => () => {
+      pontuacaoRef.current += 1;
+    },
+    [],
+  );
 
   const posicionarCursor = useCallback(
     (texto: string, cursor: number) => {
@@ -72,156 +91,143 @@ export function BotaoDitado({
     [textareaRef],
   );
 
-  // ---------- modo ao vivo ----------
   const aoReceberTexto = useCallback(
     ({ final, parcial }: TextoDitado) => {
       const ditado = [final, parcial].filter(Boolean).join(" ");
       const { texto, cursor } = juntarDitado(baseRef.current.antes, ditado, baseRef.current.depois);
       ultimoEscritoRef.current = texto;
+      valorAtualRef.current = texto; // já vale antes de o React re-renderizar o campo
       onChange(texto);
       posicionarCursor(texto, cursor);
     },
     [onChange, posicionarCursor],
   );
 
-  const aoVivo = useDitadoVoz({
+  /** Depois que o ditado terminou: pede à IA para pontuar só o trecho que foi ditado. */
+  const aoFinalizar = useCallback(async () => {
+    if (!pontuarIARef.current) return;
+    const { antes, depois } = baseRef.current;
+    const escrito = ultimoEscritoRef.current;
+    // só mexe se o campo ainda é exatamente "o que havia antes" + ditado + "o que havia depois"
+    if (escrito.length < antes.length + depois.length) return;
+    if (!escrito.startsWith(antes) || !escrito.endsWith(depois)) return;
+    if (valorAtualRef.current !== escrito) return;
+    const trecho = escrito.slice(antes.length, escrito.length - depois.length).trim();
+    if (!trecho) return;
+
+    const id = ++pontuacaoRef.current;
+    setPontuando(true);
+    const resultado = await pontuarTexto(trecho);
+    if (id !== pontuacaoRef.current) return; // veio outro ditado, ou o modal fechou
+    setPontuando(false);
+
+    if (resultado.tipo === "erro") {
+      const mensagem = mensagemErroPontuacao(resultado.codigo);
+      if (mensagem && !avisosJaMostrados.has(resultado.codigo)) {
+        avisosJaMostrados.add(resultado.codigo);
+        toast.warning(mensagem);
+      }
+      return;
+    }
+    // a pessoa mexeu no campo enquanto a IA trabalhava: não sobrescreve
+    if (valorAtualRef.current !== escrito) return;
+
+    const { texto, cursor } = juntarDitado(antes, resultado.texto, depois);
+    ultimoEscritoRef.current = texto;
+    valorAtualRef.current = texto;
+    onChange(texto);
+    posicionarCursor(texto, cursor);
+  }, [onChange, posicionarCursor, toast]);
+
+  const { suportado, ouvindo, iniciar, parar, abortar } = useDitadoVoz({
     onTexto: aoReceberTexto,
     onErro: (mensagem) => toast.error(mensagem),
-  });
-
-  // ---------- modo com pontuação automática ----------
-  const aoReceberPontuado = useCallback(
-    (textoFalado: string) => {
-      const { texto, cursor } = juntarDitado(
-        baseRef.current.antes,
-        textoFalado,
-        baseRef.current.depois,
-      );
-      ultimoEscritoRef.current = texto;
-      onChange(texto);
-      posicionarCursor(texto, cursor);
+    onFim: () => {
+      void aoFinalizar();
     },
-    [onChange, posicionarCursor],
-  );
-
-  const pontuado = useDitadoPontuado({
-    onTexto: aoReceberPontuado,
-    onErro: (mensagem) => toast.error(mensagem),
-    onProgresso: setProgresso,
   });
-
-  const modoPontuado = modo === "pontuado";
-  const ouvindo = modoPontuado ? pontuado.gravando : aoVivo.ouvindo;
-  const processando = modoPontuado && pontuado.processando;
-  const ativo = ouvindo || processando;
-  const suportado = modoPontuado ? pontuado.suportado : aoVivo.suportado;
-
-  const abortarTudo = useCallback(() => {
-    aoVivo.abortar();
-    pontuado.abortar();
-  }, [aoVivo, pontuado]);
 
   // Se o campo mudou por outro caminho (digitação, negrito/lista, formulário limpo
   // pelo "Salvar e criar outro"), o ditado para para não sobrescrever a mudança.
   useEffect(() => {
-    if (ativo && valor !== ultimoEscritoRef.current) abortarTudo();
-  }, [valor, ativo, abortarTudo]);
+    if (ouvindo && valor !== ultimoEscritoRef.current) abortar();
+  }, [valor, ouvindo, abortar]);
 
   const alternar = () => {
-    if (disabled || processando) return;
+    if (disabled) return;
     if (ouvindo) {
-      if (modoPontuado) pontuado.parar();
-      else aoVivo.parar();
+      parar();
       return;
     }
+    pontuacaoRef.current += 1; // descarta uma pontuação que ainda estivesse em andamento
+    setPontuando(false);
     const ta = textareaRef.current;
     const usarCursor = ta !== null && campoFocadoRef.current;
     const inicio = usarCursor ? ta.selectionStart : valor.length;
     const fim = usarCursor ? ta.selectionEnd : valor.length;
     baseRef.current = { antes: valor.slice(0, inicio), depois: valor.slice(fim) };
     ultimoEscritoRef.current = valor;
-    if (modoPontuado) void pontuado.iniciar();
-    else aoVivo.iniciar();
+    iniciar();
   };
 
-  const alternarModo = () => {
+  const alternarIA = () => {
     if (disabled) return;
-    abortarTudo();
-    setProgresso(null);
-    definirModo(modoPontuado ? "aovivo" : "pontuado");
+    definirPontuarIA(!pontuarIA);
   };
 
-  const baixando = progresso !== null;
-  const rotulo = processando
-    ? baixando
-      ? `Baixando modelo de voz… ${progresso}%`
-      : "Pontuando o texto…"
-    : ouvindo
-      ? "Parar ditado"
-      : "Ditar por voz";
+  const rotulo = ouvindo ? "Parar ditado" : "Ditar por voz";
   const dica =
-    !suportado && !ativo
-      ? modoPontuado
-        ? "A pontuação automática não funciona neste navegador"
-        : "Ditado por voz não funciona neste navegador (use Chrome, Edge ou Safari)"
+    !suportado && !ouvindo
+      ? "Ditado por voz não funciona neste navegador (use Chrome, Edge ou Safari)"
       : rotulo;
-  const rotuloModo = modoPontuado
-    ? "Pontuação automática ligada (toque para desligar)"
-    : "Ligar pontuação automática (grava e pontua ao parar; baixa um modelo de voz na 1ª vez)";
+  const rotuloIA = pontuando
+    ? "Pontuando com IA…"
+    : pontuarIA
+      ? "Pontuação por IA ligada: ao parar, o texto ditado é pontuado (toque para desligar)"
+      : "Pontuação por IA desligada (toque para ligar)";
 
-  const icone = processando ? (
+  const iconeIA = pontuando ? (
     <Loader2 className="h-3 w-3 animate-spin" />
-  ) : ouvindo ? (
-    <Square className="h-3 w-3 fill-current" />
   ) : (
-    <Mic className="h-3 w-3" />
+    <Wand2 className="h-3 w-3" />
   );
 
   if (variante === "pilula") {
-    const texto = processando
-      ? baixando
-        ? `Baixando modelo… ${progresso}%`
-        : "Pontuando…"
-      : ouvindo
-        ? modoPontuado
-          ? "Gravando… toque para parar"
-          : "Ouvindo… toque para parar"
-        : "Ditar";
     return (
       <span className="inline-flex items-center gap-1.5">
         <button
           type="button"
-          onClick={alternarModo}
+          onClick={alternarIA}
           disabled={disabled}
-          aria-pressed={modoPontuado}
-          aria-label={rotuloModo}
-          title={rotuloModo}
+          aria-pressed={pontuarIA}
+          aria-label={rotuloIA}
+          title={rotuloIA}
           className={
             "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 " +
-            (modoPontuado
+            (pontuarIA
               ? "border-primary bg-primary/10 text-primary"
               : "border-border bg-surface text-foreground/70 hover:bg-surface-2 hover:text-foreground")
           }
         >
-          <Wand2 className="h-3 w-3" />
-          Pontuar
+          {iconeIA}
+          {pontuando ? "Pontuando…" : "Pontuar"}
         </button>
         <button
           type="button"
           onClick={alternar}
-          disabled={disabled || processando}
+          disabled={disabled}
           aria-pressed={ouvindo}
           aria-label={rotulo}
           title={dica}
           className={
-            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors disabled:opacity-60 " +
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 " +
             (ouvindo
               ? "animate-pulse border-red-500 bg-red-500/10 text-red-500"
               : "border-border bg-surface text-foreground/70 hover:bg-surface-2 hover:text-foreground")
           }
         >
-          {icone}
-          {texto}
+          {ouvindo ? <Square className="h-3 w-3 fill-current" /> : <Mic className="h-3 w-3" />}
+          {ouvindo ? "Ouvindo… toque para parar" : "Ditar"}
         </button>
       </span>
     );
@@ -231,25 +237,25 @@ export function BotaoDitado({
     <>
       <button
         type="button"
-        onClick={alternarModo}
+        onClick={alternarIA}
         disabled={disabled}
-        aria-pressed={modoPontuado}
-        aria-label={rotuloModo}
-        title={rotuloModo}
-        className={modoPontuado ? "rfm-mic-modo rfm-mic-modo--on" : "rfm-mic-modo"}
+        aria-pressed={pontuarIA}
+        aria-label={rotuloIA}
+        title={rotuloIA}
+        className={pontuarIA ? "rfm-mic-modo rfm-mic-modo--on" : "rfm-mic-modo"}
       >
-        <Wand2 className="h-3 w-3" />
+        {iconeIA}
       </button>
       <button
         type="button"
         onClick={alternar}
-        disabled={disabled || processando}
+        disabled={disabled}
         aria-pressed={ouvindo}
         aria-label={rotulo}
         title={dica}
         className={ouvindo ? "rfm-mic rfm-mic--on" : "rfm-mic"}
       >
-        {icone}
+        {ouvindo ? <Square className="h-3 w-3 fill-current" /> : <Mic className="h-3 w-3" />}
       </button>
     </>
   );

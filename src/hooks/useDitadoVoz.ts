@@ -66,10 +66,16 @@ interface OpcoesDitado {
   onTexto: (texto: TextoDitado) => void;
   /** Recebe uma mensagem pronta em português. */
   onErro?: (mensagem: string) => void;
+  /**
+   * Chamado quando a escuta terminou de verdade (a pessoa parou, ou o navegador
+   * encerrou), já depois de chegarem os últimos trechos reconhecidos.
+   * NÃO é chamado quando o ditado é abortado (campo mudou, modal fechou etc.).
+   */
+  onFim?: () => void;
   idioma?: string;
 }
 
-export function useDitadoVoz({ onTexto, onErro, idioma = "pt-BR" }: OpcoesDitado) {
+export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: OpcoesDitado) {
   const [ouvindo, setOuvindo] = useState(false);
   const [suportado, setSuportado] = useState(false);
 
@@ -83,9 +89,11 @@ export function useDitadoVoz({ onTexto, onErro, idioma = "pt-BR" }: OpcoesDitado
 
   const onTextoRef = useRef(onTexto);
   const onErroRef = useRef(onErro);
+  const onFimRef = useRef(onFim);
   useEffect(() => {
     onTextoRef.current = onTexto;
     onErroRef.current = onErro;
+    onFimRef.current = onFim;
   });
 
   // Detectado só depois de montar, para não divergir entre servidor (SSR) e navegador.
@@ -191,6 +199,7 @@ export function useDitadoVoz({ onTexto, onErro, idioma = "pt-BR" }: OpcoesDitado
 
       liberarDitadoAtivo(abortar);
       setOuvindo(false);
+      onFimRef.current?.();
     };
 
     recRef.current = rec;
