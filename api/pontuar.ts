@@ -20,6 +20,12 @@ const MODELOS_PADRAO = ["gemini-3.1-flash-lite", "gemini-2.5-flash-lite"];
 
 const INSTRUCAO = `Você revisa textos ditados por voz em português do Brasil.
 A mensagem do usuário é uma transcrição crua, sem pontuação. Devolva exatamente o mesmo texto com pontuação, letras maiúsculas e quebras de parágrafo corretas.
+Pontue como um revisor cuidadoso, usando TODOS os sinais que a norma culta pede, principalmente a vírgula:
+- vírgula em vocativos, apostos, orações intercaladas, antes de "mas", "porém", "contudo", "todavia", "pois", "porque" explicativo, "que" explicativo, "o qual";
+- vírgula depois de orações adverbiais e expressões que abrem a frase ("quando...", "se...", "embora...", "por exemplo", "além disso", "portanto", "então", "assim");
+- vírgula para separar itens de enumerações e para separar orações coordenadas;
+- ponto de interrogação em perguntas, dois-pontos antes de listas e explicações, ponto final ao fim de cada frase.
+Exemplo: "o sistema nervoso central é formado pelo encéfalo e pela medula espinhal mas o periférico conecta o resto do corpo por exemplo os nervos" -> "O sistema nervoso central é formado pelo encéfalo e pela medula espinhal, mas o periférico conecta o resto do corpo, por exemplo, os nervos."
 Regras:
 - Não troque, remova, acrescente nem reordene nenhuma palavra. Não corrija o conteúdo.
 - Mantenha termos técnicos, siglas e nomes próprios como estão (ajuste só maiúsculas quando for óbvio).
