@@ -75,6 +75,11 @@ interface OpcoesDitado {
   idioma?: string;
 }
 
+/** Quantas sessões seguidas sem fala (cerca de 5-8 s cada) até o ditado desistir sozinho. */
+const MAX_SESSOES_SEM_FALA = 5;
+/** Espera curta antes de reabrir a escuta quando o navegador a encerra sozinho. */
+const REINICIO_MS = 30;
+
 export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: OpcoesDitado) {
   const [ouvindo, setOuvindo] = useState(false);
   const [suportado, setSuportado] = useState(false);
@@ -84,6 +89,9 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
   const finalAcumuladoRef = useRef(""); // finais de sessões anteriores (antes de reinícios)
   const finalSessaoRef = useRef(""); // finais da sessão em andamento
   const falhasRapidasRef = useRef(0);
+  const parcialSessaoRef = useRef(""); // trecho ainda provisório da sessão (pode se perder se ela cair)
+  const semFalaSeguidasRef = useRef(0); // sessões seguidas sem nenhuma fala (pausa longa)
+  const errosRedeRef = useRef(0); // falhas de rede seguidas (passageiras)
   const timerRef = useRef<number | null>(null);
   const abrirSessaoRef = useRef<() => void>(() => {});
 
@@ -135,8 +143,10 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
     rec.continuous = !ehAndroid();
     rec.maxAlternatives = 1;
     finalSessaoRef.current = "";
+    parcialSessaoRef.current = "";
     const inicio = Date.now();
     let teveResultado = false;
+    let erroDeRedeNaSessao = false;
 
     rec.onresult = (e) => {
       if (recRef.current !== rec) return;
@@ -148,8 +158,11 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
         (resultado.isFinal ? finais : parciais).push(trecho.trim());
       }
       teveResultado = true;
+      semFalaSeguidasRef.current = 0;
+      errosRedeRef.current = 0;
       const finaisDaSessao = finais.filter(Boolean).join(" ");
       finalSessaoRef.current = finaisDaSessao;
+      parcialSessaoRef.current = parciais.filter(Boolean).join(" ");
       onTextoRef.current({
         final: juntarTranscricoes(finalAcumuladoRef.current, finaisDaSessao),
         parcial: parciais.filter(Boolean).join(" "),
@@ -159,7 +172,16 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
     rec.onerror = (e) => {
       if (recRef.current !== rec) return;
       if (e.error === "aborted") return;
-      // Qualquer erro real encerra o ditado (evita ficar reiniciando em loop).
+      // Pausa para pensar: o Chrome avisa "no-speech" depois de alguns segundos calado.
+      // Não é erro de verdade: a sessão termina e o onend abaixo reabre a escuta.
+      if (e.error === "no-speech") return;
+      // Falha de rede passageira: tenta de novo (até 3 vezes seguidas) antes de desistir.
+      if (e.error === "network" && errosRedeRef.current < 3) {
+        errosRedeRef.current += 1;
+        erroDeRedeNaSessao = true;
+        return;
+      }
+      // Qualquer outro erro (permissão, microfone...) encerra o ditado.
       querOuvirRef.current = false;
       onErroRef.current?.(mensagemErroDitado(e.error));
     };
@@ -167,16 +189,35 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
     rec.onend = () => {
       if (recRef.current !== rec) return; // sessão antiga ou já abortada
       recRef.current = null;
+      // Se a sessão caiu com um trecho ainda provisório, guarda esse trecho em vez de perdê-lo.
+      // (Quando o navegador finaliza tudo normalmente, o parcial já está vazio: sem duplicar.)
       finalAcumuladoRef.current = juntarTranscricoes(
-        finalAcumuladoRef.current,
-        finalSessaoRef.current,
+        juntarTranscricoes(finalAcumuladoRef.current, finalSessaoRef.current),
+        parcialSessaoRef.current,
       );
       finalSessaoRef.current = "";
+      parcialSessaoRef.current = "";
+      if (finalAcumuladoRef.current) {
+        onTextoRef.current({ final: finalAcumuladoRef.current, parcial: "" });
+      }
 
       if (querOuvirRef.current) {
         // O navegador encerrou sozinho (silêncio/tempo máximo): continua ouvindo.
         const durou = Date.now() - inicio;
-        falhasRapidasRef.current = durou < 700 && !teveResultado ? falhasRapidasRef.current + 1 : 0;
+        semFalaSeguidasRef.current = teveResultado ? 0 : semFalaSeguidasRef.current + 1;
+        // Sessão curtíssima e muda = defeito no microfone; mas falha de rede não conta como defeito.
+        falhasRapidasRef.current =
+          durou < 700 && !teveResultado && !erroDeRedeNaSessao ? falhasRapidasRef.current + 1 : 0;
+
+        // Muito tempo em silêncio (várias sessões seguidas sem fala): encerra de vez.
+        if (semFalaSeguidasRef.current >= MAX_SESSOES_SEM_FALA) {
+          querOuvirRef.current = false;
+          liberarDitadoAtivo(abortar);
+          setOuvindo(false);
+          onErroRef.current?.(mensagemErroDitado("no-speech"));
+          onFimRef.current?.();
+          return;
+        }
         if (falhasRapidasRef.current >= 3) {
           querOuvirRef.current = false;
           liberarDitadoAtivo(abortar);
@@ -184,16 +225,19 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
           onErroRef.current?.(mensagemErroDitado("audio-capture"));
           return;
         }
-        timerRef.current = window.setTimeout(() => {
-          timerRef.current = null;
-          if (!querOuvirRef.current) return;
-          try {
-            abrirSessaoRef.current();
-          } catch {
-            abortar();
-            onErroRef.current?.(mensagemErroDitado("generico"));
-          }
-        }, 150);
+        timerRef.current = window.setTimeout(
+          () => {
+            timerRef.current = null;
+            if (!querOuvirRef.current) return;
+            try {
+              abrirSessaoRef.current();
+            } catch {
+              abortar();
+              onErroRef.current?.(mensagemErroDitado("generico"));
+            }
+          },
+          erroDeRedeNaSessao ? 700 : REINICIO_MS,
+        );
         return;
       }
 
@@ -220,6 +264,8 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
     querOuvirRef.current = true;
     finalAcumuladoRef.current = "";
     falhasRapidasRef.current = 0;
+    semFalaSeguidasRef.current = 0;
+    errosRedeRef.current = 0;
     registrarDitadoAtivo(abortar);
     setOuvindo(true);
     try {
