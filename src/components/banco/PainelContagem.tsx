@@ -51,7 +51,7 @@ export function PainelContagem({
   const podePraticar = !erro && efetiva !== null && !praticando && !bloqueado;
 
   return (
-    <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-2 p-3 md:w-72 md:border-l md:border-t-0 md:p-4">
+    <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-2 p-3 md:w-72 md:overflow-y-auto md:border-l md:border-t-0 md:p-4">
       {/* Filtros ativos */}
       <div className="min-h-0">
         <div className="mb-1.5 flex items-center justify-between">

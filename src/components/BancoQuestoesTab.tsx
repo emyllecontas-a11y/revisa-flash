@@ -59,6 +59,7 @@ import {
   type EscolhasFiltro,
 } from "@/utils/filtroBanco";
 import { SERIE_INICIAL, type SerieCaderno } from "@/utils/serieCaderno";
+import { MISTO_INICIAL, type CadernoMisto } from "@/utils/cadernoMisto";
 import { RelatorioDesempenhoModal } from "@/components/RelatorioDesempenhoModal";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { getTaxonomia } from "@/services/taxonomiaService";
@@ -142,6 +143,8 @@ export function BancoQuestoesTab() {
   const [escolhas, setEscolhas] = useState<EscolhasFiltro>(ESCOLHAS_VAZIAS);
   // "Em série": fica aqui para sobreviver ao fechar e abrir o filtro.
   const [serie, setSerie] = useState<SerieCaderno>(SERIE_INICIAL);
+  // Blocos do caderno misto: também sobrevivem ao fechar e abrir o filtro.
+  const [misto, setMisto] = useState<CadernoMisto>(MISTO_INICIAL);
   const [busca, setBusca] = useState("");
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
 
@@ -859,6 +862,8 @@ export function BancoQuestoesTab() {
             nomesExistentes: cadernos.map((c) => c.nome),
             serie,
             onMudarSerie: setSerie,
+            misto,
+            onMudarMisto: setMisto,
             onCriar: criarDoFiltro,
           }}
         />

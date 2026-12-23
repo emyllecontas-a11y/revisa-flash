@@ -281,6 +281,7 @@ export function FiltroBanco({
           quantidade={erro || carregando ? null : quantidadeValida(quantidade, total ?? 0)}
           ocupado={gerando || praticando}
           setOcupado={setGerando}
+          onBlocoAdicionado={() => setSelecao(new Set())}
           onGerado={(emSerie) => {
             // Em série: o filtro continua preenchido, aqui e na tela principal.
             if (emSerie) onAplicar(escolhas);
