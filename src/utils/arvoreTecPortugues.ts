@@ -42,6 +42,7 @@ const ARVORE_TEC: Item[] = [
               "Correlação Verbal",
               "Locução Verbal",
               "Transitividade Verbal",
+              "Verbos de Ligação",
               "Questões Variadas de Verbo",
             ],
           ],

@@ -3,6 +3,7 @@ import { getDb } from '@/lib/db';
 import { enqueueOperation, enqueueCreatesEmLote } from '@/services/queueService';
 import { hashesExistentesNoServidor, invalidarFacetasBanco } from '@/services/bancoQuestoesRemoto';
 import type { QuestaoParsed } from '@/services/pdfBancoParser';
+import { normalizarBanca } from '@/utils/normalizarBanca';
 
 export interface QuestaoBanco {
   id: string;
@@ -81,7 +82,7 @@ export async function importarQuestoesNoBanco(
       paraEnviar.push({
         id: crypto.randomUUID(),
         user_id: userId,
-        banca: q.banca,
+        banca: normalizarBanca(q.banca),
         ano: q.ano,
         concurso: q.concurso,
         cargo: q.cargo,

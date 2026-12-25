@@ -387,7 +387,7 @@ const TAXONOMIA_BASE: TaxonomiaDisciplina[] = [
             "subtopicos": [
               "Artigo", "Substantivo", "Adjetivo",
               "Verbo - Conjugação. Reconhecimento e Empreg...",
-              "Verbo - Correlação Verbal", "Verbo - Locução Verbal", "Transitividade Verbal",
+              "Verbo - Correlação Verbal", "Verbo - Locução Verbal", "Transitividade Verbal", "Verbos de Ligação",
               "Verbo - Questões Variadas de Verbo",
               "Pronomes - Pronomes Pessoais", "Pronomes - Pronomes de Tratamento",
               "Pronomes - Pronomes Possessivos", "Pronomes - Pronomes Indefinidos",
