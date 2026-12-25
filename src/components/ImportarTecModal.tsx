@@ -24,7 +24,7 @@ export function ImportarTecModal({ isOpen, onClose, userId }: ImportarTecModalPr
     }
   };
 
-  const handleImportar = async () => {
+  const handleImportar = async (apenasVerificar = false) => {
     if (!arquivo) return;
     if (!userId) {
       setResultado({ success: false, novas: 0, jaExistentes: 0, erros: 0, error: 'Usuário não autenticado.' });
@@ -36,7 +36,7 @@ export function ImportarTecModal({ isOpen, onClose, userId }: ImportarTecModalPr
 
     const res = await importarArquivoTec(arquivo, userId, (mensagem, porcentagem) => {
       setProgresso({ mensagem, porcentagem });
-    });
+    }, { apenasVerificar });
 
     setResultado(res);
     setImportando(false);
@@ -58,7 +58,7 @@ export function ImportarTecModal({ isOpen, onClose, userId }: ImportarTecModalPr
         <div className="flex justify-between items-center p-5 border-b border-gray-100 bg-gray-50">
           <h2 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
             <FileArchive className="w-5 h-5 text-blue-600" />
-            Importar do TEC
+            Importar do TEC ou Gran
           </h2>
           <button onClick={handleFechar} disabled={importando} className="text-gray-400 hover:text-gray-600 transition-colors disabled:opacity-50">
             <X className="w-5 h-5" />
@@ -81,7 +81,7 @@ export function ImportarTecModal({ isOpen, onClose, userId }: ImportarTecModalPr
                   <p className="text-sm text-gray-600 font-medium text-center">
                     {arquivo ? arquivo.name : "Clique ou arraste o arquivo .zip aqui"}
                   </p>
-                  <p className="text-xs text-gray-400 mt-1">Gerado pelo Robô do TEC</p>
+                  <p className="text-xs text-gray-400 mt-1">Gerado pelo Robô do TEC ou do Gran</p>
                 </div>
               ) : (
                 <div className="flex flex-col items-center py-6">
@@ -102,7 +102,9 @@ export function ImportarTecModal({ isOpen, onClose, userId }: ImportarTecModalPr
               )}
               
               <h3 className="text-lg font-bold text-gray-800 mb-2">
-                {resultado.success ? 'Importação Concluída!' : 'Erro na Importação'}
+                {!resultado.success
+                  ? 'Erro na Importação'
+                  : resultado.apenasVerificacao ? 'Conferência concluída (nada foi salvo)' : 'Importação Concluída!'}
               </h3>
               
               {resultado.error ? (
@@ -123,13 +125,32 @@ export function ImportarTecModal({ isOpen, onClose, userId }: ImportarTecModalPr
                   </div>
                 </div>
               )}
+
+              {!!resultado.repetidas?.length && (
+                <p className="text-xs text-gray-600 mt-4 max-h-24 overflow-y-auto">
+                  Já estão no banco as questões nº {resultado.repetidas.join(', ')} do arquivo.
+                </p>
+              )}
             </div>
           )}
         </div>
 
         {/* Rodapé */}
         <div className="p-5 border-t border-gray-100 bg-gray-50 flex justify-end gap-3">
-          {resultado ? (
+          {resultado?.apenasVerificacao ? (
+            <>
+              <button onClick={handleFechar} className="px-4 py-2 text-gray-600 font-medium hover:bg-gray-200 rounded-lg transition-colors">
+                Fechar
+              </button>
+              <button
+                onClick={() => { setResultado(null); handleImportar(); }}
+                disabled={resultado.novas === 0}
+                className="px-6 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50"
+              >
+                Importar as novas
+              </button>
+            </>
+          ) : resultado ? (
             <button onClick={handleFechar} className="px-4 py-2 bg-gray-200 text-gray-800 rounded-lg font-medium hover:bg-gray-300 transition-colors">
               Fechar
             </button>
@@ -138,8 +159,15 @@ export function ImportarTecModal({ isOpen, onClose, userId }: ImportarTecModalPr
               <button onClick={handleFechar} disabled={importando} className="px-4 py-2 text-gray-600 font-medium hover:bg-gray-200 rounded-lg transition-colors disabled:opacity-50">
                 Cancelar
               </button>
+              <button
+                onClick={() => handleImportar(true)}
+                disabled={!arquivo || importando}
+                className="px-4 py-2 border border-blue-600 text-blue-600 rounded-lg font-medium hover:bg-blue-50 transition-colors disabled:opacity-50"
+              >
+                Só conferir
+              </button>
               <button 
-                onClick={handleImportar} 
+                onClick={() => handleImportar()} 
                 disabled={!arquivo || importando} 
                 className="px-6 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center gap-2"
               >

@@ -13,6 +13,7 @@
 
 import { getDb } from '@/lib/db';
 import { getSupabaseWithToken } from '@/lib/supabaseClient';
+import type { QuestaoComparavel } from '@/utils/questaoParecida';
 import type { QuestaoBanco } from '@/services/bancoQuestoesService';
 
 // ============================================================
@@ -327,6 +328,38 @@ export async function hashesExistentesNoServidor(
   } catch (e: any) {
     console.error('[bancoRemoto] Erro ao conferir hashes:', e);
     return { success: false, error: msgErro(e, 'Erro ao conferir duplicatas.') };
+  }
+}
+
+/**
+ * Questões já salvas que podem ser iguais às de um arquivo (mesma disciplina e
+ * anos), para comparar pelo conteúdo. Ver utils/questaoParecida.
+ */
+export async function questoesParaComparar(
+  disciplinas: string[],
+  anos: (number | null)[]
+): Promise<{ success: true; rows: QuestaoComparavel[] } | Falha> {
+  try {
+    const supabase = await getSupabaseWithToken();
+    const rows: QuestaoComparavel[] = [];
+    const LOTE = 500;
+    const portugues = disciplinas.every((d) => /portugu/i.test(d));
+    for (let de = 0; ; de += LOTE) {
+      let consulta = supabase
+        .from('banco_questoes')
+        .select('ano, tipo_questao, enunciado, alternativas')
+        .eq('isdeleted', false);
+      consulta = portugues ? consulta.ilike('disciplina', '%portugu%') : consulta.in('disciplina', disciplinas);
+      if (anos.every((a) => a)) consulta = consulta.or(`ano.is.null,ano.in.(${[...new Set(anos)].join(',')})`);
+      const { data, error } = await consulta.order('id').range(de, de + LOTE - 1);
+      if (error) throw error;
+      rows.push(...((data || []) as QuestaoComparavel[]));
+      if (!data || data.length < LOTE) break;
+    }
+    return { success: true, rows };
+  } catch (e: any) {
+    console.error('[bancoRemoto] Erro ao buscar questões para comparar:', e);
+    return { success: false, error: msgErro(e, 'Erro ao conferir questões repetidas.') };
   }
 }
 

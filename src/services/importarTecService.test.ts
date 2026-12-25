@@ -12,6 +12,12 @@ vi.mock("./r2StorageService", () => ({
   uploadImagemR2: (...args: unknown[]) => uploadImagemR2(...args),
 }));
 
+const questoesParaComparar = vi.fn();
+vi.mock("./bancoQuestoesRemoto", () => ({
+  hashesExistentesNoServidor: async () => ({ success: true, existentes: new Set() }),
+  questoesParaComparar: (...args: unknown[]) => questoesParaComparar(...args),
+}));
+
 import { importarArquivoTec } from "./importarTecService";
 
 async function montarZip(questoes: unknown[], imagens: string[]): Promise<File> {
@@ -26,6 +32,7 @@ describe("importarArquivoTec — imagens do enunciado", () => {
   beforeEach(() => {
     importarQuestoesNoBanco.mockReset();
     uploadImagemR2.mockReset();
+    questoesParaComparar.mockResolvedValue({ success: true, rows: [] });
     importarQuestoesNoBanco.mockResolvedValue({ success: true, novas: 1, jaExistentes: 0, erros: 0 });
     uploadImagemR2.mockImplementation(
       async (_blob: unknown, nome: string) => `https://r2.exemplo/${nome}`,
@@ -36,7 +43,7 @@ describe("importarArquivoTec — imagens do enunciado", () => {
     const file = await montarZip(
       [
         {
-          hash_dedup: "h1",
+          hash_dedup: "h1", disciplina: "Odontologia",
           enunciado: '<p>[IMAGEM: q17_enunciado1.png]</p><p>A charge trata-se de um texto</p>',
           comentario: null,
           imagem_url: "imagens/q17_enunciado1.png",
@@ -58,7 +65,7 @@ describe("importarArquivoTec — imagens do enunciado", () => {
     const file = await montarZip(
       [
         {
-          hash_dedup: "h2",
+          hash_dedup: "h2", disciplina: "Odontologia",
           enunciado: "[IMAGEM: q43_enunciado1.png] texto [IMAGEM: q43_enunciado2.png]",
           comentario: null,
           imagem_url: "imagens/q43_enunciado1.png",
@@ -80,7 +87,7 @@ describe("importarArquivoTec — imagens do enunciado", () => {
 
   it("questão sem imagem não é alterada", async () => {
     const file = await montarZip(
-      [{ hash_dedup: "h3", enunciado: "<p>Sem imagem</p>", comentario: null, imagem_url: null }],
+      [{ hash_dedup: "h3", disciplina: "Odontologia", enunciado: "<p>Sem imagem</p>", comentario: null, imagem_url: null }],
       [],
     );
 
@@ -90,5 +97,24 @@ describe("importarArquivoTec — imagens do enunciado", () => {
     expect(uploadImagemR2).not.toHaveBeenCalled();
     expect(salvas[0].enunciado).toBe("<p>Sem imagem</p>");
     expect(salvas[0].imagem_url).toBeNull();
+  });
+
+  it("questão que já está no banco não é enviada nem tem imagem subida", async () => {
+    const q = {
+      hash_dedup: "h4", ano: 2015, tipo_questao: "multipla_escolha", disciplina: "Língua Portuguesa (Português)",
+      __numero: 7, enunciado: "<p>[IMAGEM: a.png]</p><p>No poema, os verbos beijar e falar são empregados como</p>",
+      alternativas: [{ texto: "intransitivos." }, { texto: "bitransitivos." }], comentario: null, imagem_url: null,
+    };
+    questoesParaComparar.mockResolvedValue({
+      success: true,
+      rows: [{ ...q, enunciado: "No poema, os verbos beijar e falar são empregados como" }],
+    });
+
+    const r = await importarArquivoTec(await montarZip([q], ["a.png"]), "user-1", () => {});
+
+    expect(r.repetidas).toEqual([7]);
+    expect(r.jaExistentes).toBe(1);
+    expect(uploadImagemR2).not.toHaveBeenCalled();
+    expect(importarQuestoesNoBanco.mock.calls[0][0]).toEqual([]);
   });
 });

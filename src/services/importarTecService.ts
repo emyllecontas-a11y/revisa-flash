@@ -3,6 +3,8 @@ import JSZip from 'jszip';
 import { importarQuestoesNoBanco } from './bancoQuestoesService';
 import { uploadImagemR2 } from './r2StorageService';
 import type { QuestaoParsed } from './pdfBancoParser';
+import { hashesExistentesNoServidor, questoesParaComparar } from './bancoQuestoesRemoto';
+import { mesmaQuestao } from '@/utils/questaoParecida';
 
 export interface ResultadoImportacaoTec {
   success: boolean;
@@ -10,12 +12,17 @@ export interface ResultadoImportacaoTec {
   jaExistentes: number;
   erros: number;
   error?: string;
+  /** Números (no arquivo) das questões que já estavam no banco. */
+  repetidas?: number[];
+  /** true = só conferiu, nada foi salvo. */
+  apenasVerificacao?: boolean;
 }
 
 export async function importarArquivoTec(
   file: File,
   userId: string,
-  onProgress: (mensagem: string, porcentagem: number) => void
+  onProgress: (mensagem: string, porcentagem: number) => void,
+  opcoes: { apenasVerificar?: boolean } = {}
 ): Promise<ResultadoImportacaoTec> {
   
   try {
@@ -31,6 +38,31 @@ export async function importarArquivoTec(
     onProgress("Processando questões...", 10);
     const conteudoJsonStr = await zipAberto.files[nomeArquivoJson].async("string");
     let questoes: QuestaoParsed[] = JSON.parse(conteudoJsonStr);
+
+    // Antes de enviar qualquer imagem: o que já existe no banco?
+    // 1) hash idêntico (mesmo arquivo de novo)  2) mesmo conteúdo vindo de outra fonte
+    onProgress("Procurando questões que já existem...", 10);
+    const hashes = await hashesExistentesNoServidor(questoes.map((q) => q.hash_dedup));
+    if (!hashes.success) throw new Error(hashes.error);
+    const salvas = await questoesParaComparar(
+      [...new Set(questoes.map((q) => q.disciplina))],
+      questoes.map((q) => q.ano)
+    );
+    if (!salvas.success) throw new Error(salvas.error);
+
+    const repetidas: number[] = [];
+    questoes = questoes.filter((q, i) => {
+      const jaTem = hashes.existentes.has(q.hash_dedup) || salvas.rows.some((s) => mesmaQuestao(q, s));
+      if (jaTem) repetidas.push(q.__numero ?? i + 1);
+      return !jaTem;
+    });
+
+    if (opcoes.apenasVerificar) {
+      return {
+        success: true, novas: questoes.length, jaExistentes: repetidas.length, erros: 0,
+        repetidas, apenasVerificacao: true,
+      };
+    }
 
     const totalQuestoes = questoes.length;
     
@@ -100,7 +132,8 @@ export async function importarArquivoTec(
     return {
       success: resultado.success,
       novas: resultado.novas,
-      jaExistentes: resultado.jaExistentes,
+      jaExistentes: resultado.jaExistentes + repetidas.length,
+      repetidas,
       erros: resultado.erros,
       error: resultado.error
     };

@@ -41,6 +41,7 @@ const ARVORE_TEC: Item[] = [
               "Conjugação. Reconhecimento e Emprego dos Modos e Tempos Verbais",
               "Correlação Verbal",
               "Locução Verbal",
+              "Transitividade Verbal",
               "Questões Variadas de Verbo",
             ],
           ],

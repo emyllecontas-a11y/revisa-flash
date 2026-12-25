@@ -177,3 +177,21 @@ describe("Português como no Tec", () => {
     expect(caminhosDaSelecao([sumiu], arvore)).toHaveLength(1);
   });
 });
+
+describe("Transitividade Verbal (questões do Gran)", () => {
+  it("aparece dentro de Morfologia > Classes de Palavras > Verbo", () => {
+    const d = "Língua Portuguesa (Português)";
+    const [pt] = organizarPortuguesComoTec(
+      montarArvoreFiltro(
+        [{ disciplina: d, materia: "Morfologia", assunto: "Transitividade Verbal", qtd: 19 }],
+        [],
+      ),
+    );
+    let no = pt;
+    for (const nome of ["Morfologia", "Classes de Palavras", "Verbo", "Transitividade Verbal"]) {
+      no = no.filhos.find((f) => f.nome === nome)!;
+      expect(no?.nome).toBe(nome);
+    }
+    expect(no.qtd).toBe(19);
+  });
+});
