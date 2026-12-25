@@ -30,6 +30,10 @@ import { NewOnboarding } from "@/components/NewOnboarding";
 import { GuidedTour } from "@/components/GuidedTour";
 import { localDateStr, parseLocalDate } from "@/utils/date";
 
+// Guia de início com a Lumi (carrossel + tour) desligado temporariamente.
+// Para voltar a mostrar, troque para true.
+const MOSTRAR_GUIA_INICIAL: boolean = false;
+
 function LoadingScreen() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background">
@@ -184,7 +188,7 @@ function AppShellInner({
 
   // 🔥 LÓGICA PARA ABRIR O CARROSSEL E O TOUR NO PRIMEIRO ACESSO
   useEffect(() => {
-    if (!user?.id) return;
+    if (!MOSTRAR_GUIA_INICIAL || !user?.id) return;
     const hasSeenTour = localStorage.getItem(`tour_completed_${user.id}`);
     if (hasSeenTour) return;
 
