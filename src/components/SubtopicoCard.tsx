@@ -12,6 +12,7 @@ import {
   type SubtopicoStatus,
 } from "@/services/subtopicService";
 import { getDb } from "@/lib/db";
+import { LinkDoAssunto } from "@/components/cerebro/LinkDoAssunto";
 import { SubtopicoModal } from "@/components/SubtopicoModal";
 import { useToast } from "@/hooks/useToast";
 
@@ -148,6 +149,7 @@ export function SubtopicoCard({
                 <div className="min-w-0 flex-1 text-sm font-medium truncate">
                   {s.name}
                 </div>
+                <LinkDoAssunto tipo="subtopico" id={s.id} nome={s.name} className="shrink-0" />
                 {changingId === s.id && (
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground/40" />
                 )}

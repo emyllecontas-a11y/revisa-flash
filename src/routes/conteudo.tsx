@@ -1,5 +1,6 @@
 // src/routes/conteudo.tsx
 // Correção mobile: grids com coluna definida (grid-cols-1), min-w-0, flex-wrap e paddings responsivos.
+import { LinkDoAssunto } from "@/components/cerebro/LinkDoAssunto";
 import { AppShell } from "@/components/app-shell";
 import {
   Plus, Search, ChevronRight, ChevronLeft, FileText, Upload,
@@ -1196,6 +1197,7 @@ export default function ConteudoPage() {
     return (
       <>
         <AppShell breadcrumb={`Conteúdo · ${disciplina.name}`}>
+          <LinkDoAssunto tipo="disciplina" id={disciplina.id} nome={disciplina.name} className="mb-3" />
           <FicharioAberto
             title={disciplina.name}
             topics={topicosDaDisciplina.map(t => ({
@@ -1321,6 +1323,7 @@ export default function ConteudoPage() {
             <h1 className="font-display text-2xl font-semibold tracking-tight break-words sm:text-3xl">{topico.name}</h1>
           </div>
           <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+            <LinkDoAssunto tipo="topico" id={topico.id} nome={topico.name} className="h-auto rounded-lg px-3 py-2" />
             {/* 🔥 ETIQUETA ADICIONADA AQUI: conteudo-status */}
             <select
               value={topico.status}

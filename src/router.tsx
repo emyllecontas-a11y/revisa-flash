@@ -172,6 +172,10 @@ export const router = createBrowserRouter([
         lazy: protegida(() => import("./routes/cerebro")),
       },
       {
+        path: "/cerebro/assunto/:tipo/:id",
+        lazy: protegida(() => import("./routes/cerebro.assunto")),
+      },
+      {
         path: "/calendario",
         lazy: protegida(() => import("./routes/calendario")),
       },

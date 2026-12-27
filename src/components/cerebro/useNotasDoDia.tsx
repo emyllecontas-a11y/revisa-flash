@@ -1,4 +1,4 @@
-// Blocos de um dia, usados pelo diário e pela gaveta de anotação rápida.
+// Blocos de um dia (diário e gaveta) ou de todos os dias (página do assunto, com `assunto`).
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -8,7 +8,7 @@ import { enviarAoCaderno } from '@/services/notas/enviarAoCaderno';
 import { useContextoAtual } from '@/contexts/ContextoEstudoContext';
 import { atualizarVinculos, chaveVinculo, reconhecer, type Assunto } from '@/lib/notas/reconhecerAssuntos';
 import { observarDicionario } from '@/services/notas/dicionarioDeAssuntos';
-import { alterarNota, alterarVinculos, criarNota, lerNota, observarDia, type Mudancas } from '@/services/notas/notasRepositorio';
+import { alterarNota, alterarVinculos, criarNota, lerNota, observarDia, observarNotas, proximaOrdem, type Mudancas } from '@/services/notas/notasRepositorio';
 import { agendarSync, lerEstadoSync, ouvirEstadoSync } from '@/services/notas/notasSync';
 import type { StudyNote } from '@/services/notas/tipos';
 import { localDateStr } from '@/utils/date';
@@ -19,7 +19,8 @@ import { ConflitoVersoes } from './ConflitoVersoes';
 import { EnviarAoCadernoDialog } from './EnviarAoCadernoDialog';
 import { SeletorDeAssunto } from './SeletorDeAssunto';
 
-export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown) => void, aoExcluir: (id: string) => void, aoCriar?: () => void) {
+export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown) => void, aoExcluir: (id: string) => void, aoCriar?: () => void, daPagina?: { tipo: Assunto['tipo']; id: string }) {
+  const todosOsDias = !!daPagina;
   const [notas, setNotas] = useState<StudyNote[] | null>(null);
   const [dicionario, setDicionario] = useState<Assunto[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -40,7 +41,13 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
     let vivo = true;
     const parar: (() => void)[] = [];
     const guardar = (fn: () => void) => (vivo ? parar.push(fn) : fn());
-    observarDia(userId, dia, (n) => vivo && setNotas(n))
+    const receber = (n: StudyNote[]) => vivo && setNotas(n);
+    const observando = todosOsDias
+      ? observarNotas(userId, (n) =>
+          receber([...n].sort((a, b) => b.dia.localeCompare(a.dia) || a.ordem - b.ordem || a.created_at.localeCompare(b.created_at))),
+        )
+      : observarDia(userId, dia, receber);
+    observando
       .then(guardar)
       .catch(() => vivo && setErro('O banco deste computador não abriu. Recarregue a página.'));
     observarDicionario(userId, (d) => {
@@ -52,7 +59,7 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
       vivo = false;
       parar.forEach((fn) => fn());
     };
-  }, [userId, dia]);
+  }, [userId, dia, todosOsDias]);
 
   const falhou = useCallback((e: unknown) => falhar.current(e), []);
   const alterar = useCallback(
@@ -80,7 +87,10 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
     listaRef.current.forEach((n) => void reprocessar(n.id));
   }, [carregado, dicionario, reprocessar]);
 
+  // Última nota em que se digitou (a página do assunto não a esconde no meio da edição)
+  const editada = useRef<string | null>(null);
   const salvar = async (id: string, texto: string) => {
+    editada.current = id;
     await alterar(id, { texto });
     await reprocessar(id);
   };
@@ -90,6 +100,12 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
     criando.current = true;
     aoCriar?.();
     try {
+      // Na página do assunto, a nota nasce hoje e já ligada a ele
+      if (daPagina) {
+        const vinculo = { tipo: daPagina.tipo, alvo_id: daPagina.id, origem: 'manual' as const, sugestao: false };
+        setFocar(await criarNota(userId, dia, await proximaOrdem(userId, dia), [vinculo]));
+        return;
+      }
       const atual = listaRef.current;
       const i = atual.findIndex((n) => n.id === depoisDe);
       const antes = i >= 0 ? atual[i] : atual[atual.length - 1];
@@ -126,7 +142,7 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
   const abrir = (chave: string) => {
     const a = assuntos.get(chave);
     if (!a) return;
-    navigate(a.tipo === 'disciplina' ? `/conteudo?disciplina_id=${a.id}` : `/conteudo?topic_id=${a.topicoId ?? a.id}`);
+    navigate(`/cerebro/assunto/${a.tipo}/${a.id}`);
   };
 
   const chips = (nota: StudyNote) => {
@@ -290,6 +306,8 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
     marcadores,
     reprocessar,
     lista,
+    dicionario,
+    editada,
     dialogo,
     criar,
     desfazer,
