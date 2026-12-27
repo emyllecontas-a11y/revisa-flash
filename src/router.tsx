@@ -1,3 +1,4 @@
+import { AssistenteProvider } from "@/contexts/AssistenteContext";
 import type { ComponentType } from "react";
 import { createBrowserRouter, Navigate, Outlet } from "react-router-dom";
 import { AuthenticateWithRedirectCallback, SignIn } from "@clerk/react";
@@ -56,11 +57,11 @@ function TelaCarregando() {
 // Moldura de todas as telas: além da tela atual, mantém o cartão flutuante da sessão de estudo.
 function RaizComCartao() {
   return (
-    <>
+    <AssistenteProvider>
       <Outlet />
       <FloatingSessionCard />
       <CheckinPromptDialog />
-    </>
+    </AssistenteProvider>
   );
 }
 

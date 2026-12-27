@@ -8,7 +8,8 @@ import { useStudy } from "@/contexts/StudyContext";
 import { getDb } from "@/lib/db";
 import { supabase, getSupabaseWithToken } from "@/lib/supabaseClient";
 import { concluirRevisaoTopico } from "@/services/revisaoService";
-import { atrasadasPorItem, semRepetidas } from "@/utils/reagendarRevisoes";
+import { separarRevisoes } from "@/services/resumoDoDiaService";
+import { semRepetidas } from "@/utils/reagendarRevisoes";
 import {
   concluirRevisaoSubtopico,
 } from "@/services/subtopicService";
@@ -276,14 +277,8 @@ export default function CalendarioPage() {
       .sort((a, b) => a.review_level - b.review_level);
   }, [todasRevisoes, dataSelecionada]);
 
-  const revisoesAtrasadas = useMemo(
-    () => atrasadasPorItem(todasRevisoes, r => r.itemId),
-    [todasRevisoes],
-  );
-
+  const { atrasadas: revisoesAtrasadas, deHoje: revisoesHoje } = separarRevisoes(todasRevisoes, r => r.itemId);
   const hojeChave = isoToDateKey(new Date().toISOString());
-  const revisoesHoje = semRepetidas(todasRevisoes, r => r.itemId)
-    .filter(r => isoToDateKey(r.nextReviewDate) === hojeChave);
 
   const itemRevisao = (rev: RevisaoUnificada, atrasada = false) => (
     <li key={`${rev.kind}-${rev.id}`}>

@@ -8,6 +8,7 @@ import { useToast } from "@/hooks/useToast";
 import { useDataEstudo } from "@/components/study-plan/useDataEstudo";
 import { mensagemConteudo } from "@/utils/avisoConteudo";
 import { localDateStr } from "@/utils/date";
+import { aulasDoDia, revisoesConcluidasNoDia } from "@/services/resumoDoDiaService";
 import type { StudyPlanEvent } from "@/types/study-plan";
 
 interface Props<T> {
@@ -31,13 +32,8 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
   const [salvando, setSalvando] = useState(false);
   const [limite, setLimite] = useState(lerLimite);
 
-  const dia = weekSchedule?.days.find((d) => d.date === hojeStr);
-  const aulas = dia
-    ? [...dia.morning, ...dia.afternoon, ...dia.evening].filter((e) => e.activityType !== "break")
-    : [];
-  const concluidasHoje = listarRegistros().filter(
-    (r) => r.chave.startsWith("rev:") && localDateStr(new Date(r.quando)) === hojeStr,
-  );
+  const aulas = aulasDoDia(weekSchedule, hojeStr);
+  const concluidasHoje = revisoesConcluidasNoDia(listarRegistros(), hojeStr);
   const cota = cotaAtrasadas(limite, deHoje.length, concluidasHoje.length, atrasadas.length);
 
   const executar = async (acao: () => Promise<string>) => {

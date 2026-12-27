@@ -25,6 +25,8 @@ import { useComunidadeBadge } from "@/hooks/useComunidadeBadge";
 import { useSincronizarAtalhosMesa } from "@/hooks/useSincronizarAtalhosMesa";
 import { useSincronizarQuestoes } from "@/hooks/useSincronizarQuestoes";
 import { NotificacoesBell } from "@/components/NotificacoesBell";
+import { BotaoAssistente } from "@/components/assistente/BotaoAssistente";
+import { useAssistente } from "@/contexts/AssistenteContext";
 import { UserAvatar } from "@/components/ui/UserAvatar"; 
 import { NewOnboarding } from "@/components/NewOnboarding";
 import { GuidedTour } from "@/components/GuidedTour";
@@ -109,6 +111,7 @@ function AppShellInner({
   const confirmDialog = useConfirm();
 
   const { user, isLoaded } = useAppUser();
+  const assistente = useAssistente();
   // Teclas dos botões da mesa digitalizadora: valem em todos os aparelhos da conta
   useSincronizarAtalhosMesa(user?.id);
   // Favoritas e tamanho da letra das questões: valem em todos os aparelhos da conta
@@ -529,6 +532,7 @@ function AppShellInner({
 
               <div className="flex items-center gap-2 sm:gap-3">
                 <NotificacoesBell userId={user?.id} />
+                {assistente.disponivel && <BotaoAssistente aberto={assistente.aberto} onClick={assistente.alternar} />}
                 <button
                   onClick={() => performSync(true)}
                   disabled={isSyncing}

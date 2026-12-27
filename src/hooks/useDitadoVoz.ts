@@ -73,6 +73,8 @@ interface OpcoesDitado {
    */
   onFim?: () => void;
   idioma?: string;
+  /** "comando" ouve uma frase e para. */
+  modo?: "continuo" | "comando";
 }
 
 /** Quantas sessões seguidas sem fala (cerca de 5-8 s cada) até o ditado desistir sozinho. */
@@ -80,7 +82,7 @@ const MAX_SESSOES_SEM_FALA = 5;
 /** Espera curta antes de reabrir a escuta quando o navegador a encerra sozinho. */
 const REINICIO_MS = 30;
 
-export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: OpcoesDitado) {
+export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR", modo = "continuo" }: OpcoesDitado) {
   const [ouvindo, setOuvindo] = useState(false);
   const [suportado, setSuportado] = useState(false);
 
@@ -140,7 +142,7 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
     const rec = new Ctor();
     rec.lang = idioma;
     rec.interimResults = true;
-    rec.continuous = !ehAndroid();
+    rec.continuous = modo !== "comando" && !ehAndroid();
     rec.maxAlternatives = 1;
     finalSessaoRef.current = "";
     parcialSessaoRef.current = "";
@@ -176,7 +178,7 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
       // Não é erro de verdade: a sessão termina e o onend abaixo reabre a escuta.
       if (e.error === "no-speech") return;
       // Falha de rede passageira: tenta de novo (até 3 vezes seguidas) antes de desistir.
-      if (e.error === "network" && errosRedeRef.current < 3) {
+      if (modo !== "comando" && e.error === "network" && errosRedeRef.current < 3) {
         errosRedeRef.current += 1;
         erroDeRedeNaSessao = true;
         return;
@@ -200,6 +202,8 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR" }: Opcoe
       if (finalAcumuladoRef.current) {
         onTextoRef.current({ final: finalAcumuladoRef.current, parcial: "" });
       }
+
+      if (modo === "comando") querOuvirRef.current = false;
 
       if (querOuvirRef.current) {
         // O navegador encerrou sozinho (silêncio/tempo máximo): continua ouvindo.
