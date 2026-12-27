@@ -234,7 +234,7 @@ export default function ConteudoPage() {
       topicsData.sort((a, b) => (a.order || 0) - (b.order || 0));
       setTopicos(topicsData);
 
-      const revisoesResult = await db.revisoes.find({ selector: { user_id: userId } }).exec();
+      const revisoesResult = await db.revisoes.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec();
       setRevisoes(revisoesResult.map((doc: any) => doc.toJSON()));
 
     } catch (error) {
@@ -722,10 +722,14 @@ export default function ConteudoPage() {
 
       const topics = await db.topics.find({ selector: { discipline_id: id } }).exec();
       const topicIds = topics.map(t => t.id);
+      const revisaoIds: string[] = [];
       for (const t of topics) {
         await t.patch({ isDeleted: true, isdeleted: true, updated_at: now });
-        const revisoesTopico = await db.revisoes.find({ selector: { topico_id: t.id } }).exec();
-        for (const r of revisoesTopico) await r.remove();
+        const revisoesTopico = await db.revisoes.find({ selector: { topico_id: t.id, isDeleted: { $ne: true } } }).exec();
+        for (const r of revisoesTopico) {
+          await r.patch({ isDeleted: true, updated_at: now });
+          revisaoIds.push(r.id);
+        }
       }
 
       // As duas colunas vão juntas: o app esconde pela isDeleted.
@@ -733,6 +737,7 @@ export default function ConteudoPage() {
       const excluido = { isDeleted: true, isdeleted: true, updated_at: now };
       await enviarOuEnfileirar('disciplines', 'update', [{ id, ...excluido }]);
       await enviarOuEnfileirar('topics', 'update', topicIds.map((tid) => ({ id: tid, ...excluido })));
+      await enviarOuEnfileirar('revisoes', 'update', revisaoIds.map((rid) => ({ id: rid, isDeleted: true, updated_at: now })));
 
       try {
         const supabaseClient = await getSupabaseWithToken();
@@ -774,20 +779,12 @@ export default function ConteudoPage() {
       const doc = await db.topics.findOne({ selector: { id } }).exec();
       if (doc) {
         await doc.patch({ isDeleted: true, isdeleted: true, updated_at: now });
-        const revisoesTopico = await db.revisoes.find({ selector: { topico_id: id } }).exec();
-        for (const r of revisoesTopico) await r.remove();
+        const revisoesTopico = await db.revisoes.find({ selector: { topico_id: id, isDeleted: { $ne: true } } }).exec();
+        for (const r of revisoesTopico) await r.patch({ isDeleted: true, updated_at: now });
 
         await enviarOuEnfileirar('topics', 'update', [{ id, isDeleted: true, isdeleted: true, updated_at: now }]);
 
-        for (const r of revisoesTopico) {
-          try {
-            const supabaseClient = await getSupabaseWithToken();
-            const { error } = await supabaseClient.from('revisoes').delete().eq('id', r.id);
-            if (error) throw error;
-          } catch {
-            await enqueueOperation('delete', 'revisoes', { id: r.id });
-          }
-        }
+        await enviarOuEnfileirar('revisoes', 'update', revisoesTopico.map((r) => ({ id: r.id, isDeleted: true, updated_at: now })));
 
         if (selectedTopicId === id) {
           setSelectedTopicId(null);
@@ -808,7 +805,7 @@ export default function ConteudoPage() {
     if (!userId) return;
     try {
       const db = await getDb();
-      const existingDocs = await db.revisoes.find({ selector: { user_id: userId, topico_id: topicoId } }).exec();
+      const existingDocs = await db.revisoes.find({ selector: { user_id: userId, topico_id: topicoId, isDeleted: { $ne: true } } }).exec();
       const existingRevisoes = existingDocs.map((doc: any) => doc.toJSON());
 
       const novasRevisoes = gerenciarRevisao(topicoId, topicoNome, disciplinaNome, novoStatus, existingRevisoes);
@@ -816,8 +813,9 @@ export default function ConteudoPage() {
       const novosIds = novasRevisoes.map(r => r.id);
       for (const doc of existingDocs) {
         if (!novosIds.includes(doc.id)) {
-          await doc.remove();
-          await enqueueOperation('delete', 'revisoes', { id: doc.id });
+          const excluida = { isDeleted: true, updated_at: new Date().toISOString() };
+          await doc.patch(excluida);
+          await enqueueOperation('update', 'revisoes', { id: doc.id, ...excluida });
         }
       }
 

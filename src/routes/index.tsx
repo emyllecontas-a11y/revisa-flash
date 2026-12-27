@@ -169,7 +169,7 @@ export default function DashboardPage() {
           const db = await getDb();
           const hojeStr = localDateStr();
           const revisoesResult = await db.revisoes.find({
-            selector: { user_id: clerkUserId }
+            selector: { user_id: clerkUserId, isDeleted: { $ne: true } }
           }).exec();
           const todas = [
             ...revisoesResult.map((doc: any) => doc.toJSON()).map((r: any) => ({ ...r, itemId: `t:${r.topico_id}` })),

@@ -89,13 +89,8 @@ export async function desfazer(chave: string): Promise<'ok' | 'nada' | 'mudou'> 
     const atual = await buscar(m);
     const { tabela, id, antes } = m;
     if (!antes) {
-      if (tabela === 'revisoes') {
-        await atual?.remove();
-        operacoes.push({ tipo: 'delete', tabela, dados: { id } });
-      } else {
-        await atual?.patch({ isDeleted: true, updated_at: agora });
-        operacoes.push({ tipo: 'update', tabela, dados: { id, isDeleted: true, updated_at: agora } });
-      }
+      await atual?.patch({ isDeleted: true, updated_at: agora });
+      operacoes.push({ tipo: 'update', tabela, dados: { id, isDeleted: true, updated_at: agora } });
     } else if (!atual) {
       const linha = { ...antes, updated_at: agora };
       await db[tabela].upsert(linha);

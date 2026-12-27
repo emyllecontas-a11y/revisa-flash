@@ -57,7 +57,7 @@ export async function updateTopicStatusAndRevisions(
     let existingRevisoes: any[] = [];
     try {
       const existingDocs = await db.revisoes.find({
-        selector: { user_id: userId, topico_id: topicId },
+        selector: { user_id: userId, topico_id: topicId, isDeleted: { $ne: true } },
       }).exec();
       existingRevisoes = existingDocs.map((d: any) => d.toJSON());
     } catch (findError) {
@@ -78,11 +78,11 @@ export async function updateTopicStatusAndRevisions(
     // Remover revisões antigas que não estão mais na lista (local)
     const novosIds = novasRevisoes.map((r: any) => r.id);
     const existingDocs = await db.revisoes.find({
-      selector: { user_id: userId, topico_id: topicId },
+      selector: { user_id: userId, topico_id: topicId, isDeleted: { $ne: true } },
     }).exec();
     for (const doc of existingDocs) {
       if (!novosIds.includes(doc.id)) {
-        await doc.remove();
+        await doc.patch({ isDeleted: true, updated_at: now });
         console.log(`🗑️ [topicService] Revisão ${doc.id} removida localmente.`);
       }
     }
@@ -151,7 +151,7 @@ export async function updateTopicStatusAndRevisions(
       operacoes.push({ tipo: jaExiste ? 'update' : 'create', tabela: 'revisoes', dados });
     }
     for (const doc of existingDocs) {
-      if (!novosIds.includes(doc.id)) operacoes.push({ tipo: 'delete', tabela: 'revisoes', dados: { id: doc.id } });
+      if (!novosIds.includes(doc.id)) operacoes.push({ tipo: 'update', tabela: 'revisoes', dados: { id: doc.id, isDeleted: true, updated_at: now } });
     }
     await enviar(operacoes);
 

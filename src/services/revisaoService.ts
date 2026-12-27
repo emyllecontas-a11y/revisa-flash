@@ -38,11 +38,11 @@ export async function concluirRevisaoTopico(revisaoId: string, userId: string) {
   if (!doc) return null;
 
   const revisao = doc.toJSON() as any;
-  if (revisao.completedAt) return null;
+  if (revisao.completedAt || revisao.isDeleted) return null;
 
   const agora = new Date();
   const now = agora.toISOString();
-  const docs = await db.revisoes.find({ selector: { user_id: userId, topico_id: revisao.topico_id } }).exec();
+  const docs = await db.revisoes.find({ selector: { user_id: userId, topico_id: revisao.topico_id, isDeleted: { $ne: true } } }).exec();
   const plano = planejarConclusao(docs.map((d: any) => d.toJSON()), revisaoId, agora);
   const porId = new Map<string, any>(docs.map((d: any) => [d.id, d]));
   const operacoes: Operacao[] = [];
@@ -60,8 +60,10 @@ export async function concluirRevisaoTopico(revisaoId: string, userId: string) {
   }
 
   for (const id of plano.remover) {
-    await porId.get(id)?.remove();
-    operacoes.push({ tipo: 'delete', tabela: 'revisoes', dados: { id } });
+    // Marca em vez de apagar, para os outros navegadores ficarem sabendo
+    const excluida = { isDeleted: true, updated_at: now };
+    await porId.get(id)?.incrementalPatch(excluida);
+    operacoes.push({ tipo: 'update', tabela: 'revisoes', dados: { id, ...excluida } });
   }
 
   if (plano.criar) {

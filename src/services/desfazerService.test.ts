@@ -35,10 +35,10 @@ beforeEach(() => {
 });
 
 describe('desfazer', () => {
-  it('reabre a revisão e apaga a que foi criada', async () => {
+  it('reabre a revisão e marca como excluída a que foi criada', async () => {
     await concluir();
     expect(await desfazer('rev:a')).toBe('ok');
-    expect([...linhas.keys()]).toEqual(['a']);
+    expect(linhas.get('b').isDeleted).toBe(true);
     expect(linhas.get('a').completedAt).toBeNull();
   });
   it('não mexe em nada se houve mudança depois', async () => {

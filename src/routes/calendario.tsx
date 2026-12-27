@@ -120,7 +120,7 @@ export default function CalendarioPage() {
     if (!userId) return;
     try {
       const db = await getDb();
-      const result = await db.revisoes.find({ selector: { user_id: userId } }).exec();
+      const result = await db.revisoes.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec();
       setRevisoes(result.map((doc: any) => doc.toJSON()));
     } catch (error) { console.error('Erro ao carregar revisões:', error); }
   }, [userId]);
