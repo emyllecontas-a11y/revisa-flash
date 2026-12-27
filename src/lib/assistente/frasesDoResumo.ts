@@ -8,7 +8,7 @@ export function saudacao(agora: Date): string {
 }
 
 export function nadaPendente(r: ResumoDoDia): boolean {
-  return !r.revisoesHoje && !r.revisoesAtrasadas && !r.aulasHoje && !r.conteudosAtrasados;
+  return !r.revisoesHoje && !r.revisoesAtrasadas && !r.aulasHoje && !r.conteudosAtrasados && !r.tarefas;
 }
 
 export function fraseDoResumo(r: ResumoDoDia, agora: Date): string {
@@ -18,6 +18,7 @@ export function fraseDoResumo(r: ResumoDoDia, agora: Date): string {
   if (r.revisoesAtrasadas) partes.push(plural(r.revisoesAtrasadas, 'revisão atrasada', 'revisões atrasadas'));
   if (r.aulasHoje) partes.push(plural(r.aulasHoje, 'aula programada', 'aulas programadas'));
   if (r.conteudosAtrasados) partes.push(plural(r.conteudosAtrasados, 'conteúdo atrasado', 'conteúdos atrasados'));
+  if (r.tarefas) partes.push(plural(r.tarefas, 'tarefa das anotações', 'tarefas das anotações'));
   const ultima = partes.pop()!;
   const lista = partes.length ? `${partes.join(', ')} e ${ultima}` : ultima;
   const cota =

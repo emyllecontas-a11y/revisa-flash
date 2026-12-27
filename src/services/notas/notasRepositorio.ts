@@ -32,11 +32,25 @@ export async function criarNota(userId: string, dia: string, ordem: number, vinc
   return nota.id;
 }
 
-export async function alterarNota(userId: string, id: string, mudancas: Partial<StudyNote>): Promise<void> {
+export type Mudancas = Partial<StudyNote> | ((atual: StudyNote) => Partial<StudyNote>);
+
+export async function lerNota(userId: string, id: string): Promise<StudyNote | null> {
+  const doc = await (await colecao()).findOne(id).exec();
+  return doc && doc.user_id === userId && !doc.is_deleted ? (doc.toMutableJSON() as StudyNote) : null;
+}
+
+export async function observarNotas(userId: string, aoMudar: (notas: StudyNote[]) => void) {
+  const sub = (await colecao())
+    .find({ selector: { user_id: userId } })
+    .$.subscribe((docs: any[]) => aoMudar(docs.map((d) => d.toMutableJSON() as StudyNote).filter((n) => !n.is_deleted)));
+  return () => sub.unsubscribe();
+}
+
+export async function alterarNota(userId: string, id: string, mudancas: Mudancas): Promise<void> {
   const doc = await (await colecao()).findOne(id).exec();
   if (!doc || doc.user_id !== userId) return;
   await doc.incrementalModify((d: StudyNote) => ({
-    ...d, ...mudancas, updated_at: new Date().toISOString(), pendente: true, rev_local: (d.rev_local ?? 0) + 1,
+    ...d, ...(typeof mudancas === 'function' ? mudancas(d) : mudancas), updated_at: new Date().toISOString(), pendente: true, rev_local: (d.rev_local ?? 0) + 1,
   }));
   agendarSync(userId);
 }

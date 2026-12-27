@@ -4,6 +4,8 @@ import { generateWeekSchedule, type GenerateWeekScheduleInput, type WeekSchedule
 import { listarAtrasadas } from '@/utils/atividadeAtrasada';
 import { cotaAtrasadas, lerLimite } from '@/utils/limiteRevisoes';
 import { localDateStr } from '@/utils/date';
+import { tarefasDoDia } from '@/lib/notas/marcadores';
+import type { StudyNote } from '@/services/notas/tipos';
 
 export function separarRevisoes<T extends RevisaoBase>(lista: T[], chave: (r: T) => string, agora = new Date()) {
   const hoje = localDateStr(agora);
@@ -28,6 +30,7 @@ export interface DadosResumo {
   plano: Omit<GenerateWeekScheduleInput, 'weekStart'>;
   limite: number;
   concluidasHoje: number;
+  notas?: StudyNote[];
 }
 
 export interface ResumoDoDia {
@@ -36,6 +39,7 @@ export interface ResumoDoDia {
   cota: number;
   aulasHoje: number;
   conteudosAtrasados: number;
+  tarefas: number;
   proximas: { horario: string; nome: string }[];
 }
 
@@ -55,6 +59,7 @@ export function montarResumoDoDia(dados: DadosResumo, agora = new Date()): Resum
     cota: cotaAtrasadas(dados.limite, deHoje.length, dados.concluidasHoje, atrasadas.length),
     aulasHoje: aulas.length,
     conteudosAtrasados: listarAtrasadas(dados.plano, inicios[0] ?? null, agora).length,
+    tarefas: tarefasDoDia(dados.notas ?? [], localDateStr(agora)).length,
     proximas: aulas
       .filter((e) => e.status === 'pending')
       .sort((a, b) => a.startTime.localeCompare(b.startTime))
@@ -90,7 +95,10 @@ export async function carregarDadosResumo(userId: string, agora = new Date()): P
       ler('topics'),
       ler('study_daily_lessons'),
     ]);
+  // As anotações usam is_deleted (e não isDeleted); tarefasDoDia descarta as excluídas
+  const notas = await ler('study_notes', true);
   return {
+      notas,
       revisoes,
       revisoesSub,
       plano: {

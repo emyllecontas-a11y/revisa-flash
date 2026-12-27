@@ -2,16 +2,21 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { useErrors } from '@/contexts/ErrorContext';
+import { alternarMarcador, assuntoDaNota, type Marcador } from '@/lib/notas/marcadores';
+import { enviarAoCaderno } from '@/services/notas/enviarAoCaderno';
 import { useContextoAtual } from '@/contexts/ContextoEstudoContext';
 import { atualizarVinculos, chaveVinculo, reconhecer, type Assunto } from '@/lib/notas/reconhecerAssuntos';
 import { observarDicionario } from '@/services/notas/dicionarioDeAssuntos';
-import { alterarNota, alterarVinculos, criarNota, observarDia } from '@/services/notas/notasRepositorio';
+import { alterarNota, alterarVinculos, criarNota, lerNota, observarDia, type Mudancas } from '@/services/notas/notasRepositorio';
 import { agendarSync, lerEstadoSync, ouvirEstadoSync } from '@/services/notas/notasSync';
 import type { StudyNote } from '@/services/notas/tipos';
 import { localDateStr } from '@/utils/date';
 import { BlocoDoDiario } from './BlocoDoDiario';
 import { ChipsDeVinculo } from './ChipsDeVinculo';
+import { BotoesDeMarcador } from './BotoesDeMarcador';
 import { ConflitoVersoes } from './ConflitoVersoes';
+import { EnviarAoCadernoDialog } from './EnviarAoCadernoDialog';
 import { SeletorDeAssunto } from './SeletorDeAssunto';
 
 export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown) => void, aoExcluir: (id: string) => void, aoCriar?: () => void) {
@@ -23,6 +28,10 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
   const navigate = useNavigate();
   const contexto = useContextoAtual(userId);
   const criando = useRef(false);
+  const { addError } = useErrors();
+  const [paraCaderno, setParaCaderno] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [erroDeEnvio, setErroDeEnvio] = useState<string>();
   const dic = useRef<Assunto[] | null>(null);
   const falhar = useRef(aoFalhar);
   falhar.current = aoFalhar;
@@ -47,7 +56,7 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
 
   const falhou = useCallback((e: unknown) => falhar.current(e), []);
   const alterar = useCallback(
-    (id: string, mudancas: Partial<StudyNote>) => alterarNota(userId, id, mudancas).catch(falhou),
+    (id: string, mudancas: Mudancas) => alterarNota(userId, id, mudancas).catch(falhou),
     [userId, falhou],
   );
   const reprocessar = useCallback(
@@ -164,6 +173,64 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
     );
   };
 
+  const marcadores = (nota: StudyNote) => (
+    <BotoesDeMarcador
+      ativos={nota.marcadores as Marcador[]}
+      onAlternar={(m) => void alterar(nota.id, (n) => alternarMarcador(n, m))}
+      duvidaResolvida={!!nota.duvida_resolvida_em}
+      onResolverDuvida={() => void alterar(nota.id, { duvida_resolvida_em: new Date().toISOString() })}
+      onReabrirDuvida={() => void alterar(nota.id, { duvida_resolvida_em: null })}
+      noCaderno={!!nota.erro_id}
+      onEnviarAoCaderno={() => {
+        setErroDeEnvio(undefined);
+        setParaCaderno(nota.id);
+      }}
+      prazo={nota.tarefa_prazo}
+      onPrazo={(prazo) => void alterar(nota.id, { tarefa_prazo: prazo })}
+      tarefaFeita={!!nota.tarefa_feita_em}
+      onAlternarFeita={() =>
+        void alterar(nota.id, (n) => ({ tarefa_feita_em: n.tarefa_feita_em ? null : new Date().toISOString() }))
+      }
+    />
+  );
+
+  const notaDoDialogo = lista.find((n) => n.id === paraCaderno);
+  const assunto = notaDoDialogo ? assuntoDaNota(notaDoDialogo, dicionario ?? []) : {};
+  const dialogo = (
+    <EnviarAoCadernoDialog
+      aberto={!!notaDoDialogo}
+      perguntaInicial={notaDoDialogo?.texto ?? ''}
+      disciplina={assunto.disciplina}
+      topico={assunto.topico}
+      salvando={enviando}
+      erro={erroDeEnvio}
+      onCancelar={() => setParaCaderno(null)}
+      onEnviar={async (dados) => {
+        if (!paraCaderno) return;
+        if (!dados.pergunta.trim()) return setErroDeEnvio('Preencha a pergunta.');
+        setEnviando(true);
+        setErroDeEnvio(undefined);
+        try {
+          await enviarAoCaderno(
+            paraCaderno,
+            { ...dados, disciplinaId: assunto.disciplinaId, topico: assunto.topico },
+            {
+              ler: (id) => lerNota(userId, id),
+              criarErro: addError,
+              marcar: (id, erroId) => alterarNota(userId, id, { erro_id: erroId }),
+            },
+          );
+          setParaCaderno(null);
+          toast.success('Enviado ao Caderno de Erros');
+        } catch {
+          setErroDeEnvio('Não foi possível enviar. Tente de novo.');
+        } finally {
+          setEnviando(false);
+        }
+      }}
+    />
+  );
+
   /** Lista de elementos (e não um componente) para as telas saberem se está vazia. */
   const blocos = (mostrar: (n: StudyNote) => boolean = () => true) => {
     // Uma cópia em conflito aparece junto do original, no lugar dele
@@ -199,6 +266,7 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
           criarDepois={() => void criar(nota.id)}
           excluir={() => excluir(nota.id)}
           vinculos={chips(nota)}
+          marcadores={marcadores(nota)}
         />
       );
     });
@@ -218,6 +286,8 @@ export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown
     sincronizacao,
     avisoPendente: pendente && sync === 'falhou',
     blocos,
+    lista,
+    dialogo,
     criar,
     desfazer,
     avisarExclusao: (id: string) => toast('Anotação excluída', { action: { label: 'Desfazer', onClick: () => desfazer(id) } }),

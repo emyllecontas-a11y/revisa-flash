@@ -11,7 +11,7 @@ const assuntos = {
 };
 const fontes = {
   assuntos: async () => assuntos,
-  resumo: async () => ({ revisoesAtrasadas: 0, revisoesHoje: 1, cota: 0, aulasHoje: 0, conteudosAtrasados: 0, proximas: [] }),
+  resumo: async () => ({ revisoesAtrasadas: 0, revisoesHoje: 1, cota: 0, aulasHoje: 0, conteudosAtrasados: 0, tarefas: 0, proximas: [] }),
 };
 const rodar = (frase: string) => executarIntencao(frase, 'u', fontes);
 

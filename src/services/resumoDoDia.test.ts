@@ -52,3 +52,12 @@ describe('interpretarComando', () => {
     ['qual é a capital da França', 'desconhecida'],
   ])('%s', (frase, esperado) => expect(interpretarComando(frase)).toBe(esperado));
 });
+
+describe('tarefas das anotações no resumo', () => {
+  it('conta só as abertas sem prazo ou até hoje', () => {
+    const t = (id: string, extra: object) =>
+      ({ id, dia: '2026-01-01', texto: 'x', marcadores: ['tarefa'], is_deleted: false, tarefa_prazo: null, tarefa_feita_em: null, ...extra }) as any;
+    const r = montarResumoDoDia(base({ notas: [t('a', {}), t('b', { tarefa_prazo: '2999-01-01' }), t('c', { tarefa_feita_em: 'a' })] }), agora);
+    expect(r.tarefas).toBe(1);
+  });
+});

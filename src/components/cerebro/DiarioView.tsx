@@ -39,6 +39,8 @@ export interface DiarioViewProps {
   onNovoBloco: () => void;
   onDesfazer: () => void;
   children: ReactNode;
+  filtros?: ReactNode;
+  semResultadoDoFiltro?: boolean;
 }
 
 const SINCRONIZACOES: Record<
@@ -84,6 +86,8 @@ export function DiarioView({
   onNovoBloco,
   onDesfazer,
   children,
+  filtros,
+  semResultadoDoFiltro = false,
 }: DiarioViewProps) {
   const blocos = Children.toArray(children);
   const estadoSincronizacao = SINCRONIZACOES[sincronizacao];
@@ -187,6 +191,7 @@ export function DiarioView({
             Nova anotação
           </Button>
         </div>
+        {filtros != null && <div className="mt-4">{filtros}</div>}
       </header>
 
       <div className="space-y-4 p-6">
@@ -263,6 +268,16 @@ export function DiarioView({
               </h2>
               <p className="mt-1 text-sm leading-relaxed text-foreground/70">{erro}</p>
             </div>
+          </div>
+        ) : semResultadoDoFiltro ? (
+          <div className="flex min-h-72 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background/35 px-6 py-12 text-center" role="status">
+            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+              <SearchX className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <h2 className="mt-4 font-display text-lg font-semibold">Nenhuma anotação com este filtro</h2>
+            <p className="mt-1 max-w-md text-sm leading-relaxed text-foreground/55">
+              Experimente outro marcador ou mostre as resolvidas e feitas.
+            </p>
           </div>
         ) : blocos.length === 0 ? (
           <div className="flex min-h-72 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-background/35 px-6 py-12 text-center">

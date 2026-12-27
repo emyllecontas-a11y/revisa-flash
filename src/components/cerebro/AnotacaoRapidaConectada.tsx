@@ -54,6 +54,7 @@ export function AnotacaoRapidaConectada({ userId, onFechar }: { userId: string; 
   const espaco = useEspacoInferior();
 
   return (
+    <>
     <AnotacaoRapida
       aberta
       onFechar={onFechar}
@@ -70,5 +71,7 @@ export function AnotacaoRapidaConectada({ userId, onFechar }: { userId: string; 
     >
       {notas.blocos()}
     </AnotacaoRapida>
+    {notas.dialogo}
+    </>
   );
 }

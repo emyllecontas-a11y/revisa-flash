@@ -21,6 +21,7 @@ export interface BlocoAnotacaoProps {
   onExcluir: () => void;
   ditado?: ReactNode;
   vinculos?: ReactNode;
+  marcadores?: ReactNode;
   placeholder?: string;
   rotulo?: string;
 }
@@ -46,6 +47,7 @@ export const BlocoAnotacao = forwardRef<HTMLTextAreaElement, BlocoAnotacaoProps>
       onExcluir,
       ditado,
       vinculos,
+      marcadores,
       placeholder = "Escreva livremente...",
       rotulo = "Anotação",
     },
@@ -87,6 +89,7 @@ export const BlocoAnotacao = forwardRef<HTMLTextAreaElement, BlocoAnotacaoProps>
         </div>
 
         {vinculos != null && <div className="px-5 pb-3">{vinculos}</div>}
+        {marcadores != null && <div className="px-5 pb-3">{marcadores}</div>}
 
         <footer className="flex min-h-12 items-center justify-between gap-3 border-t border-border/70 px-3 py-2">
           <div className="flex min-h-8 items-center" aria-label="Controle de ditado">

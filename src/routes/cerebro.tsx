@@ -3,6 +3,8 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/app-shell';
 import { DiarioView, type SincronizacaoDiario } from '@/components/cerebro/DiarioView';
 import { useAppUser } from '@/contexts/UserContext';
+import { FiltrosDeMarcador } from '@/components/cerebro/FiltrosDeMarcador';
+import { contarMarcadores, passaNoFiltro, type Marcador } from '@/lib/notas/marcadores';
 import { useNotasDoDia } from '@/components/cerebro/useNotasDoDia';
 import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
 import { localDateStr, parseLocalDate } from '@/utils/date';
@@ -26,13 +28,18 @@ function Diario({ userId, dia, irPara }: { userId: string; dia: string; irPara: 
   const [cheio, setCheio] = useState(false);
   const [busca, setBusca] = useState('');
   const [excluida, setExcluida] = useState<string | null>(null);
+  const [filtros, setFiltros] = useState<Marcador[]>([]);
+  const [concluidas, setConcluidas] = useState(false);
 
   const falhou = useCallback((e: unknown) => {
     if (/quota/i.test(String((e as Error)?.name) + String((e as Error)?.message))) setCheio(true);
     else setErro('Não foi possível salvar. Copie o texto antes de sair.');
   }, []);
 
-  const notas = useNotasDoDia(userId, dia, falhou, setExcluida, () => setBusca(''));
+  const notas = useNotasDoDia(userId, dia, falhou, setExcluida, () => {
+    setBusca('');
+    setFiltros([]);
+  });
   const termo = busca.trim().toLocaleLowerCase('pt-BR');
 
   const mudarDia = (passo: number) => {
@@ -40,8 +47,24 @@ function Diario({ userId, dia, irPara }: { userId: string; dia: string; irPara: 
     irPara(localDateStr(new Date(d.getFullYear(), d.getMonth(), d.getDate() + passo)));
   };
 
+  const blocos = notas.blocos(
+    (n) => n.texto.toLocaleLowerCase('pt-BR').includes(termo) && passaNoFiltro(n, filtros, concluidas),
+  );
+
   return (
+    <>
     <DiarioView
+      filtros={
+        <FiltrosDeMarcador
+          selecionados={filtros}
+          contagens={contarMarcadores(notas.lista, concluidas)}
+          mostrarConcluidas={concluidas}
+          onAlternar={(m) => setFiltros((f) => (f.includes(m) ? f.filter((x) => x !== m) : [...f, m]))}
+          onTodas={() => setFiltros([])}
+          onMostrarConcluidas={setConcluidas}
+        />
+      }
+      semResultadoDoFiltro={filtros.length > 0 && notas.lista.length > 0 && blocos.length === 0}
       dia={dia}
       tituloData={parseLocalDate(dia).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
       busca={busca}
@@ -62,7 +85,9 @@ function Diario({ userId, dia, irPara }: { userId: string; dia: string; irPara: 
       }}
     >
       {!notas.erroDeCarga && erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
-      {notas.blocos((n) => n.texto.toLocaleLowerCase('pt-BR').includes(termo))}
+      {blocos}
     </DiarioView>
+    {notas.dialogo}
+    </>
   );
 }

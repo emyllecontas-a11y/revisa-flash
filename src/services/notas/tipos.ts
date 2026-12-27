@@ -24,6 +24,10 @@ export interface StudyNote extends Sincronizavel {
   texto_ditado: string | null;
   origem: 'digitado' | 'voz';
   marcadores: string[];
+  duvida_resolvida_em: string | null;
+  tarefa_prazo: string | null;
+  tarefa_feita_em: string | null;
+  erro_id: string | null;
   vinculos: Vinculo[];
   vinculos_rejeitados: string[];
   conflito_de: string | null;

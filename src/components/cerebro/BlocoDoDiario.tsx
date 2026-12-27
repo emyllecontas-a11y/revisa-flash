@@ -12,9 +12,10 @@ interface Props {
   criarDepois: () => void;
   excluir: () => void;
   vinculos?: ReactNode;
+  marcadores?: ReactNode;
 }
 
-export function BlocoDoDiario({ nota, focar, aoFocar, salvar, criarDepois, excluir, vinculos }: Props) {
+export function BlocoDoDiario({ nota, focar, aoFocar, salvar, criarDepois, excluir, vinculos, marcadores }: Props) {
   const [valor, setValor] = useState(nota.texto);
   const campo = useRef<HTMLTextAreaElement>(null);
   const rascunho = useRef<string | null>(null); // texto ainda não gravado
@@ -59,6 +60,7 @@ export function BlocoDoDiario({ nota, focar, aoFocar, salvar, criarDepois, exclu
     <BlocoAnotacao
       ref={campo}
       vinculos={vinculos}
+      marcadores={marcadores}
       valor={valor}
       onChange={(e) => mudar(e.target.value)}
       onBlur={gravar}

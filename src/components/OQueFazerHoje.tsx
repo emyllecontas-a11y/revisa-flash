@@ -1,6 +1,9 @@
 // "O que fazer hoje": revisões atrasadas, revisões do dia, aulas de hoje e conteúdos atrasados.
+import { useRecursosDesktop } from "@/hooks/useRecursosDesktop";
+import { useTarefasDeHoje } from "@/components/cerebro/useTarefasDeHoje";
+import { TarefasDeHoje } from "@/components/cerebro/TarefasDeHoje";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, useNavigate } from "react-router-dom";
 import { desfazer, listarRegistros } from "@/services/desfazerService";
 import { cotaAtrasadas, lerLimite, salvarLimite } from "@/utils/limiteRevisoes";
 import { useWeekSchedule } from "@/hooks/useWeekSchedule";
@@ -86,6 +89,10 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
 
   const botao = "rounded-full border border-border px-3 py-1 text-xs font-medium disabled:opacity-50";
 
+  const desktop = useRecursosDesktop();
+  const navigate = useNavigate();
+  const tarefas = useTarefasDeHoje(userId, desktop);
+
   if (!userId) return null;
 
   return (
@@ -140,6 +147,13 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
           </ul>
         </>
       )}
+      <TarefasDeHoje
+        tarefas={tarefas.lista}
+        carregando={false}
+        onFeita={tarefas.concluir}
+        onAbrir={(id) => navigate(`/cerebro?dia=${tarefas.lista.find((t) => t.id === id)?.dia}`)}
+      />
+
       {conteudos.length > 0 && (
         <>
           <p data-atrasados className={titulo}>Conteúdos atrasados ({conteudos.length})</p>
@@ -173,7 +187,7 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
           </ul>
         </>
       )}
-      {!atrasadas.length && !deHoje.length && !aulas.length && !conteudos.length && (
+      {!atrasadas.length && !deHoje.length && !aulas.length && !conteudos.length && !tarefas.lista.length && (
         <p className="py-4 text-center text-sm text-foreground/45">Nada pendente para hoje.</p>
       )}
       {dialogo}
