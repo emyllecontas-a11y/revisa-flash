@@ -5,10 +5,10 @@ import { uid } from '@/utils/helpers';
 import { planejarConclusao } from '@/utils/reagendarRevisoes';
 import { enqueueOperation } from './queueService';
 
-type Operacao = { tipo: 'create' | 'update' | 'delete'; tabela: string; dados: any };
+export type Operacao = { tipo: 'create' | 'update' | 'delete'; tabela: string; dados: any };
 
 /** Envia direto ao Supabase; o que falhar vai para a fila offline. */
-async function enviar(operacoes: Operacao[]) {
+export async function enviar(operacoes: Operacao[]) {
   let cliente: any = null;
   try {
     cliente = await getSupabaseWithToken();

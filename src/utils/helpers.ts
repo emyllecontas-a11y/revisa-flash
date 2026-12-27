@@ -225,14 +225,17 @@ export const gerenciarRevisao = (
   const dataReferencia = dataBase || new Date();
   const now = dataReferencia.toISOString();
 
+  // No banco o nível é "review_level"; sem isto a D1 era duplicada e os níveis viravam 1
+  revisoesExistentes = revisoesExistentes.map((r: any) => ({ ...r, reviewLevel: r.reviewLevel ?? r.review_level ?? 1 }));
+
   // Se for "dominado", marcar todas como concluídas
   if (novoStatus === 'dominado') {
     return revisoesExistentes.map((r: any) => ({
       ...r,
       reviewLevel: r.reviewLevel || 5,
       nextReviewDate: null,
-      completedAt: now,
-      lastStudyDate: now
+      completedAt: r.completedAt || now,
+      lastStudyDate: r.lastStudyDate || now
     }));
   }
 
@@ -278,7 +281,12 @@ export const gerenciarRevisao = (
       };
     });
     console.log(`✅ ${novasRevisoes.length} revisões criadas para "${topicoNome}" (níveis 1 a 5) a partir de ${dataReferencia.toISOString()}`);
-    return novasRevisoes; // 🔥 Substitui todas as existentes
+    // Mantém o histórico concluído e cria só os níveis que faltam.
+    // Se os 5 já foram concluídos, é um ciclo novo: recomeça do zero.
+    const concluidas = revisoesExistentes.filter((r: any) => r.completedAt);
+    const niveisFeitos = new Set(concluidas.map((r: any) => r.reviewLevel));
+    if (niveisFeitos.size === 0 || niveisFeitos.size >= 5) return novasRevisoes;
+    return [...concluidas, ...novasRevisoes.filter((r) => !niveisFeitos.has(r.reviewLevel))];
   }
 
   // Fallback: retorna as existentes

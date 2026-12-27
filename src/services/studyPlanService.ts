@@ -2,6 +2,7 @@
 // Serviço base para o Plano de Estudos Inteligente (4 camadas)
 // Usa RxDB local (reativo via .subscribe()) e sincroniza com Supabase via enqueueOperation
 
+import { comDesfazer, desfazer } from './desfazerService';
 import { marcarMovida } from '@/utils/atividadeAtrasada';
 import type { StudyPlanEvent } from '@/types/study-plan';
 import { getDb } from '@/lib/db';
@@ -1242,7 +1243,7 @@ export interface ResultadoSincConteudo {
   /** Tópicos que mudaram de status (vazio quando nada foi alterado). */
   topicos: TopicoSincronizado[];
   /** Por que nada foi feito, quando for útil explicar para a usuária. */
-  motivo?: 'nao_e_teoria' | 'sem_topico' | 'varios_topicos' | 'ja_estava_adiantado' | 'erro';
+  motivo?: 'nao_e_teoria' | 'sem_topico' | 'varios_topicos' | 'ja_estava_adiantado' | 'erro' | 'revisoes_desfeitas' | 'revisoes_mantidas';
 }
 
 const ORDEM_STATUS_TOPICO: Record<string, number> = {
@@ -1259,6 +1260,9 @@ const ORDEM_STATUS_TOPICO: Record<string, number> = {
  * Nunca retrocede o status. Chamar de novo é seguro (idempotente).
  * Sem aulas por dia, só age se a disciplina tem UM único tópico no período (senão não dá para saber qual foi estudado).
  */
+const chaveDesfazer = (o: GeneratedOccurrenceInput) =>
+  `occ:${o.source_type ?? o.sourceType}|${o.source_id ?? o.sourceId}|${o.occurrence_date ?? o.date}`;
+
 export async function sincronizarConteudoAoMarcarFeita(
   userId: string,
   occurrence: GeneratedOccurrenceInput & { topicIds?: string[]; originalDate?: string | null },
@@ -1329,7 +1333,12 @@ export async function sincronizarConteudoAoMarcarFeita(
       continue;
     }
 
-    await updateTopicStatusAndRevisions(topicId, alvo, userId, dataEstudo);
+    await comDesfazer(
+      chaveDesfazer(occurrence),
+      String(topico.name ?? ''),
+      [{ tabela: 'topics', selector: { id: topicId } }, { tabela: 'revisoes', selector: { topico_id: topicId } }],
+      () => updateTopicStatusAndRevisions(topicId, alvo, userId, dataEstudo),
+    );
     alterados.push({ topicId, nome: String(topico.name ?? ''), status: alvo });
   }
 
@@ -1372,6 +1381,13 @@ export async function setOccurrenceStatus(
       onConteudo?.({ topicos: [], motivo: 'erro' });
     }
   } else if (sourceId && occDate) {
+    // Desmarcou: desfaz as revisões que o "Feita" tinha criado (se nada mudou depois)
+    try {
+      const r = await desfazer(chaveDesfazer(generatedOccurrence));
+      if (r !== 'nada') onConteudo?.({ topicos: [], motivo: r === 'ok' ? 'revisoes_desfeitas' : 'revisoes_mantidas' });
+    } catch (err) {
+      console.error('[setOccurrenceStatus] Falha ao desfazer as revisões:', err);
+    }
     // Saiu de "done" (para pending ou missed) → limpa só registro automático antigo, se existir
     await removeAutoStudyRecord(userId, sourceType, sourceId, occDate);
   }

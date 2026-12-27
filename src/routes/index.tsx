@@ -1,4 +1,6 @@
 // src/routes/index.tsx
+import { atrasadasPorItem, semRepetidas } from '@/utils/reagendarRevisoes';
+import { listarRevisoesSubtopico } from '@/services/subtopicService';
 import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AppShell } from "@/components/app-shell";
@@ -169,43 +171,26 @@ export default function DashboardPage() {
           const revisoesResult = await db.revisoes.find({
             selector: { user_id: clerkUserId }
           }).exec();
-          const revisoes = revisoesResult.map((doc: any) => doc.toJSON());
-
-          const atrasadas: ProximaRevisao[] = [];
-          const futuras: ProximaRevisao[] = [];
-
-          revisoes.forEach(r => {
-            if (!r.nextReviewDate || r.completedAt) return;
+          const todas = [
+            ...revisoesResult.map((doc: any) => doc.toJSON()).map((r: any) => ({ ...r, itemId: `t:${r.topico_id}` })),
+            ...(await listarRevisoesSubtopico(clerkUserId)).map((r) => ({ ...r, discipline: 'Subtópico', itemId: `s:${r.subtopico_id}` })),
+          ];
+          const inicioHoje = parseLocalDate(hojeStr).getTime();
+          const paraItem = (r: any): ProximaRevisao => {
             const date = new Date(r.nextReviewDate);
-            const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+            const diffDias = Math.round((parseLocalDate(localDateStr(date)).getTime() - inicioHoje) / 86400000);
+            const quando =
+              diffDias < 0 ? `${-diffDias} dia${diffDias < -1 ? 's' : ''} atrasado`
+              : diffDias === 1 ? 'Amanhã'
+              : `Em ${diffDias} dias`;
+            return { id: r.id, area: r.discipline || 'Disciplina', topico: r.topicName || 'Tópico', quando, cards: 1, date };
+          };
 
-            const diffDias = Math.ceil((date.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
-            let quando: string;
-            if (diffDias < 0) {
-              quando = `${Math.abs(diffDias)} dia${Math.abs(diffDias) > 1 ? 's' : ''} atrasado`;
-            } else if (diffDias === 0) {
-              quando = 'Hoje';
-            } else if (diffDias === 1) {
-              quando = 'Amanhã';
-            } else {
-              quando = `Em ${diffDias} dias`;
-            }
-
-            const item: ProximaRevisao = {
-              id: r.id,
-              area: r.discipline || r.disciplina || 'Disciplina',
-              topico: r.topicName || r.topico_nome || 'Tópico',
-              quando,
-              cards: 1,
-              date: date
-            };
-
-            if (dateStr < hojeStr) {
-              atrasadas.push(item);
-            } else if (dateStr > hojeStr) {
-              futuras.push(item);
-            }
-          });
+          // Mesma regra da Agenda: sem cópias e só a etapa mais antiga de cada assunto
+          const atrasadas: ProximaRevisao[] = atrasadasPorItem(todas, (r: any) => r.itemId).map(paraItem);
+          const futuras: ProximaRevisao[] = semRepetidas(todas, (r: any) => r.itemId)
+            .filter((r: any) => localDateStr(new Date(r.nextReviewDate)) > hojeStr)
+            .map(paraItem);
 
           atrasadas.sort((a, b) => a.date.getTime() - b.date.getTime());
           futuras.sort((a, b) => a.date.getTime() - b.date.getTime());

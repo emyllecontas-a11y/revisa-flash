@@ -19,6 +19,10 @@ export function mensagemConteudo(resultado: ResultadoSincConteudo): string | nul
       return 'Esta semana tem mais de um tópico nesta disciplina, então não sei qual você estudou. Marque o tópico na aba Conteúdo.';
     case 'sem_topico':
       return 'Esta atividade não está ligada a um tópico do Conteúdo, então só as horas foram registradas.';
+    case 'revisoes_desfeitas':
+      return 'As revisões criadas por esta atividade foram desfeitas.';
+    case 'revisoes_mantidas':
+      return 'As revisões foram mantidas, porque já houve mudanças depois.';
     case 'erro':
       return 'A atividade foi marcada, mas não consegui atualizar o Conteúdo.';
     default:

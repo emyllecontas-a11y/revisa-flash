@@ -1,10 +1,9 @@
 // src/services/topicService.ts
 
 import { getDb } from '@/lib/db';
-import { supabase, getSupabaseWithToken } from '@/lib/supabaseClient';
 import { uid, gerenciarRevisao } from '@/utils/helpers';
 import { parseLocalDate } from '@/utils/date';
-import { enqueueOperation } from './queueService';
+import { enviar, type Operacao } from './revisaoService';
 
 /**
  * Atualiza o status de um tópico e gerencia as revisões (DSM-30)
@@ -130,112 +129,31 @@ export async function updateTopicStatusAndRevisions(
 
     console.log(`✅ [topicService] ${revisoesParaSalvar.length} revisões salvas localmente.`);
 
-    // ============================================================
-    // 🔥 PUSH DIRETO PARA SUPABASE (tenta primeiro)
-    // ============================================================
-    let supabaseSuccess = false;
-    try {
-      const supabaseClient = await getSupabaseWithToken();
-
-      // Atualiza status do tópico
-      await supabaseClient
-        .from('topics')
-        .update({ status: newStatus, updated_at: now })
-        .eq('id', topicId);
-
-      // Para cada revisão, insere ou atualiza
-      for (const rev of novasRevisoes) {
-        const reviewData = {
-          id: rev.id,
-          user_id: userId,
-          topico_id: rev.topicoId || topicId,
-          topicName: rev.topicoNome || topicoData.name,
-          discipline: rev.disciplina || disciplinaName,
-          review_level: rev.reviewLevel || 1,
-          nextReviewDate: rev.nextReviewDate || new Date(baseDate.getTime() + 86400000).toISOString(),
-          lastStudyDate: rev.lastStudyDate || dataEstudoIso,
-          completedAt: rev.completedAt || null,
-          createdAt: rev.createdAt || now,
-          updated_at: now,
-        };
-
-        // Verifica se já existe no Supabase
-        const { data: existing } = await supabaseClient
-          .from('revisoes')
-          .select('id')
-          .eq('id', rev.id)
-          .maybeSingle();
-
-        if (existing) {
-          await supabaseClient
-            .from('revisoes')
-            .update(reviewData)
-            .eq('id', rev.id);
-        } else {
-          await supabaseClient
-            .from('revisoes')
-            .insert(reviewData);
-        }
-      }
-
-      // Remover revisões que foram deletadas (que não estão em novosIds)
-      for (const doc of existingDocs) {
-        if (!novosIds.includes(doc.id)) {
-          await supabaseClient
-            .from('revisoes')
-            .delete()
-            .eq('id', doc.id);
-        }
-      }
-
-      console.log('✅ [topicService] Tópico e revisões sincronizados diretamente com Supabase.');
-      supabaseSuccess = true;
-
-    } catch (supabaseError) {
-      console.warn('⚠️ [topicService] Falha ao sincronizar diretamente, enfileirando operações.');
-      // 🔥 Se falhar, enfileira tudo (offline)
-      try {
-        await enqueueOperation('update', 'topics', {
-          id: topicId,
-          status: newStatus,
-          updated_at: now,
-        });
-
-        for (const rev of novasRevisoes) {
-          const reviewData = {
-            id: rev.id,
-            user_id: userId,
-            topico_id: rev.topicoId || topicId,
-            topicName: rev.topicoNome || topicoData.name,
-            discipline: rev.disciplina || disciplinaName,
-            review_level: rev.reviewLevel || 1,
-            nextReviewDate: rev.nextReviewDate || new Date(baseDate.getTime() + 86400000).toISOString(),
-            lastStudyDate: rev.lastStudyDate || dataEstudoIso,
-            completedAt: rev.completedAt || null,
-            createdAt: rev.createdAt || now,
-            updated_at: now,
-          };
-          const existingDoc = existingDocs.find((d: any) => d.id === rev.id);
-          if (existingDoc) {
-            await enqueueOperation('update', 'revisoes', {
-              ...reviewData,
-              id: rev.id,
-            });
-          } else {
-            await enqueueOperation('create', 'revisoes', reviewData);
-          }
-        }
-
-        for (const doc of existingDocs) {
-          if (!novosIds.includes(doc.id)) {
-            await enqueueOperation('delete', 'revisoes', { id: doc.id });
-          }
-        }
-        console.log('📦 [topicService] Todas as operações enfileiradas (modo offline).');
-      } catch (queueError) {
-        console.error('❌ [topicService] Erro ao enfileirar operações:', queueError);
-      }
+    // Envia ao Supabase conferindo o erro de cada gravação; o que falhar vai para a fila offline
+    const operacoes: Operacao[] = [
+      { tipo: 'update', tabela: 'topics', dados: { id: topicId, status: newStatus, updated_at: now } },
+    ];
+    for (const rev of novasRevisoes) {
+      const dados = {
+        id: rev.id,
+        user_id: userId,
+        topico_id: rev.topicoId || rev.topico_id || topicId,
+        topicName: rev.topicoNome || rev.topicName || topicoData.name,
+        discipline: rev.disciplina || rev.discipline || disciplinaName,
+        review_level: rev.reviewLevel || 1,
+        nextReviewDate: rev.nextReviewDate || new Date(baseDate.getTime() + 86400000).toISOString(),
+        lastStudyDate: rev.lastStudyDate || dataEstudoIso,
+        completedAt: rev.completedAt || null,
+        createdAt: rev.createdAt || now,
+        updated_at: now,
+      };
+      const jaExiste = existingDocs.some((d: any) => d.id === rev.id);
+      operacoes.push({ tipo: jaExiste ? 'update' : 'create', tabela: 'revisoes', dados });
     }
+    for (const doc of existingDocs) {
+      if (!novosIds.includes(doc.id)) operacoes.push({ tipo: 'delete', tabela: 'revisoes', dados: { id: doc.id } });
+    }
+    await enviar(operacoes);
 
     console.log('✅ [topicService] Tópico e revisões atualizados com sucesso!');
 

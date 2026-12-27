@@ -15,7 +15,9 @@ import {
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { PlanoDiaCard } from "@/components/PlanoDiaCard";
-import { ConteudosAtrasados } from "@/components/ConteudosAtrasados";
+import { OQueFazerHoje } from "@/components/OQueFazerHoje";
+import { comDesfazer, type Alvo } from "@/services/desfazerService";
+import { getDb as abrirBanco } from "@/lib/db";
 import { RegistrarEstudoModal } from "@/components/RegistrarEstudoModal";
 import { useAtividadeGlobal } from "@/hooks/useAtividadeGlobal";
 import { StudyPlanHub } from "@/components/study-plan";
@@ -167,9 +169,19 @@ export default function CalendarioPage() {
 
     setConcluindoRevisaoId(rev.id);
     try {
-      const plano = rev.kind === 'topico'
-        ? await concluirRevisaoTopico(rev.id, userId)
-        : await concluirRevisaoSubtopico(rev.id, userId);
+      const itemId = rev.itemId.slice(2);
+      let alvos: Alvo[];
+      if (rev.kind === 'topico') {
+        alvos = [{ tabela: 'revisoes', selector: { topico_id: itemId } }, { tabela: 'topics', selector: { id: itemId } }];
+      } else {
+        const banco = await abrirBanco();
+        const sub = await banco.subtopicos.findOne({ selector: { id: itemId } }).exec();
+        alvos = [{ tabela: 'revisoes_subtopico', selector: { subtopico_id: itemId } }, { tabela: 'subtopicos', selector: { id: itemId } }];
+        if (sub) alvos.push({ tabela: 'topics', selector: { id: sub.get('topico_id') } });
+      }
+      const plano = await comDesfazer(`rev:${rev.id}`, `${rev.topicName} (D${rev.review_level})`, alvos, () =>
+        rev.kind === 'topico' ? concluirRevisaoTopico(rev.id, userId) : concluirRevisaoSubtopico(rev.id, userId),
+      );
       await Promise.all([loadRevisoes(), reloadRevisoesSub()]);
       if (plano) {
         toast.success("Revisão concluída", {
@@ -268,6 +280,10 @@ export default function CalendarioPage() {
     () => atrasadasPorItem(todasRevisoes, r => r.itemId),
     [todasRevisoes],
   );
+
+  const hojeChave = isoToDateKey(new Date().toISOString());
+  const revisoesHoje = semRepetidas(todasRevisoes, r => r.itemId)
+    .filter(r => isoToDateKey(r.nextReviewDate) === hojeChave);
 
   const itemRevisao = (rev: RevisaoUnificada, atrasada = false) => (
     <li key={`${rev.kind}-${rev.id}`}>
@@ -477,23 +493,17 @@ export default function CalendarioPage() {
               </section>
 
               <aside className="space-y-4">
-                {/* AQUI ESTÁ A CORREÇÃO DO PLANO DIA CARD COM A NOVA PROP */}
-                <PlanoDiaCard 
-                  data={dataSelecionada ?? undefined} 
-                  onAbrirGerenciamento={() => setVisao("plano")} 
-                />
-
-                <ConteudosAtrasados userId={userId} />
-
-                {revisoesAtrasadas.length > 0 && (
-                  <div className="rf-card p-5">
-                    <h3 className="mb-3 font-display text-sm font-bold">
-                      Revisões atrasadas ({revisoesAtrasadas.length})
-                    </h3>
-                    <ul className="max-h-72 space-y-2 overflow-y-auto">
-                      {revisoesAtrasadas.map((rev) => itemRevisao(rev, true))}
-                    </ul>
-                  </div>
+                {dataSelecionada === null || dataSelecionada === hojeChave ? (
+                  <OQueFazerHoje
+                    userId={userId}
+                    atrasadas={revisoesAtrasadas}
+                    deHoje={revisoesHoje}
+                    renderRevisao={itemRevisao}
+                    onMudou={() => Promise.all([loadRevisoes(), reloadRevisoesSub()])}
+                    onGerenciar={() => setVisao("plano")}
+                  />
+                ) : (
+                  <PlanoDiaCard data={dataSelecionada} onAbrirGerenciamento={() => setVisao("plano")} />
                 )}
 
                 <div className="rf-card p-5">
@@ -510,7 +520,7 @@ export default function CalendarioPage() {
 
                   {diaSelecionado !== null ? (
                     <>
-                      {revisoesDoDia.length > 0 && (
+                      {revisoesDoDia.length > 0 && dataSelecionada !== hojeChave && (
                         <ul className="space-y-2">
                           {revisoesDoDia.map((rev) => itemRevisao(rev))}
                         </ul>

@@ -179,11 +179,15 @@ async function ajustarRevisoes(sub: Subtopico, status: SubtopicoStatus) {
   if (status === 'estudando') {
     if (!existentes.some((d: any) => d.get('review_level') === 1)) await criar(1);
   } else if (status === 'revisado') {
+    const feitos = new Set(existentes.filter((d: any) => d.get('completedAt')).map((d: any) => d.get('review_level')));
+    const cicloNovo = feitos.size >= 5;
+    // Mantém o histórico concluído; só substitui as pendentes
     for (const d of existentes) {
+      if (d.get('completedAt') && !cicloNovo) continue;
       await d.patch({ isDeleted: true, updated_at: now });
       alteradas.push({ id: d.get('id'), isDeleted: true, updated_at: now });
     }
-    for (let n = 1; n <= 5; n++) await criar(n);
+    for (let n = 1; n <= 5; n++) if (cicloNovo || !feitos.has(n)) await criar(n);
   } else if (status === 'dominado') {
     for (const d of existentes) {
       if (!d.get('completedAt')) {
