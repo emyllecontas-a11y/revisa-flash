@@ -1,3 +1,4 @@
+import { useDataEstudo } from "@/components/study-plan/useDataEstudo";
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -144,8 +145,13 @@ export function OccurrenceModal({
     }
   };
 
+  const { perguntar, dialogo } = useDataEstudo();
+
   const handleSave = async () => {
     try {
+      // Atividade de um dia que já passou sendo marcada como feita: pergunta quando estudou
+      const dataEstudo = status === "done" && event.status !== "done" ? await perguntar(event) : undefined;
+      if (dataEstudo === null) return;
       setIsSubmitting(true);
 
       if (scope === "single") {
@@ -167,6 +173,7 @@ export function OccurrenceModal({
             { ...event, startTime, endTime },
             status,
             (r) => { avisoConteudo = mensagemConteudo(r); },
+            dataEstudo,
           );
         }
         toast.success("Ocorrência atualizada", { description: avisoConteudo ?? "Mudanças salvas para este dia." });
@@ -178,7 +185,7 @@ export function OccurrenceModal({
             end_time: endTime,
           });
           // Status é sempre gravado na data atual
-          await studyPlanService.setOccurrenceStatus(userId, event, status);
+          await studyPlanService.setOccurrenceStatus(userId, event, status, undefined, dataEstudo);
           toast.success("Série atualizada", { description: "A série foi atualizada a partir de hoje. O passado permanece preservado." });
         } else {
           // Extra event
@@ -186,7 +193,7 @@ export function OccurrenceModal({
             start_time: startTime,
             end_time: endTime,
           });
-          await studyPlanService.setOccurrenceStatus(userId, event, status);
+          await studyPlanService.setOccurrenceStatus(userId, event, status, undefined, dataEstudo);
           toast.success("Exceção atualizada", { description: "A exceção foi atualizada para todas as semanas marcadas." });
         }
       }
@@ -568,6 +575,7 @@ export function OccurrenceModal({
           }}
         />
       )}
+      {dialogo}
     </div>
   );
 }

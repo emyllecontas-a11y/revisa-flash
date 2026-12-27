@@ -13,7 +13,7 @@ export type LaunchOrigin = Pick<
   StudyPlanEvent,
   | 'id' | 'date' | 'startTime' | 'endTime' | 'taskId' | 'taskName' | 'taskColor'
   | 'activityType' | 'theme' | 'status' | 'sourceType' | 'sourceId' | 'isOverride' | 'isExtra'
-  | 'topicId' | 'topicName' | 'topicIds' | 'discipline' | 'lessonDescription' | 'lessonTopic'
+  | 'topicId' | 'topicName' | 'topicIds' | 'discipline' | 'lessonDescription' | 'lessonTopic' | 'originalDate'
 >;
 
 export interface PendingCheckin {
@@ -94,6 +94,7 @@ function toOrigin(e: StudyPlanEvent): LaunchOrigin {
   return {
     id: e.id,
     date: e.date,
+    originalDate: e.originalDate,
     startTime: e.startTime,
     endTime: e.endTime,
     taskId: e.taskId,

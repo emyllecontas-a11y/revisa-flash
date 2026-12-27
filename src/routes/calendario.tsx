@@ -15,6 +15,7 @@ import {
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { PlanoDiaCard } from "@/components/PlanoDiaCard";
+import { ConteudosAtrasados } from "@/components/ConteudosAtrasados";
 import { RegistrarEstudoModal } from "@/components/RegistrarEstudoModal";
 import { useAtividadeGlobal } from "@/hooks/useAtividadeGlobal";
 import { StudyPlanHub } from "@/components/study-plan";
@@ -481,6 +482,8 @@ export default function CalendarioPage() {
                   data={dataSelecionada ?? undefined} 
                   onAbrirGerenciamento={() => setVisao("plano")} 
                 />
+
+                <ConteudosAtrasados userId={userId} />
 
                 {revisoesAtrasadas.length > 0 && (
                   <div className="rf-card p-5">

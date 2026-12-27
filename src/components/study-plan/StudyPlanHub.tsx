@@ -1,3 +1,4 @@
+import { useDataEstudo } from "@/components/study-plan/useDataEstudo";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   ChevronLeft,
@@ -244,15 +245,19 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
     });
   };
 
+  const { perguntar, dialogo } = useDataEstudo();
+
   // Toggle de status direto pelo check do card (Feita ↔ Pendente)
   const handleToggleStatus = async (e: React.MouseEvent, event: StudyPlanEvent) => {
     e.stopPropagation();
     try {
       const newStatus: OccurrenceStatus = event.status === "done" ? "pending" : "done";
+      const dataEstudo = newStatus === "done" ? await perguntar(event) : undefined;
+      if (dataEstudo === null) return;
       let avisoConteudo: string | null = null;
       await studyPlanService.setOccurrenceStatus(userId, event, newStatus, (r) => {
         avisoConteudo = mensagemConteudo(r);
-      });
+      }, dataEstudo);
       toast.success(
         newStatus === "done" ? "Marcada como feita" : "Marcada como pendente",
         { description: avisoConteudo ?? `${event.taskName} (${event.date})` }
@@ -939,6 +944,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
       </div>
 
       {/* Modal de Detalhes / Edição de Ocorrência */}
+      {dialogo}
       <OccurrenceModal
         isOpen={isOccurrenceModalOpen}
         onClose={() => {

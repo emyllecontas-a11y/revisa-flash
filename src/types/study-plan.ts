@@ -172,6 +172,8 @@ export interface StudyPlanPause {
 export interface StudyPlanEvent {
   id: string;
   date: string; // ISO date
+  /** Dia em que estava planejada, quando foi passada para outro dia. */
+  originalDate?: string | null;
   startTime: string; // HH:MM
   endTime: string; // HH:MM
   taskId: string;

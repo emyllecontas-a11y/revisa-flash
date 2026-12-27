@@ -8,6 +8,7 @@ import {
   subscribeStudyOccurrences,
   subscribeStudyPlanPauses,
 } from "@/services/studyPlanService";
+import { listarAtrasadas } from "@/utils/atividadeAtrasada";
 import { generateWeekSchedule, type GenerateWeekScheduleInput, type WeekSchedule } from "@/utils/generateWeekSchedule";
 import type {
   StudyWeeklyBlock,
@@ -67,7 +68,8 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
         db.study_extra_events.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
         db.study_theme_timelines.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
         db.study_tasks.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
-        db.study_occurrences.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
+        // inclui as excluídas: o gerador precisa delas para não recriar a atividade
+        db.study_occurrences.find({ selector: { user_id: userId } }).exec(),
         db.study_plan_pauses.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
         db.topics.find({ selector: { user_id: userId, isDeleted: { $ne: true } } }).exec(),
         db.collections?.study_daily_lessons
@@ -170,5 +172,14 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
     return inicios.length > 0 ? inicios[0] : null;
   }, [timelines]);
 
-  return { weekSchedule, isLoading, reload, planStart };
+  const atrasadas = useMemo(() => {
+    if (!userId || isLoading) return [];
+    const topicsMap = new Map(topics.map((t) => [t.id, t.name]));
+    return listarAtrasadas(
+      { blocks, extras, timelines, tasks, occurrences, pauses, topics: topicsMap, lessons },
+      planStart,
+    );
+  }, [userId, isLoading, blocks, extras, timelines, tasks, occurrences, pauses, topics, lessons, planStart]);
+
+  return { weekSchedule, isLoading, reload, planStart, atrasadas };
 }

@@ -21,6 +21,7 @@ import type {
   StudyDailyLesson,
 } from '@/types/study-plan';
 import { localDateStr } from '@/utils/date';
+import { dataOriginalDe } from '@/utils/atividadeAtrasada';
 import { resolverTemaDoDia, type TemaDoDia } from '@/utils/temaDoDia';
 
 /**
@@ -308,7 +309,9 @@ export function generateWeekSchedule(input: GenerateWeekScheduleInput): WeekSche
       const task = tasksById.get(extra.task_id);
       if (!task) continue;
 
-      const resolved = resolverTemaDoDia(task, dateStr, timelines, input.lessons ?? []);
+      // Atividade passada para este dia: o tema e a aula continuam sendo os do dia original
+      const dataOriginal = dataOriginalDe(overridesByKey.get(`extra|${extra.id}|${dateStr}`)?.theme);
+      const resolved = resolverTemaDoDia(task, dataOriginal ?? dateStr, timelines, input.lessons ?? []);
       const theme = resolved.theme;
       const topic_id = resolved.topicId;
 
@@ -337,6 +340,7 @@ export function generateWeekSchedule(input: GenerateWeekScheduleInput): WeekSche
       if (override?.isDeleted) continue; // Excluído individualmente
 
       const event = createStudyPlanEvent(baseOccurrence, task, override, dateStr, input.topics, resolved);
+      if (dataOriginal) event.originalDate = dataOriginal;
       if (!shouldSuppressByPause(event, pauses)) {
         events.push(event);
       }

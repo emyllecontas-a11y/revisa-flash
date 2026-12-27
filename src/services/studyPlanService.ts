@@ -2,6 +2,8 @@
 // Serviço base para o Plano de Estudos Inteligente (4 camadas)
 // Usa RxDB local (reativo via .subscribe()) e sincroniza com Supabase via enqueueOperation
 
+import { marcarMovida } from '@/utils/atividadeAtrasada';
+import type { StudyPlanEvent } from '@/types/study-plan';
 import { getDb } from '@/lib/db';
 import { enqueueOperation } from './queueService';
 import { uid } from '@/utils/helpers';
@@ -1259,7 +1261,9 @@ const ORDEM_STATUS_TOPICO: Record<string, number> = {
  */
 export async function sincronizarConteudoAoMarcarFeita(
   userId: string,
-  occurrence: GeneratedOccurrenceInput & { topicIds?: string[] }
+  occurrence: GeneratedOccurrenceInput & { topicIds?: string[]; originalDate?: string | null },
+  /** Dia em que a usuária disse que estudou (YYYY-MM-DD). Sem informar, é hoje. */
+  dataInformada?: string,
 ): Promise<ResultadoSincConteudo> {
   const nenhum = (motivo: ResultadoSincConteudo['motivo']): ResultadoSincConteudo => ({ topicos: [], motivo });
 
@@ -1268,7 +1272,8 @@ export async function sincronizarConteudoAoMarcarFeita(
   // cujo bloco é diagnóstico → questões → vídeo): aí o bloco é o estudo daquele tópico.
   if (activityType !== 'theory' && activityType !== 'questions') return nenhum('nao_e_teoria');
 
-  const occDate = occurrence.occurrence_date ?? occurrence.date ?? '';
+  // Atividade remarcada: a aula é procurada no dia em que estava planejada
+  const occDate = occurrence.originalDate ?? occurrence.occurrence_date ?? occurrence.date ?? '';
   if (!occDate) return nenhum('sem_topico');
 
   const db = await getDb();
@@ -1297,7 +1302,8 @@ export async function sincronizarConteudoAoMarcarFeita(
 
   // Data de estudo: o dia em que a usuária marcou como feita (e não o dia planejado),
   // para as revisões contarem a partir de quando o conteúdo foi realmente estudado.
-  const dataEstudo = localDateStr(new Date());
+  const hojeStr = localDateStr(new Date());
+  const dataEstudo = dataInformada && dataInformada < hojeStr ? dataInformada : hojeStr;
 
   const alterados: TopicoSincronizado[] = [];
   let algumAdiantado = false;
@@ -1343,7 +1349,8 @@ export async function setOccurrenceStatus(
   userId: string,
   generatedOccurrence: GeneratedOccurrenceInput,
   status: OccurrenceStatus,
-  onConteudo?: (resultado: ResultadoSincConteudo) => void
+  onConteudo?: (resultado: ResultadoSincConteudo) => void,
+  dataEstudo?: string
 ): Promise<StudyOccurrence> {
   const updated = await upsertOccurrenceOverride(userId, generatedOccurrence, { status });
 
@@ -1358,7 +1365,7 @@ export async function setOccurrenceStatus(
 
     // Plano→Conteúdo: uma falha aqui NUNCA pode impedir a marcação como feita.
     try {
-      const resultado = await sincronizarConteudoAoMarcarFeita(userId, generatedOccurrence);
+      const resultado = await sincronizarConteudoAoMarcarFeita(userId, generatedOccurrence, dataEstudo);
       onConteudo?.(resultado);
     } catch (err) {
       console.error('[setOccurrenceStatus] Falha ao atualizar o Conteúdo (a atividade foi marcada como feita):', err);
@@ -1370,6 +1377,40 @@ export async function setOccurrenceStatus(
   }
 
   return updated;
+}
+
+/**
+ * Passa uma atividade atrasada para hoje: cria um evento avulso de hoje e tira a do dia antigo.
+ */
+export async function passarParaHoje(userId: string, event: StudyPlanEvent): Promise<void> {
+  const db = await getDb();
+  const hoje = new Date();
+  const hojeStr = localDateStr(hoje);
+  const segunda = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - ((hoje.getDay() + 6) % 7));
+  const anterior = await db.study_occurrences.findOne({
+    selector: { user_id: userId, source_type: event.sourceType, source_id: event.sourceId, occurrence_date: event.date },
+  }).exec();
+
+  const extra = await createStudyExtraEvent({
+    task_id: event.taskId,
+    weekdays: [hoje.getDay() as Weekday],
+    start_time: event.startTime,
+    end_time: event.endTime,
+    week_starts: [localDateStr(segunda)],
+  });
+  await upsertOccurrenceOverride(
+    userId,
+    {
+      ...event,
+      sourceType: 'extra',
+      sourceId: extra.id,
+      date: hojeStr,
+      status: 'pending',
+      theme: marcarMovida(event.originalDate ?? event.date),
+    },
+    anterior?.get('override_theme') ? { override_theme: anterior.get('override_theme') } : {},
+  );
+  await upsertOccurrenceOverride(userId, event, { is_deleted: true });
 }
 
 /**
@@ -2013,6 +2054,7 @@ export const studyPlanService = {
   subscribeStudyOccurrences,
   upsertOccurrenceOverride,
   setOccurrenceStatus,
+  passarParaHoje,
   deleteOccurrenceInstance,
   resetOccurrenceOverride,
 

@@ -2,6 +2,7 @@
 // "Plano de hoje": mostra as atividades e os assuntos/aulas do dia a partir da aba
 // Calendário → Plano de Estudos (a mesma fonte da Rotina semanal).
 
+import { useDataEstudo } from "@/components/study-plan/useDataEstudo";
 import { useState } from "react";
 import { CheckCircle2, Circle, CalendarCheck, Settings } from "lucide-react";
 import { useAppUser } from "@/contexts/UserContext";
@@ -24,6 +25,7 @@ export function PlanoDiaCard({ data, titulo, onAbrirGerenciamento }: { data?: st
   const userId = user?.id ?? (typeof localStorage !== "undefined" ? localStorage.getItem("revisaflash_user_id") : null);
   const toast = useToast();
   const [salvando, setSalvando] = useState<string | null>(null);
+  const { perguntar, dialogo } = useDataEstudo();
 
   const dataISO = data ?? localDateStr();
   const ehHoje = dataISO === localDateStr();
@@ -37,10 +39,12 @@ export function PlanoDiaCard({ data, titulo, onAbrirGerenciamento }: { data?: st
   const alternar = async (event: StudyPlanEvent) => {
     if (!userId || salvando) return;
     const novo: OccurrenceStatus = event.status === "done" ? "pending" : "done";
+    const dataEstudo = novo === "done" ? await perguntar(event) : undefined;
+    if (dataEstudo === null) return;
     setSalvando(event.id);
     try {
       let aviso: string | null = null;
-      await studyPlanService.setOccurrenceStatus(userId, event, novo, (r) => { aviso = mensagemConteudo(r); });
+      await studyPlanService.setOccurrenceStatus(userId, event, novo, (r) => { aviso = mensagemConteudo(r); }, dataEstudo);
       toast.success(novo === "done" ? "Marcada como feita" : "Marcada como pendente", { description: aviso ?? event.taskName });
     } catch (e) {
       console.error("[PlanoDiaCard] Erro ao marcar atividade:", e);
@@ -52,6 +56,7 @@ export function PlanoDiaCard({ data, titulo, onAbrirGerenciamento }: { data?: st
 
   return (
     <div className="rf-card p-5">
+      {dialogo}
       <header className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 font-display text-sm font-bold">
