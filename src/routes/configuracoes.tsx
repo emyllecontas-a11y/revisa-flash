@@ -1,3 +1,5 @@
+import { useSaidaDaConta } from "@/components/cerebro/useSaidaDaConta";
+import { apagarNotasDoServidor, apagarNotasLocais, exportarNotas } from "@/services/notas/prepararSaida";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -34,6 +36,7 @@ export default function ConfigPage() {
   const [tema, setTema] = useState<"escuro" | "claro">("escuro");
   const { user, isLoaded } = useAppUser();
   const { signOut } = useClerk();
+  const { prepararSaida, dialogoSaida } = useSaidaDaConta();
 
   const {
     getUserSettings,
@@ -428,8 +431,9 @@ export default function ConfigPage() {
     }
   }, [userId, confirmDialog]);
 
-  const exportarBackup = useCallback(() => {
+  const exportarBackup = useCallback(async () => {
     try {
+      const notas = user?.id ? await exportarNotas(user.id) : {};
       const backup = {
         version: "1.0.0",
         data: new Date().toISOString(),
@@ -439,7 +443,8 @@ export default function ConfigPage() {
           flashcards: JSON.parse(localStorage.getItem('eot_flashcards') || '[]'),
           revisoes: JSON.parse(localStorage.getItem('eot_revisoes_conteudo') || '[]'),
           studyHistory: JSON.parse(localStorage.getItem('eot_study_history') || '{}'),
-          decks: JSON.parse(localStorage.getItem('eot_decks') || '[]')
+          decks: JSON.parse(localStorage.getItem('eot_decks') || '[]'),
+          ...notas
         }
       };
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
@@ -458,7 +463,7 @@ export default function ConfigPage() {
       setBackupMensagem("❌ Erro ao exportar: " + (error.message || 'Erro desconhecido'));
       setBackupMensagemTipo('error');
     }
-  }, []);
+  }, [user?.id]);
 
   const importarBackup = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -499,6 +504,7 @@ export default function ConfigPage() {
       destructive: true,
     });
     if (!ok) return;
+    if (!(await prepararSaida(user?.id))) return;
     try {
       await signOut();
       if (user?.id) limparCacheAulas(user.id);
@@ -542,6 +548,19 @@ export default function ConfigPage() {
     setDeletandoConta(true);
     setMensagem("");
     try {
+      if (await apagarNotasDoServidor(userId)) {
+        await apagarNotasLocais(userId);
+      } else {
+        const continuar = await confirmDialog({
+          title: "Anotações não apagadas",
+          description: "Não consegui apagar as anotações no servidor. Continuar a exclusão mesmo assim?",
+          confirmText: "Continuar",
+          cancelText: "Cancelar",
+          destructive: true,
+        });
+        if (!continuar) return;
+      }
+
       try {
         const supabaseClient = await getSupabaseWithToken();
         await supabaseClient.from('profiles').upsert({ id: userId, deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() }).select();
@@ -1151,6 +1170,7 @@ export default function ConfigPage() {
           </div>
         </Section>
       </div>
+      {dialogoSaida}
     </AppShell>
   );
 }

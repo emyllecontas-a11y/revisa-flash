@@ -1,3 +1,4 @@
+import { studyNoteSchema, studyNoteAliasSchema } from '@/services/notas/esquemas';
 // src/lib/db.ts
 import { createRxDatabase, RxDatabase } from 'rxdb';
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie';
@@ -1478,6 +1479,9 @@ async function criarDb(): Promise<RxDatabase> {
       study_plan_pauses: { schema: studyPlanPauseSchema },
       // Study Rats — cache de leitura dos check-ins da própria usuária
       study_posts: { schema: studyPostSchema },
+      // Meu Segundo Cérebro
+      study_notes: { schema: studyNoteSchema },
+      study_note_aliases: { schema: studyNoteAliasSchema },
     });
 
     console.log('✅ Banco local criado com sucesso (v16).');
@@ -2201,6 +2205,9 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
     } catch (sharedErr) {
       console.error('❌ Erro no sync de compartilhados:', sharedErr);
     }
+
+    // Anotações: sincronização própria; uma falha aqui não altera houveErro
+    await (await import('@/services/notas/notasSync')).sincronizarNotas(userIdStr);
 
     // ============================================================
     // 🔧 SYNC AUTO-CURATIVA: Se listas têm 0 vínculos locais mas há evidência

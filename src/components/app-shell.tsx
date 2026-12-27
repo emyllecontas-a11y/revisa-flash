@@ -27,6 +27,7 @@ import { useSincronizarQuestoes } from "@/hooks/useSincronizarQuestoes";
 import { NotificacoesBell } from "@/components/NotificacoesBell";
 import { BotaoAssistente } from "@/components/assistente/BotaoAssistente";
 import { useAssistente } from "@/contexts/AssistenteContext";
+import { useSaidaDaConta } from "@/components/cerebro/useSaidaDaConta";
 import { UserAvatar } from "@/components/ui/UserAvatar"; 
 import { NewOnboarding } from "@/components/NewOnboarding";
 import { GuidedTour } from "@/components/GuidedTour";
@@ -63,6 +64,9 @@ const MAIS_ROTAS = [
   { to: "/comunidade", label: "Comunidade", icon: "users" },
   { to: "/configuracoes", label: "Ajustes", icon: "settings" },
 ] as const;
+
+// só no computador
+const ROTA_CEREBRO = { to: "/cerebro", label: "Segundo Cérebro", icon: "file-text" } as const;
 
 const TODAS_ROTAS = [...MAIN_ROTAS, ...MAIS_ROTAS];
 
@@ -112,6 +116,7 @@ function AppShellInner({
 
   const { user, isLoaded } = useAppUser();
   const assistente = useAssistente();
+  const { prepararSaida, dialogoSaida } = useSaidaDaConta();
   // Teclas dos botões da mesa digitalizadora: valem em todos os aparelhos da conta
   useSincronizarAtalhosMesa(user?.id);
   // Favoritas e tamanho da letra das questões: valem em todos os aparelhos da conta
@@ -357,7 +362,7 @@ function AppShellInner({
       cancelText: "Cancelar",
       destructive: true,
     });
-    if (ok) {
+    if (ok && (await prepararSaida(user?.id))) {
       try {
         await signOut();
         if (user?.id) limparCacheAulas(user.id);
@@ -439,7 +444,7 @@ function AppShellInner({
           {!isSidebarMinimized && (
             <div className="px-3 pb-2 text-[10px] font-medium uppercase tracking-[0.18em] text-white/50">Principal</div>
           )}
-          {TODAS_ROTAS.map((r) => (
+          {[...TODAS_ROTAS, ...(assistente.disponivel ? [ROTA_CEREBRO] : [])].map((r) => (
             <NavItem
               key={r.to}
               to={r.to}
@@ -513,6 +518,7 @@ function AppShellInner({
               minHeight: 'calc(100vh - 16px)',
             }}
           >
+            {dialogoSaida}
             <header data-rf-chrome className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-6 lg:px-8">
               <div className="flex min-w-0 items-center gap-3">
                 <Link to="/" className="flex items-center gap-2 lg:hidden">

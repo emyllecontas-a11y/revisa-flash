@@ -22,6 +22,7 @@ const SPA_ROUTES = [
   '/sso-callback',
   '/landing',
   '/flashcards',
+  '/cerebro',
   '/erros',
   '/simulados',
   '/listas',
