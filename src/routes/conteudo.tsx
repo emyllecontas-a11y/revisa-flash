@@ -17,6 +17,7 @@ import { getDb } from "@/lib/db";
 import { supabase, getSupabaseWithToken } from "@/lib/supabaseClient";
 import { uploadFile, listFilesByTopic, deleteFile, resolveStoragePath, FileRecord } from "@/services/fileService";
 import { enqueueOperation } from "@/services/queueService";
+import { enviarOuEnfileirar } from "@/services/syncHelpers";
 import { deletePdfBlob, ensureCached, listCachedPdfIds } from "@/services/pdfCache";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
@@ -709,7 +710,7 @@ export default function ConteudoPage() {
       const now = new Date().toISOString();
 
       const disciplineDoc = await db.disciplines.findOne({ selector: { id } }).exec();
-      if (disciplineDoc) await disciplineDoc.patch({ isDeleted: true, updated_at: now });
+      if (disciplineDoc) await disciplineDoc.patch({ isDeleted: true, isdeleted: true, updated_at: now });
 
       const errosDaDisciplina = await db.errors.find({ selector: { discipline_id: id } }).exec();
       const erroIds: string[] = [];
@@ -722,27 +723,25 @@ export default function ConteudoPage() {
       const topics = await db.topics.find({ selector: { discipline_id: id } }).exec();
       const topicIds = topics.map(t => t.id);
       for (const t of topics) {
-        await t.patch({ isDeleted: true, updated_at: now });
+        await t.patch({ isDeleted: true, isdeleted: true, updated_at: now });
         const revisoesTopico = await db.revisoes.find({ selector: { topico_id: t.id } }).exec();
         for (const r of revisoesTopico) await r.remove();
       }
 
+      // As duas colunas vão juntas: o app esconde pela isDeleted.
+      // enviarOuEnfileirar confere o erro e guarda na fila se o envio falhar.
+      const excluido = { isDeleted: true, isdeleted: true, updated_at: now };
+      await enviarOuEnfileirar('disciplines', 'update', [{ id, ...excluido }]);
+      await enviarOuEnfileirar('topics', 'update', topicIds.map((tid) => ({ id: tid, ...excluido })));
+
       try {
         const supabaseClient = await getSupabaseWithToken();
-        await supabaseClient.from('disciplines').update({ isdeleted: true, updated_at: now }).eq('id', id);
         await supabaseClient.from('errors').update({ isdeleted: true, updated_at: now }).eq('discipline_id', id);
-        for (const tid of topicIds) {
-          await supabaseClient.from('topics').update({ isdeleted: true, updated_at: now }).eq('id', tid);
-        }
         if (userId) {
           const { error: rpcErr } = await supabaseClient.rpc('excluir_disciplina_conteudo', { p_discipline_id: id, p_user_id: userId });
           if (rpcErr) console.warn('Falha ao limpar conteúdo:', rpcErr);
         }
       } catch (supabaseError) {
-        await enqueueOperation('update', 'disciplines', { id, isDeleted: true, updated_at: now });
-        for (const tid of topicIds) {
-          await enqueueOperation('update', 'topics', { id: tid, isDeleted: true, updated_at: now });
-        }
         for (const erroId of erroIds) {
           await enqueueOperation('update', 'errors', { id: erroId, isDeleted: true, updated_at: now });
         }
@@ -774,19 +773,18 @@ export default function ConteudoPage() {
       const now = new Date().toISOString();
       const doc = await db.topics.findOne({ selector: { id } }).exec();
       if (doc) {
-        await doc.patch({ isDeleted: true, updated_at: now });
+        await doc.patch({ isDeleted: true, isdeleted: true, updated_at: now });
         const revisoesTopico = await db.revisoes.find({ selector: { topico_id: id } }).exec();
         for (const r of revisoesTopico) await r.remove();
 
-        try {
-          const supabaseClient = await getSupabaseWithToken();
-          await supabaseClient.from('topics').update({ isdeleted: true, updated_at: now }).eq('id', id);
-          for (const r of revisoesTopico) {
-            await supabaseClient.from('revisoes').delete().eq('id', r.id);
-          }
-        } catch (supabaseError) {
-          await enqueueOperation('update', 'topics', { id, isDeleted: true, updated_at: now });
-          for (const r of revisoesTopico) {
+        await enviarOuEnfileirar('topics', 'update', [{ id, isDeleted: true, isdeleted: true, updated_at: now }]);
+
+        for (const r of revisoesTopico) {
+          try {
+            const supabaseClient = await getSupabaseWithToken();
+            const { error } = await supabaseClient.from('revisoes').delete().eq('id', r.id);
+            if (error) throw error;
+          } catch {
             await enqueueOperation('delete', 'revisoes', { id: r.id });
           }
         }
