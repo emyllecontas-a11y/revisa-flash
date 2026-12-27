@@ -1,4 +1,5 @@
 // Testa: aba "Aulas", início do plano, tema por disciplina na gravação e "Feita" → Conteúdo.
+import { localDateStr } from '@/utils/date';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as XLSX from 'xlsx';
 
@@ -235,14 +236,14 @@ const lesson = (id: string, date: string, over: Record<string, unknown> = {}) =>
 const topico = (status: string) => ({ id: 'id-verbos', user_id: USER, name: 'Verbos', status, discipline_id: 'd1' });
 
 describe('Feita → Conteúdo e revisões', () => {
-  it('1ª aula do tópico: vai para "estudando" na data da ocorrência', async () => {
+  it('1ª aula do tópico: vai para "estudando" na data em que foi marcada como feita', async () => {
     vi.mocked(getDb).mockResolvedValue(banco({
       topicos: [topico('nao_estudado')],
       aulas: [lesson('a', '2026-12-16'), lesson('b', '2026-12-18')],
     }) as never);
     const r = await sincronizarConteudoAoMarcarFeita(USER, ocorrencia());
     expect(r.topicos).toEqual([{ topicId: 'id-verbos', nome: 'Verbos', status: 'estudando' }]);
-    expect(atualizarTopico).toHaveBeenCalledWith('id-verbos', 'estudando', USER, '2026-12-16');
+    expect(atualizarTopico).toHaveBeenCalledWith('id-verbos', 'estudando', USER, localDateStr(new Date()));
   });
 
   it('última aula do tópico: vai para "revisado" (5 revisões)', async () => {

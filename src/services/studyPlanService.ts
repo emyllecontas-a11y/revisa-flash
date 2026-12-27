@@ -1295,9 +1295,9 @@ export async function sincronizarConteudoAoMarcarFeita(
   }
   if (idsTopicos.length === 0) return nenhum('sem_topico');
 
-  // Data de estudo: a da ocorrência, mas nunca no futuro
-  const hojeStr = localDateStr(new Date());
-  const dataEstudo = occDate > hojeStr ? hojeStr : occDate;
+  // Data de estudo: o dia em que a usuária marcou como feita (e não o dia planejado),
+  // para as revisões contarem a partir de quando o conteúdo foi realmente estudado.
+  const dataEstudo = localDateStr(new Date());
 
   const alterados: TopicoSincronizado[] = [];
   let algumAdiantado = false;

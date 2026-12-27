@@ -7,11 +7,11 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useStudy } from "@/contexts/StudyContext";
 import { getDb } from "@/lib/db";
 import { supabase, getSupabaseWithToken } from "@/lib/supabaseClient";
-import { uid } from "@/utils/helpers";
+import { concluirRevisaoTopico } from "@/services/revisaoService";
+import { atrasadasPorItem, semRepetidas } from "@/utils/reagendarRevisoes";
 import {
   concluirRevisaoSubtopico,
 } from "@/services/subtopicService";
-import { enqueueOperation } from "@/services/queueService";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { PlanoDiaCard } from "@/components/PlanoDiaCard";
@@ -48,6 +48,7 @@ interface RevisaoUnificada {
   review_level: number;
   nextReviewDate: string;
   completedAt: string | null;
+  itemId: string;
 }
 
 const REVISAO_CORES: Record<number, string> = {
@@ -149,101 +150,40 @@ export default function CalendarioPage() {
     subscribeToRevisoes();
   }, [loadRevisoes]);
 
-  const handleConcluirRevisao = useCallback(async (revisaoId: string) => {
-    if (concluindoRevisaoId === revisaoId) return;
-    if (!userId) return;
-    setConcluindoRevisaoId(revisaoId);
+  const handleConcluirRevisao = useCallback(async (rev: RevisaoUnificada) => {
+    if (concluindoRevisaoId || !userId) return;
 
+    // Evita concluir sem querer uma revisão que ainda não chegou
+    if (isoToDateKey(rev.nextReviewDate) > isoToDateKey(new Date().toISOString())) {
+      const ok = await confirmDialog({
+        title: "Concluir antes da data?",
+        description: "Esta revisão é de um dia futuro. As próximas serão contadas a partir de hoje.",
+        confirmText: "Concluir hoje",
+        cancelText: "Cancelar",
+      });
+      if (!ok) return;
+    }
+
+    setConcluindoRevisaoId(rev.id);
     try {
-      const db = await getDb();
-      const now = new Date().toISOString();
-
-      const doc = await db.revisoes.findOne({ selector: { id: revisaoId } }).exec();
-      if (!doc) return;
-
-      const revisao = doc.toJSON() as Revisao;
-      const nivelAtual = revisao.review_level || 1;
-      const topicoId = revisao.topico_id;
-
-      await doc.patch({ completedAt: now, updated_at: now });
-      setRevisoes(prev => prev.map(r => r.id === revisaoId ? { ...r, completedAt: now, updated_at: now } : r));
-
-      const niveis = [
-        { nivel: 1, dias: 1 }, { nivel: 2, dias: 7 }, { nivel: 3, dias: 15 },
-        { nivel: 4, dias: 30 }, { nivel: 5, dias: 60 },
-      ];
-
-      let novaRevisao = null;
-      if (nivelAtual < 5) {
-        const proximoNivel = niveis.find(n => n.nivel === nivelAtual + 1);
-        if (proximoNivel) {
-          const nextDate = new Date();
-          nextDate.setDate(nextDate.getDate() + proximoNivel.dias);
-          novaRevisao = {
-            id: uid(), user_id: userId, topico_id: topicoId,
-            topicName: revisao.topicName, discipline: revisao.discipline,
-            review_level: proximoNivel.nivel, nextReviewDate: nextDate.toISOString(),
-            lastStudyDate: now, completedAt: null, createdAt: now, updated_at: now,
-          };
-          await db.revisoes.insert(novaRevisao);
-          setRevisoes(prev => [...prev, novaRevisao]);
-        }
+      const plano = rev.kind === 'topico'
+        ? await concluirRevisaoTopico(rev.id, userId)
+        : await concluirRevisaoSubtopico(rev.id, userId);
+      await Promise.all([loadRevisoes(), reloadRevisoesSub()]);
+      if (plano) {
+        toast.success("Revisão concluída", {
+          description: plano.proxima
+            ? `Próxima: D${plano.proxima.nivel} em ${new Date(plano.proxima.nextReviewDate).toLocaleDateString('pt-BR')}`
+            : "Não há próximas revisões deste assunto.",
+        });
       }
-
-      let novoStatus = null;
-      const topicoDoc = await db.topics.findOne({ selector: { id: topicoId } }).exec();
-      if (topicoDoc) {
-        const topicoData = topicoDoc.toJSON();
-        const allRevisoes = await db.revisoes.find({ selector: { topico_id: topicoId } }).exec();
-        const revisoesData = allRevisoes.map((d: any) => d.toJSON());
-        const concluidas = revisoesData.filter(r => r.completedAt !== null).length;
-        const total = revisoesData.length;
-
-        let novoStatusTemp = topicoData.status;
-        if (concluidas >= 1 && (topicoData.status === 'estudando' || topicoData.status === 'nao_estudado')) {
-          novoStatusTemp = 'revisado';
-        }
-        if (total === 5 && concluidas === 5) novoStatusTemp = 'dominado';
-
-        if (novoStatusTemp !== topicoData.status) {
-          await topicoDoc.patch({ status: novoStatusTemp, updated_at: now });
-          novoStatus = novoStatusTemp;
-        }
-      }
-
-      try {
-        const supabaseClient = await getSupabaseWithToken();
-        await supabaseClient.from('revisoes').update({ completedAt: now, updated_at: now }).eq('id', revisaoId);
-        if (novaRevisao) await supabaseClient.from('revisoes').insert(novaRevisao);
-        if (novoStatus) await supabaseClient.from('topics').update({ status: novoStatus, updated_at: now }).eq('id', topicoId);
-      } catch (supabaseError) {
-        await enqueueOperation('update', 'revisoes', { id: revisaoId, completedAt: now, updated_at: now });
-        if (novaRevisao) await enqueueOperation('create', 'revisoes', novaRevisao);
-        if (novoStatus) await enqueueOperation('update', 'topics', { id: topicoId, status: novoStatus, updated_at: now });
-      }
-
-      await loadRevisoes();
     } catch (error) {
       console.error('❌ Erro ao concluir revisão:', error);
-    } finally {
-      setConcluindoRevisaoId(null);
-    }
-  }, [userId, loadRevisoes, concluindoRevisaoId]);
-
-  const handleConcluirRevisaoSubtopico = useCallback(async (revisaoId: string) => {
-    if (concluindoRevisaoId === revisaoId) return;
-    if (!userId) return;
-    setConcluindoRevisaoId(revisaoId);
-    try {
-      await concluirRevisaoSubtopico(revisaoId, userId);
-      await reloadRevisoesSub();
-    } catch (error) {
-      console.error('❌ Erro ao concluir revisão de subtópico:', error);
       toast.error('Não foi possível concluir a revisão.');
     } finally {
       setConcluindoRevisaoId(null);
     }
-  }, [userId, concluindoRevisaoId, reloadRevisoesSub, toast]);
+  }, [userId, concluindoRevisaoId, loadRevisoes, reloadRevisoesSub, confirmDialog, toast]);
 
   const mesAnterior = () => {
     if (mesVisivel === 0) { setMesVisivel(11); setAnoVisivel(anoVisivel - 1); }
@@ -295,32 +235,68 @@ export default function CalendarioPage() {
     ? parseLocalDate(dataSelecionada).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })
     : '';
 
-  const revisoesDoDia: RevisaoUnificada[] = useMemo(() => {
+  const todasRevisoes: RevisaoUnificada[] = useMemo(() => [
+    ...revisoes.map<RevisaoUnificada>(r => ({
+      id: r.id,
+      itemId: `t:${r.topico_id}`,
+      kind: 'topico',
+      topicName: r.topicName,
+      review_level: r.review_level,
+      nextReviewDate: r.nextReviewDate,
+      completedAt: r.completedAt,
+    })),
+    ...revisoesSub.map<RevisaoUnificada>(r => ({
+      id: r.id,
+      itemId: `s:${r.subtopico_id}`,
+      kind: 'subtopico',
+      topicName: r.topicName,
+      review_level: r.review_level,
+      nextReviewDate: r.nextReviewDate,
+      completedAt: r.completedAt,
+    })),
+  ], [revisoes, revisoesSub]);
+
+  const revisoesDoDia = useMemo(() => {
     if (!dataSelecionada) return [];
-    const lista: RevisaoUnificada[] = [
-      ...revisoes
-        .filter(r => !r.completedAt && r.nextReviewDate && isoToDateKey(r.nextReviewDate) === dataSelecionada)
-        .map<RevisaoUnificada>(r => ({
-          id: r.id,
-          kind: 'topico',
-          topicName: r.topicName,
-          review_level: r.review_level,
-          nextReviewDate: r.nextReviewDate,
-          completedAt: r.completedAt,
-        })),
-      ...revisoesSub
-        .filter(r => !r.completedAt && r.nextReviewDate && isoToDateKey(r.nextReviewDate) === dataSelecionada)
-        .map<RevisaoUnificada>(r => ({
-          id: r.id,
-          kind: 'subtopico',
-          topicName: r.topicName,
-          review_level: r.review_level,
-          nextReviewDate: r.nextReviewDate,
-          completedAt: r.completedAt,
-        })),
-    ];
-    return lista.sort((a, b) => a.review_level - b.review_level);
-  }, [revisoes, revisoesSub, dataSelecionada]);
+    return semRepetidas(todasRevisoes, r => r.itemId)
+      .filter(r => isoToDateKey(r.nextReviewDate) === dataSelecionada)
+      .sort((a, b) => a.review_level - b.review_level);
+  }, [todasRevisoes, dataSelecionada]);
+
+  const revisoesAtrasadas = useMemo(
+    () => atrasadasPorItem(todasRevisoes, r => r.itemId),
+    [todasRevisoes],
+  );
+
+  const itemRevisao = (rev: RevisaoUnificada, atrasada = false) => (
+    <li key={`${rev.kind}-${rev.id}`}>
+      <button
+        onClick={() => handleConcluirRevisao(rev)}
+        disabled={concluindoRevisaoId !== null}
+        className="w-full flex items-center justify-between gap-3 rounded-full bg-background/40 px-4 py-2.5 hover:bg-background/60 transition-colors text-left disabled:opacity-50"
+      >
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium">{rev.topicName}</span>
+          {atrasada && (
+            <span className="block text-[11px] text-foreground/50">
+              Era para {new Date(rev.nextReviewDate).toLocaleDateString('pt-BR')}
+            </span>
+          )}
+        </span>
+        <span
+          className="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+          style={{ backgroundColor: REVISAO_CORES[rev.review_level] || "#E8A87C", color: '#290E1F' }}
+          title={rev.kind === 'subtopico' ? 'Revisão de subtópico' : 'Revisão de tópico'}
+        >
+          {concluindoRevisaoId === rev.id ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            `Revisão D${rev.review_level}`
+          )}
+        </span>
+      </button>
+    </li>
+  );
 
   const handleDeleteRecord = async (id: string) => {
     const ok = await confirmDialog({
@@ -506,6 +482,17 @@ export default function CalendarioPage() {
                   onAbrirGerenciamento={() => setVisao("plano")} 
                 />
 
+                {revisoesAtrasadas.length > 0 && (
+                  <div className="rf-card p-5">
+                    <h3 className="mb-3 font-display text-sm font-bold">
+                      Revisões atrasadas ({revisoesAtrasadas.length})
+                    </h3>
+                    <ul className="max-h-72 space-y-2 overflow-y-auto">
+                      {revisoesAtrasadas.map((rev) => itemRevisao(rev, true))}
+                    </ul>
+                  </div>
+                )}
+
                 <div className="rf-card p-5">
                   <div className="mb-4 flex items-center justify-between">
                     <h3 className="font-display text-sm font-bold">
@@ -522,36 +509,7 @@ export default function CalendarioPage() {
                     <>
                       {revisoesDoDia.length > 0 && (
                         <ul className="space-y-2">
-                          {revisoesDoDia.map((rev) => {
-                            const cor = REVISAO_CORES[rev.review_level] || "#E8A87C";
-                            const onClick = rev.kind === 'topico'
-                              ? () => handleConcluirRevisao(rev.id)
-                              : () => handleConcluirRevisaoSubtopico(rev.id);
-                            return (
-                              <li key={`${rev.kind}-${rev.id}`}>
-                                <button
-                                  onClick={onClick}
-                                  disabled={concluindoRevisaoId === rev.id}
-                                  className="w-full flex items-center justify-between gap-3 rounded-full bg-background/40 px-4 py-2.5 hover:bg-background/60 transition-colors text-left disabled:opacity-50"
-                                >
-                                  <span className="truncate text-sm font-medium">
-                                    {rev.topicName}
-                                  </span>
-                                  <span
-                                    className="shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
-                                    style={{ backgroundColor: cor, color: '#290E1F' }}
-                                    title={rev.kind === 'subtopico' ? 'Revisão de subtópico' : 'Revisão de tópico'}
-                                  >
-                                    {concluindoRevisaoId === rev.id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      `Revisão D${rev.review_level}`
-                                    )}
-                                  </span>
-                                </button>
-                              </li>
-                            );
-                          })}
+                          {revisoesDoDia.map((rev) => itemRevisao(rev))}
                         </ul>
                       )}
 

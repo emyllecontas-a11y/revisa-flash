@@ -2,6 +2,7 @@
 // Serviço de subtópicos + revisões D1-D5 dos subtópicos.
 // Mesmo padrão dos outros services do app.
 
+import { planejarConclusao } from '@/utils/reagendarRevisoes';
 import { getDb } from '@/lib/db';
 import { uid } from '@/utils/helpers';
 import { enviarOuEnfileirar } from '@/services/syncHelpers';
@@ -26,6 +27,7 @@ export interface RevisaoSubtopicoView {
   review_level: number;
   nextReviewDate: string;
   completedAt: string | null;
+  subtopico_id: string;
   kind: 'subtopico';
 }
 
@@ -223,6 +225,7 @@ export async function listarRevisoesSubtopico(userId: string): Promise<RevisaoSu
       review_level: j.review_level || 1,
       nextReviewDate: j.nextReviewDate,
       completedAt: j.completedAt || null,
+      subtopico_id: j.subtopico_id,
       kind: 'subtopico' as const,
     };
   });
@@ -234,6 +237,7 @@ export async function concluirRevisaoSubtopico(revisaoId: string, userId: string
   if (!doc) return;
 
   const rev = doc.toJSON();
+  if (rev.completedAt) return null;
   const nivel = rev.review_level || 1;
   const agora = new Date();
   const now = agora.toISOString();
@@ -245,15 +249,30 @@ export async function concluirRevisaoSubtopico(revisaoId: string, userId: string
     .find({ selector: { subtopico_id: rev.subtopico_id, isDeleted: { $ne: true } } })
     .exec();
 
-  if (nivel < 5 && !todas.some((d: any) => d.get('review_level') === nivel + 1)) {
+  const plano = planejarConclusao(todas.map((d: any) => d.toJSON()), revisaoId, agora);
+
+  const alteradas: any[] = [];
+  const mudancas = [
+    ...plano.reagendar.map((r) => ({ id: r.id, dados: { nextReviewDate: r.nextReviewDate, lastStudyDate: now } })),
+    ...plano.remover.map((id) => ({ id, dados: { isDeleted: true } })),
+  ];
+  for (const { id, dados } of mudancas) {
+    const atual = await db.revisoes_subtopico.findOne({ selector: { id } }).exec();
+    if (!atual) continue;
+    await atual.patch({ ...dados, updated_at: now });
+    alteradas.push({ id, ...dados, updated_at: now });
+  }
+  await enviarOuEnfileirar(T_REV, 'update', alteradas);
+
+  if (plano.criar) {
     const nova = {
       id: uid(),
       user_id: userId,
       subtopico_id: rev.subtopico_id,
       topicName: rev.topicName,
       discipline: rev.discipline,
-      review_level: nivel + 1,
-      nextReviewDate: somarDias(agora, DIAS_NIVEL[nivel]),
+      review_level: plano.criar.nivel,
+      nextReviewDate: plano.criar.nextReviewDate,
       lastStudyDate: now,
       completedAt: null,
       createdAt: now,
@@ -265,7 +284,7 @@ export async function concluirRevisaoSubtopico(revisaoId: string, userId: string
   }
 
   const subDoc = await db.subtopicos.findOne({ selector: { id: rev.subtopico_id } }).exec();
-  if (!subDoc) return;
+  if (!subDoc) return plano;
   const sub = subDoc.toJSON() as Subtopico;
 
   const atuais = await db.revisoes_subtopico
@@ -277,13 +296,14 @@ export async function concluirRevisaoSubtopico(revisaoId: string, userId: string
   if (concluidas >= 1 && (sub.status === 'estudando' || sub.status === 'nao_estudado')) {
     novoStatus = 'revisado';
   }
-  if (atuais.length === 5 && concluidas === 5) novoStatus = 'dominado';
+  if (plano.dominado) novoStatus = 'dominado';
 
   if (novoStatus !== sub.status) {
     await subDoc.patch({ status: novoStatus, updated_at: now });
     await enviarOuEnfileirar(T_SUB, 'update', [{ id: sub.id, status: novoStatus, updated_at: now }]);
     await recalcularStatusDoTopico(sub.topico_id, sub.user_id);
   }
+  return plano;
 }
 
 // ============================================================

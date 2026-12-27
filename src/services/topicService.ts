@@ -38,8 +38,9 @@ export async function updateTopicStatusAndRevisions(
 
     // 🔥 Define a data base: se studyDate for fornecido, usa ela; senão, usa hoje
     const baseDate = studyDate ? parseLocalDate(studyDate) : new Date();
-    const now = baseDate.toISOString();
-    console.log(`📅 [topicService] Data base para revisões: ${now}`);
+    const now = new Date().toISOString(); // momento real da gravação (usado na sincronização)
+    const dataEstudoIso = baseDate.toISOString();
+    console.log(`📅 [topicService] Data base para revisões: ${dataEstudoIso}`);
 
     // 2. ATUALIZAR STATUS NO RxDB (SEMPRE)
     await doc.patch({
@@ -95,7 +96,7 @@ export async function updateTopicStatusAndRevisions(
       const disciplineFinal = rev.disciplina || disciplinaName;
       const reviewLevelFinal = rev.reviewLevel || 1;
       const nextReviewDateFinal = rev.nextReviewDate || new Date(baseDate.getTime() + 86400000).toISOString();
-      const lastStudyDateFinal = rev.lastStudyDate || now;
+      const lastStudyDateFinal = rev.lastStudyDate || dataEstudoIso;
 
       const existingDoc = existingDocs.find((d: any) => d.id === rev.id);
       if (existingDoc) {
@@ -152,7 +153,7 @@ export async function updateTopicStatusAndRevisions(
           discipline: rev.disciplina || disciplinaName,
           review_level: rev.reviewLevel || 1,
           nextReviewDate: rev.nextReviewDate || new Date(baseDate.getTime() + 86400000).toISOString(),
-          lastStudyDate: rev.lastStudyDate || now,
+          lastStudyDate: rev.lastStudyDate || dataEstudoIso,
           completedAt: rev.completedAt || null,
           createdAt: rev.createdAt || now,
           updated_at: now,
@@ -209,7 +210,7 @@ export async function updateTopicStatusAndRevisions(
             discipline: rev.disciplina || disciplinaName,
             review_level: rev.reviewLevel || 1,
             nextReviewDate: rev.nextReviewDate || new Date(baseDate.getTime() + 86400000).toISOString(),
-            lastStudyDate: rev.lastStudyDate || now,
+            lastStudyDate: rev.lastStudyDate || dataEstudoIso,
             completedAt: rev.completedAt || null,
             createdAt: rev.createdAt || now,
             updated_at: now,
