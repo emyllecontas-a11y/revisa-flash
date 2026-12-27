@@ -17,7 +17,7 @@ const rodar = (frase: string) => executarIntencao(frase, 'u', fontes);
 
 describe('executarIntencao', () => {
   it.each([
-    ['começar minhas revisões', '/calendario'],
+    ['começar minhas revisões', '/revisar'],
     ['abrir meu calendário', '/calendario'],
     ['abrir o caderno de erros', '/erros'],
     ['mostrar os conteúdos atrasados', '/calendario?foco=atrasados'],

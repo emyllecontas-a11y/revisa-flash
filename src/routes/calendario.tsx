@@ -1,5 +1,6 @@
 // src/routes/calendario.tsx
 import { AppShell } from "@/components/app-shell";
+import { Button } from "@/components/ui/button";
 import {
   ChevronLeft, ChevronRight, Plus, BookOpen, Trash2, X, Loader2
 } from "lucide-react";
@@ -7,17 +8,16 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useStudy } from "@/contexts/StudyContext";
 import { getDb } from "@/lib/db";
 import { supabase, getSupabaseWithToken } from "@/lib/supabaseClient";
-import { concluirRevisaoTopico } from "@/services/revisaoService";
+import { concluirRevisaoComDesfazer } from "@/services/concluirRevisao";
+import { BotaoAnotacoesDaRevisao } from "@/components/revisao/BotaoAnotacoesDaRevisao";
+import { useContagemDeAnotacoes } from "@/components/revisao/useContagemDeAnotacoes";
+import { useRecursosDesktop } from "@/hooks/useRecursosDesktop";
 import { separarRevisoes } from "@/services/resumoDoDiaService";
 import { semRepetidas } from "@/utils/reagendarRevisoes";
-import {
-  concluirRevisaoSubtopico,
-} from "@/services/subtopicService";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { PlanoDiaCard } from "@/components/PlanoDiaCard";
 import { OQueFazerHoje } from "@/components/OQueFazerHoje";
-import { comDesfazer, type Alvo } from "@/services/desfazerService";
 import { getDb as abrirBanco } from "@/lib/db";
 import { RegistrarEstudoModal } from "@/components/RegistrarEstudoModal";
 import { useAtividadeGlobal } from "@/hooks/useAtividadeGlobal";
@@ -93,6 +93,8 @@ export default function CalendarioPage() {
   const [concluindoRevisaoId, setConcluindoRevisaoId] = useState<string | null>(null);
 
   const navigate = useNavigate();
+  const desktop = useRecursosDesktop();
+  const anotacoesPorAssunto = useContagemDeAnotacoes(desktop ? userId : null);
 
   // Check-ins do Study Rats (própria usuária)
   const { byDate: checkinsPorDia, loading: checkinsLoading } =
@@ -178,18 +180,7 @@ export default function CalendarioPage() {
     setConcluindoRevisaoId(rev.id);
     try {
       const itemId = rev.itemId.slice(2);
-      let alvos: Alvo[];
-      if (rev.kind === 'topico') {
-        alvos = [{ tabela: 'revisoes', selector: { topico_id: itemId } }, { tabela: 'topics', selector: { id: itemId } }];
-      } else {
-        const banco = await abrirBanco();
-        const sub = await banco.subtopicos.findOne({ selector: { id: itemId } }).exec();
-        alvos = [{ tabela: 'revisoes_subtopico', selector: { subtopico_id: itemId } }, { tabela: 'subtopicos', selector: { id: itemId } }];
-        if (sub) alvos.push({ tabela: 'topics', selector: { id: sub.get('topico_id') } });
-      }
-      const plano = await comDesfazer(`rev:${rev.id}`, `${rev.topicName} (D${rev.review_level})`, alvos, () =>
-        rev.kind === 'topico' ? concluirRevisaoTopico(rev.id, userId) : concluirRevisaoSubtopico(rev.id, userId),
-      );
+      const plano = await concluirRevisaoComDesfazer({ ...rev, assuntoId: itemId }, userId);
       await Promise.all([loadRevisoes(), reloadRevisoesSub()]);
       if (plano) {
         toast.success("Revisão concluída", {
@@ -288,11 +279,11 @@ export default function CalendarioPage() {
   const hojeChave = isoToDateKey(new Date().toISOString());
 
   const itemRevisao = (rev: RevisaoUnificada, atrasada = false) => (
-    <li key={`${rev.kind}-${rev.id}`}>
+    <li key={`${rev.kind}-${rev.id}`} className="flex items-center gap-2">
       <button
         onClick={() => handleConcluirRevisao(rev)}
         disabled={concluindoRevisaoId !== null}
-        className="w-full flex items-center justify-between gap-3 rounded-full bg-background/40 px-4 py-2.5 hover:bg-background/60 transition-colors text-left disabled:opacity-50"
+        className="min-w-0 flex-1 flex items-center justify-between gap-3 rounded-full bg-background/40 px-4 py-2.5 hover:bg-background/60 transition-colors text-left disabled:opacity-50"
       >
         <span className="min-w-0">
           <span className="block truncate text-sm font-medium">{rev.topicName}</span>
@@ -314,6 +305,13 @@ export default function CalendarioPage() {
           )}
         </span>
       </button>
+      {desktop && (
+        <BotaoAnotacoesDaRevisao
+          nomeDoAssunto={rev.topicName}
+          contador={anotacoesPorAssunto.get(`${rev.kind}:${rev.itemId.slice(2)}`) ?? 0}
+          onClick={() => navigate(`/cerebro/assunto/${rev.kind}/${rev.itemId.slice(2)}`)}
+        />
+      )}
     </li>
   );
 
@@ -340,6 +338,13 @@ export default function CalendarioPage() {
 
     return (
       <AppShell breadcrumb="Calendário" title="Agenda de estudos">
+        {desktop && (
+          <div className="mb-3 flex justify-end">
+            <Button type="button" onClick={() => navigate("/revisar")} className="rounded-xl font-semibold shadow-none">
+              Começar revisão
+            </Button>
+          </div>
+        )}
         {/* SUB-ABAS DO CALENDÁRIO */}
         <div className="mb-6 flex border-b border-border gap-6">
           <button

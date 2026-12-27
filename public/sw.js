@@ -29,6 +29,7 @@ const SPA_ROUTES = [
   '/conteudo',
   '/configuracoes',
   '/calendario',
+  '/revisar',
   '/sessoes',
   '/aulas',
   '/comunidade',
