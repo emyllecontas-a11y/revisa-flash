@@ -1,0 +1,225 @@
+// Blocos de um dia, usados pelo diário e pela gaveta de anotação rápida.
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { useContextoAtual } from '@/contexts/ContextoEstudoContext';
+import { atualizarVinculos, chaveVinculo, reconhecer, type Assunto } from '@/lib/notas/reconhecerAssuntos';
+import { observarDicionario } from '@/services/notas/dicionarioDeAssuntos';
+import { alterarNota, alterarVinculos, criarNota, observarDia } from '@/services/notas/notasRepositorio';
+import { agendarSync, lerEstadoSync, ouvirEstadoSync } from '@/services/notas/notasSync';
+import type { StudyNote } from '@/services/notas/tipos';
+import { localDateStr } from '@/utils/date';
+import { BlocoDoDiario } from './BlocoDoDiario';
+import { ChipsDeVinculo } from './ChipsDeVinculo';
+import { ConflitoVersoes } from './ConflitoVersoes';
+import { SeletorDeAssunto } from './SeletorDeAssunto';
+
+export function useNotasDoDia(userId: string, dia: string, aoFalhar: (e: unknown) => void, aoExcluir: (id: string) => void, aoCriar?: () => void) {
+  const [notas, setNotas] = useState<StudyNote[] | null>(null);
+  const [dicionario, setDicionario] = useState<Assunto[] | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [focar, setFocar] = useState<string | null>(null);
+  const sync = useSyncExternalStore(ouvirEstadoSync, lerEstadoSync);
+  const navigate = useNavigate();
+  const contexto = useContextoAtual(userId);
+  const criando = useRef(false);
+  const dic = useRef<Assunto[] | null>(null);
+  const falhar = useRef(aoFalhar);
+  falhar.current = aoFalhar;
+
+  useEffect(() => {
+    let vivo = true;
+    const parar: (() => void)[] = [];
+    const guardar = (fn: () => void) => (vivo ? parar.push(fn) : fn());
+    observarDia(userId, dia, (n) => vivo && setNotas(n))
+      .then(guardar)
+      .catch(() => vivo && setErro('O banco deste computador não abriu. Recarregue a página.'));
+    observarDicionario(userId, (d) => {
+      dic.current = d;
+      if (vivo) setDicionario(d);
+    }).then(guardar).catch(() => {}); // sem catálogo, as notas continuam funcionando
+    agendarSync(userId, 0);
+    return () => {
+      vivo = false;
+      parar.forEach((fn) => fn());
+    };
+  }, [userId, dia]);
+
+  const falhou = useCallback((e: unknown) => falhar.current(e), []);
+  const alterar = useCallback(
+    (id: string, mudancas: Partial<StudyNote>) => alterarNota(userId, id, mudancas).catch(falhou),
+    [userId, falhou],
+  );
+  const reprocessar = useCallback(
+    (id: string) => {
+      const d = dic.current;
+      if (!d) return Promise.resolve();
+      return alterarVinculos(userId, id, (n) => ({
+        vinculos: atualizarVinculos(n.vinculos, n.texto, d, n.vinculos_rejeitados),
+      })).catch(falhou);
+    },
+    [userId, falhou],
+  );
+
+  // Ao abrir o dia e quando o catálogo muda (só grava o que mudou)
+  const carregado = notas !== null;
+  const lista = notas ?? [];
+  const listaRef = useRef(lista);
+  listaRef.current = lista;
+  useEffect(() => {
+    if (!carregado || !dicionario) return;
+    listaRef.current.forEach((n) => void reprocessar(n.id));
+  }, [carregado, dicionario, reprocessar]);
+
+  const salvar = async (id: string, texto: string) => {
+    await alterar(id, { texto });
+    await reprocessar(id);
+  };
+
+  const criar = async (depoisDe?: string) => {
+    if (criando.current) return;
+    criando.current = true;
+    aoCriar?.();
+    try {
+      const atual = listaRef.current;
+      const i = atual.findIndex((n) => n.id === depoisDe);
+      const antes = i >= 0 ? atual[i] : atual[atual.length - 1];
+      const proxima = i >= 0 ? atual[i + 1] : undefined;
+      const ordem = proxima ? (antes.ordem + proxima.ordem) / 2 : (antes?.ordem ?? 0) + 1;
+      // O contexto é do momento: não vale para blocos criados em outro dia
+      const ctx = dic.current && dia === localDateStr() ? await contexto.capturar(dic.current) : null;
+      const vinculos = dic.current ? reconhecer('', dic.current, ctx) : [];
+      setFocar(await criarNota(userId, dia, ordem, vinculos));
+    } catch (e) {
+      falhou(e);
+    } finally {
+      criando.current = false;
+    }
+  };
+
+  const excluir = (id: string) => {
+    const i = listaRef.current.findIndex((n) => n.id === id);
+    setFocar(listaRef.current[i - 1]?.id ?? null);
+    aoExcluir(id);
+    void alterar(id, { is_deleted: true });
+  };
+
+  const assuntos = new Map((dicionario ?? []).map((a) => [`${a.tipo}:${a.id}`, a]));
+  const opcoes = (dicionario ?? []).map((a) => {
+    const disciplina = assuntos.get(`disciplina:${a.disciplinaId}`)?.nome;
+    const topico = a.topicoId ? assuntos.get(`topico:${a.topicoId}`)?.nome : undefined;
+    return {
+      id: `${a.tipo}:${a.id}`, nome: a.nome, tipo: a.tipo,
+      caminho: a.tipo === 'disciplina' ? '' : [disciplina, topico].filter(Boolean).join(' › '),
+    };
+  });
+
+  const abrir = (chave: string) => {
+    const a = assuntos.get(chave);
+    if (!a) return;
+    navigate(a.tipo === 'disciplina' ? `/conteudo?disciplina_id=${a.id}` : `/conteudo?topic_id=${a.topicoId ?? a.id}`);
+  };
+
+  const chips = (nota: StudyNote) => {
+    const mudar = (fn: (n: StudyNote) => Partial<Pick<StudyNote, 'vinculos' | 'vinculos_rejeitados'>>) =>
+      void alterarVinculos(userId, nota.id, fn).catch(falhou);
+    const visiveis = nota.vinculos.flatMap((v) => {
+      const a = assuntos.get(chaveVinculo(v));
+      return a ? [{ id: chaveVinculo(v), nome: a.nome, tipo: v.tipo, origem: v.origem, sugestao: v.sugestao }] : [];
+    });
+    return (
+      <ChipsDeVinculo
+        vinculos={visiveis}
+        onAbrir={abrir}
+        onRemover={(chave) =>
+          mudar((n) => ({
+            vinculos: n.vinculos.filter((v) => chaveVinculo(v) !== chave),
+            vinculos_rejeitados: [...new Set([...n.vinculos_rejeitados, chave])],
+          }))
+        }
+        onAceitar={(chave) =>
+          mudar((n) => ({
+            vinculos: n.vinculos.map((v) => (chaveVinculo(v) === chave ? { ...v, origem: 'manual', sugestao: false } : v)),
+          }))
+        }
+        adicionar={
+          <SeletorDeAssunto
+            opcoes={opcoes}
+            carregando={dicionario === null}
+            desabilitado={false}
+            onEscolher={(chave) => {
+              const a = assuntos.get(chave);
+              if (!a) return;
+              mudar((n) => ({
+                vinculos: [
+                  ...n.vinculos.filter((v) => chaveVinculo(v) !== chave),
+                  { tipo: a.tipo, alvo_id: a.id, origem: 'manual', sugestao: false },
+                ],
+                vinculos_rejeitados: n.vinculos_rejeitados.filter((r) => r !== chave),
+              }));
+            }}
+          />
+        }
+      />
+    );
+  };
+
+  /** Lista de elementos (e não um componente) para as telas saberem se está vazia. */
+  const blocos = (mostrar: (n: StudyNote) => boolean = () => true) => {
+    // Uma cópia em conflito aparece junto do original, no lugar dele
+    const conflitos = new Map<string, StudyNote>();
+    for (const n of lista) {
+      if (n.conflito_de && !conflitos.has(n.conflito_de) && lista.some((o) => o.id === n.conflito_de)) conflitos.set(n.conflito_de, n);
+    }
+    const emConflito = new Set([...conflitos.values()].map((c) => c.id));
+    return lista.filter((n) => !emConflito.has(n.id) && mostrar(n)).map((nota) => {
+      const copia = conflitos.get(nota.id);
+      if (copia) {
+        return (
+          <ConflitoVersoes
+            key={nota.id}
+            textoLocal={copia.texto}
+            textoRemoto={nota.texto}
+            onManterLocal={async () => {
+              await salvar(nota.id, copia.texto);
+              await alterar(copia.id, { is_deleted: true });
+            }}
+            onManterRemota={() => void alterar(copia.id, { is_deleted: true })}
+            onManterDuas={() => void alterar(copia.id, { conflito_de: null })}
+          />
+        );
+      }
+      return (
+        <BlocoDoDiario
+          key={nota.id}
+          nota={nota}
+          focar={focar === nota.id}
+          aoFocar={() => setFocar(null)}
+          salvar={(texto) => salvar(nota.id, texto)}
+          criarDepois={() => void criar(nota.id)}
+          excluir={() => excluir(nota.id)}
+          vinculos={chips(nota)}
+        />
+      );
+    });
+  };
+
+  const pendente = lista.some((n) => n.pendente);
+  const sincronizacao: 'local' | 'sincronizando' | 'sincronizado' | 'pendente' =
+    sync === 'sincronizando' ? 'sincronizando'
+    : pendente ? (sync === 'falhou' ? 'pendente' : 'local')
+    : sync === 'ok' ? 'sincronizado' : 'local';
+
+  const desfazer = (id: string) => void alterar(id, { is_deleted: false });
+
+  return {
+    carregando: notas === null && !erro,
+    erroDeCarga: notas === null ? erro : null,
+    sincronizacao,
+    avisoPendente: pendente && sync === 'falhou',
+    blocos,
+    criar,
+    desfazer,
+    avisarExclusao: (id: string) => toast('Anotação excluída', { action: { label: 'Desfazer', onClick: () => desfazer(id) } }),
+  };
+}

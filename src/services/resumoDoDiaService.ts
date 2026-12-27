@@ -64,6 +64,10 @@ export function montarResumoDoDia(dados: DadosResumo, agora = new Date()): Resum
 }
 
 export async function carregarResumoDoDia(userId: string, agora = new Date()): Promise<ResumoDoDia> {
+  return montarResumoDoDia(await carregarDadosResumo(userId, agora), agora);
+}
+
+export async function carregarDadosResumo(userId: string, agora = new Date()): Promise<DadosResumo> {
   const [{ getDb }, { listarRegistros }] = await Promise.all([import('@/lib/db'), import('@/services/desfazerService')]);
   const db: any = await getDb();
   const ler = async (colecao: string, comExcluidas = false): Promise<any[]> => {
@@ -86,8 +90,7 @@ export async function carregarResumoDoDia(userId: string, agora = new Date()): P
       ler('topics'),
       ler('study_daily_lessons'),
     ]);
-  return montarResumoDoDia(
-    {
+  return {
       revisoes,
       revisoesSub,
       plano: {
@@ -96,7 +99,5 @@ export async function carregarResumoDoDia(userId: string, agora = new Date()): P
       },
       limite: lerLimite(),
       concluidasHoje: revisoesConcluidasNoDia(listarRegistros(), localDateStr(agora)).length,
-    },
-    agora,
-  );
+  };
 }

@@ -1,5 +1,5 @@
 // Um bloco do diário: salva 0,8 s depois de parar, ao sair do campo e ao desmontar.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BlocoAnotacao } from './BlocoAnotacao';
 import { BotaoDitado } from '@/components/flashcards/BotaoDitado';
 import type { StudyNote } from '@/services/notas/tipos';
@@ -11,9 +11,10 @@ interface Props {
   salvar: (texto: string) => unknown;
   criarDepois: () => void;
   excluir: () => void;
+  vinculos?: ReactNode;
 }
 
-export function BlocoDoDiario({ nota, focar, aoFocar, salvar, criarDepois, excluir }: Props) {
+export function BlocoDoDiario({ nota, focar, aoFocar, salvar, criarDepois, excluir, vinculos }: Props) {
   const [valor, setValor] = useState(nota.texto);
   const campo = useRef<HTMLTextAreaElement>(null);
   const rascunho = useRef<string | null>(null); // texto ainda não gravado
@@ -57,6 +58,7 @@ export function BlocoDoDiario({ nota, focar, aoFocar, salvar, criarDepois, exclu
   return (
     <BlocoAnotacao
       ref={campo}
+      vinculos={vinculos}
       valor={valor}
       onChange={(e) => mudar(e.target.value)}
       onBlur={gravar}

@@ -8,6 +8,7 @@
 //   /aulas/:disciplinaId/topico/:assuntoSlug
 //   /aulas/:disciplinaId/topico/:assuntoSlug/:subSlug
 
+import { useRegistrarContextoDeTela } from "@/contexts/ContextoEstudoContext";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -191,6 +192,10 @@ export function AulasDoTopico() {
   const topicos = useMemo(() => (disciplina ? resumirTopicos(disciplina.assuntos) : []), [disciplina]);
   const topico = topicos.find((t) => t.slug === assuntoSlug);
   const subtopico = subSlug ? topico?.subtopicos.find((s) => s.slug === subSlug) : undefined;
+
+  useRegistrarContextoDeTela(
+    disciplina && topico ? { disciplinaNome: disciplina.nome, topicoNome: topico.nome, subtopicoNome: subtopico?.nome } : null,
+  );
 
   if (loading) {
     return (

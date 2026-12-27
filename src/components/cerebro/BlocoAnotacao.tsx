@@ -20,6 +20,7 @@ export interface BlocoAnotacaoProps {
   onBlur?: FocusEventHandler<HTMLTextAreaElement>;
   onExcluir: () => void;
   ditado?: ReactNode;
+  vinculos?: ReactNode;
   placeholder?: string;
   rotulo?: string;
 }
@@ -44,6 +45,7 @@ export const BlocoAnotacao = forwardRef<HTMLTextAreaElement, BlocoAnotacaoProps>
       onBlur,
       onExcluir,
       ditado,
+      vinculos,
       placeholder = "Escreva livremente...",
       rotulo = "Anotação",
     },
@@ -83,6 +85,8 @@ export const BlocoAnotacao = forwardRef<HTMLTextAreaElement, BlocoAnotacaoProps>
             className="min-h-24 w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-[15px] leading-7 text-foreground shadow-none outline-hidden placeholder:text-foreground/35 focus-visible:ring-0"
           />
         </div>
+
+        {vinculos != null && <div className="px-5 pb-3">{vinculos}</div>}
 
         <footer className="flex min-h-12 items-center justify-between gap-3 border-t border-border/70 px-3 py-2">
           <div className="flex min-h-8 items-center" aria-label="Controle de ditado">

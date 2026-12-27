@@ -26,6 +26,8 @@ import { useSincronizarAtalhosMesa } from "@/hooks/useSincronizarAtalhosMesa";
 import { useSincronizarQuestoes } from "@/hooks/useSincronizarQuestoes";
 import { NotificacoesBell } from "@/components/NotificacoesBell";
 import { BotaoAssistente } from "@/components/assistente/BotaoAssistente";
+import { BotaoAnotacaoRapida } from "@/components/cerebro/BotaoAnotacaoRapida";
+import { useAnotacaoRapida } from "@/contexts/AnotacaoRapidaContext";
 import { useAssistente } from "@/contexts/AssistenteContext";
 import { useSaidaDaConta } from "@/components/cerebro/useSaidaDaConta";
 import { UserAvatar } from "@/components/ui/UserAvatar"; 
@@ -116,6 +118,7 @@ function AppShellInner({
 
   const { user, isLoaded } = useAppUser();
   const assistente = useAssistente();
+  const anotacaoRapida = useAnotacaoRapida();
   const { prepararSaida, dialogoSaida } = useSaidaDaConta();
   // Teclas dos botões da mesa digitalizadora: valem em todos os aparelhos da conta
   useSincronizarAtalhosMesa(user?.id);
@@ -539,6 +542,7 @@ function AppShellInner({
               <div className="flex items-center gap-2 sm:gap-3">
                 <NotificacoesBell userId={user?.id} />
                 {assistente.disponivel && <BotaoAssistente aberto={assistente.aberto} onClick={assistente.alternar} />}
+                {anotacaoRapida.disponivel && <BotaoAnotacaoRapida aberta={anotacaoRapida.aberta} onClick={anotacaoRapida.alternar} />}
                 <button
                   onClick={() => performSync(true)}
                   disabled={isSyncing}

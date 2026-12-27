@@ -19,6 +19,7 @@ import { uploadFile, listFilesByTopic, deleteFile, resolveStoragePath, FileRecor
 import { enqueueOperation } from "@/services/queueService";
 import { enviarOuEnfileirar } from "@/services/syncHelpers";
 import { deletePdfBlob, ensureCached, listCachedPdfIds } from "@/services/pdfCache";
+import { useRegistrarContextoDeTela } from "@/contexts/ContextoEstudoContext";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { SubtopicoCard } from "@/components/SubtopicoCard";
@@ -91,6 +92,7 @@ export default function ConteudoPage() {
   const [disciplinas, setDisciplinas] = useState<Disciplina[]>([]);
   const [topicos, setTopicos] = useState<Topico[]>([]);
   const [revisoes, setRevisoes] = useState<Revisao[]>([]);
+  useRegistrarContextoDeTela(selectedTopicId ? { topicoId: selectedTopicId } : null);
   const [filesMap, setFilesMap] = useState<Record<string, FileRecord[]>>({});
 
   const [isModalOpen, setIsModalOpen] = useState(false);

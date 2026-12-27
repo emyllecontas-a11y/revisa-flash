@@ -11,6 +11,8 @@ import Login from "./routes/login";
 import { ClerkProtectedRoute } from "./components/ClerkProtectedRoute";
 import { FloatingSessionCard } from "./components/FloatingSessionCard";
 import { CheckinPromptDialog } from "./components/CheckinPromptDialog";
+import { ContextoEstudoProvider } from './contexts/ContextoEstudoContext';
+import { AnotacaoRapidaProvider } from './contexts/AnotacaoRapidaContext';
 
 // ---------------------------------------------------------------------------
 // CARREGAMENTO SOB DEMANDA (code-splitting)
@@ -58,9 +60,13 @@ function TelaCarregando() {
 function RaizComCartao() {
   return (
     <AssistenteProvider>
-      <Outlet />
-      <FloatingSessionCard />
-      <CheckinPromptDialog />
+      <ContextoEstudoProvider>
+        <AnotacaoRapidaProvider>
+          <Outlet />
+          <FloatingSessionCard />
+          <CheckinPromptDialog />
+        </AnotacaoRapidaProvider>
+      </ContextoEstudoProvider>
     </AssistenteProvider>
   );
 }

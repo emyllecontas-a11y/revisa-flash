@@ -1,6 +1,7 @@
 // src/components/aulas-redesign/AulaDetalhe.tsx
 // Tela 3 — página da aula: cabeçalho, ações, player real, vídeo/download e material de apoio.
 
+import { useRegistrarContextoDeTela } from "@/contexts/ContextoEstudoContext";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -66,6 +67,9 @@ export function AulaDetalhe() {
   const disciplina = getDisciplina(disciplinaId);
   const index = disciplina ? disciplina.aulas.findIndex((a) => a.id === aulaId) : -1;
   const aula = index >= 0 && disciplina ? disciplina.aulas[index] : null;
+  useRegistrarContextoDeTela(
+    aula && disciplina ? { disciplinaNome: disciplina.nome, topicoNome: aula.assunto, subtopicoNome: aula.subassunto } : null,
+  );
 
   const [flashcardAberto, setFlashcardAberto] = useState(false);
   const [offlineSource, setOfflineSource] = useState<{ aulaId: string; url: string | null } | null>(null);

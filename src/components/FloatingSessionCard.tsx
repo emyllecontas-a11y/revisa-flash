@@ -183,7 +183,7 @@ export function FloatingSessionCard() {
   if (launch.cardMinimized) {
     return (
       <>
-        <div data-rf-chrome className={posicao} style={estiloSeguro}>
+        <div data-rf-chrome data-rf-flutuante className={posicao} style={estiloSeguro}>
           <button
             type="button"
             onClick={() => launch.setCardMinimized(false)}
@@ -219,7 +219,7 @@ export function FloatingSessionCard() {
     <>
       <div
         data-rf-chrome
-        className={`${posicao} w-[min(20rem,calc(100vw-2rem))] rf-card rounded-2xl p-4 shadow-2xl`}
+        data-rf-flutuante className={`${posicao} w-[min(20rem,calc(100vw-2rem))] rf-card rounded-2xl p-4 shadow-2xl`}
         style={estiloSeguro}
         role="region"
         aria-label="Sessão de estudo"
