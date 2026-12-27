@@ -107,3 +107,13 @@ export function mensagemErroDitado(codigo: string): string {
       return "Não foi possível usar o ditado por voz agora. Tente de novo.";
   }
 }
+
+/**
+ * O valor que apareceu no campo foi escrito pelo próprio ditado?
+ * A tela pode estar um passo atrás do reconhecedor, então vale qualquer texto já
+ * escrito a partir do último que apareceu. Devolve a posição dele, ou -1 se a
+ * mudança veio de fora (a pessoa digitou, o formulário foi limpo...).
+ */
+export function posicaoDoEco(escritos: string[], desde: number, valor: string): number {
+  return escritos.indexOf(valor, desde);
+}

@@ -22,6 +22,7 @@ import {
 } from '@/lib/anotacoes-types';
 import { Trash2 } from 'lucide-react';
 import { corComOpacidade, useOpacidadeGrifo } from '@/lib/coresGrifo';
+import { maisProximo, ocorrencias } from '@/lib/posicaoGrifo';
 
 interface Props {
   grifos: AnotacaoQuestao[];
@@ -103,6 +104,35 @@ function rangeParaRects(range: Range, wrapper: HTMLElement): RectGrifo[] {
   return rects;
 }
 
+/** Posição (no texto puro do wrapper) em que começa o trecho selecionado. */
+function posicaoNoTexto(range: Range, wrapper: HTMLElement): number {
+  const antes = document.createRange();
+  antes.selectNodeContents(wrapper);
+  antes.setEnd(range.startContainer, range.startOffset);
+  const espacosNoInicio = range.toString().length - range.toString().trimStart().length;
+  return antes.toString().length + espacosNoInicio;
+}
+
+/** Retângulos do grifo, na repetição certa da palavra. */
+function rectsDoGrifo(g: AnotacaoQuestao, wrapper: HTMLElement): RectGrifo[] {
+  const trecho = g.texto_snippet ?? '';
+  const salvo = g.rects?.[0];
+  const posicoes = ocorrencias(wrapper.textContent || '', trecho);
+  const rectsEm = (idx: number) => {
+    const range = criarRangePorOffset(wrapper, idx, idx + trecho.length);
+    return range ? rangeParaRects(range, wrapper) : [];
+  };
+
+  if (salvo?.i !== undefined) {
+    const idx = maisProximo(posicoes, (p) => Math.abs(p - salvo.i!));
+    return idx === undefined ? [] : rectsEm(idx);
+  }
+  // Grifos antigos não guardavam a posição: usa a repetição mais perto de onde foi desenhado
+  const opcoes = posicoes.map(rectsEm).filter((r) => r.length > 0);
+  if (!salvo) return opcoes[0] ?? [];
+  return maisProximo(opcoes, (r) => Math.hypot(r[0].x1 - salvo.x1, r[0].y1 - salvo.y1)) ?? [];
+}
+
 /* ============================================================
  * Componente
  * ============================================================ */
@@ -131,27 +161,11 @@ export function TextoGrifavel({
     const recalcular = () => {
       const w = wrapperRef.current;
       if (!w) return;
-      const textoPuro = w.textContent || '';
       const novo = new Map<string, RectGrifo[]>();
 
       for (const g of grifos) {
-        if (!g.texto_snippet) {
-          if (g.rects?.length) novo.set(g.id, g.rects);
-          continue;
-        }
-        const idx = textoPuro.indexOf(g.texto_snippet);
-        if (idx < 0) {
-          // Texto sumiu (raro) — usa os rects antigos como fallback
-          if (g.rects?.length) novo.set(g.id, g.rects);
-          continue;
-        }
-        const fim = idx + g.texto_snippet.length;
-        const range = criarRangePorOffset(w, idx, fim);
-        if (!range) {
-          if (g.rects?.length) novo.set(g.id, g.rects);
-          continue;
-        }
-        const rects = rangeParaRects(range, w);
+        const rects = g.texto_snippet ? rectsDoGrifo(g, w) : [];
+        // Texto sumiu (raro): usa os retângulos salvos
         novo.set(g.id, rects.length > 0 ? rects : (g.rects ?? []));
       }
 
@@ -187,7 +201,7 @@ export function TextoGrifavel({
           return;
         }
         const range = sel.getRangeAt(0);
-        const texto = sel.toString().trim();
+        const texto = range.toString().trim();
         if (!texto || texto.length < 2) {
           setSelecao(null);
           return;
@@ -202,6 +216,7 @@ export function TextoGrifavel({
         }
 
         const rects = rangeParaRects(range, wrapper);
+        if (rects.length > 0) rects[0] = { ...rects[0], i: posicaoNoTexto(range, wrapper) };
         if (rects.length === 0) {
           setSelecao(null);
           return;

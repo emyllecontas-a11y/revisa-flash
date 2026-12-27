@@ -17,6 +17,8 @@ export interface RectGrifo {
   y1: number;
   x2: number;
   y2: number;
+  /** Só no 1º retângulo: posição do trecho no texto, para achar a repetição certa. */
+  i?: number;
 }
 
 export interface AnotacaoQuestao {

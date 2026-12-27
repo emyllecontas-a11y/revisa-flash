@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { Loader2, Mic, Square, Wand2 } from "lucide-react";
 import { useDitadoVoz, type TextoDitado } from "@/hooks/useDitadoVoz";
 import { useToast } from "@/hooks/useToast";
-import { juntarDitado } from "@/lib/ditadoVoz";
+import { juntarDitado, posicaoDoEco } from "@/lib/ditadoVoz";
 import { usePontuarComIA } from "@/lib/preferenciaPontuacao";
 import { mensagemErroPontuacao, pontuarTexto, type CodigoErroPontuacao } from "@/lib/pontuarTexto";
 
@@ -45,6 +45,8 @@ export function BotaoDitado({
 
   const baseRef = useRef({ antes: "", depois: "" });
   const ultimoEscritoRef = useRef(valor);
+  const escritosRef = useRef<string[]>([valor]); // textos que o ditado atual pôs no campo
+  const ecoRef = useRef(0); // até onde a tela já mostrou
   const valorAtualRef = useRef(valor);
   const pontuarIARef = useRef(pontuarIA);
   const pontuacaoRef = useRef(0); // identifica a pontuação em andamento (para descartar as antigas)
@@ -96,6 +98,7 @@ export function BotaoDitado({
       const ditado = [final, parcial].filter(Boolean).join(" ");
       const { texto, cursor } = juntarDitado(baseRef.current.antes, ditado, baseRef.current.depois);
       ultimoEscritoRef.current = texto;
+      escritosRef.current.push(texto);
       valorAtualRef.current = texto; // já vale antes de o React re-renderizar o campo
       onChange(texto);
       posicionarCursor(texto, cursor);
@@ -150,7 +153,10 @@ export function BotaoDitado({
   // Se o campo mudou por outro caminho (digitação, negrito/lista, formulário limpo
   // pelo "Salvar e criar outro"), o ditado para para não sobrescrever a mudança.
   useEffect(() => {
-    if (ouvindo && valor !== ultimoEscritoRef.current) abortar();
+    if (!ouvindo) return;
+    const posicao = posicaoDoEco(escritosRef.current, ecoRef.current, valor);
+    if (posicao < 0) abortar();
+    else ecoRef.current = posicao;
   }, [valor, ouvindo, abortar]);
 
   const alternar = () => {
@@ -167,6 +173,8 @@ export function BotaoDitado({
     const fim = usarCursor ? ta.selectionEnd : valor.length;
     baseRef.current = { antes: valor.slice(0, inicio), depois: valor.slice(fim) };
     ultimoEscritoRef.current = valor;
+    escritosRef.current = [valor];
+    ecoRef.current = 0;
     iniciar();
   };
 
