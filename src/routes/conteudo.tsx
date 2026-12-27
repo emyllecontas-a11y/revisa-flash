@@ -171,6 +171,26 @@ export default function ConteudoPage() {
     }
   }, [searchParams, userId]);
 
+  // "?disciplina_id=" abre a disciplina (usado pelo assistente)
+  useEffect(() => {
+    const id = searchParams.get('disciplina_id');
+    if (!id || !userId) return;
+    (async () => {
+      try {
+        const db = await getDb();
+        const found = await db.disciplines.findOne(id).exec();
+        const dados = found?.toJSON();
+        if (dados && dados.user_id === userId && dados.isDeleted !== true) {
+          setSelectedDisciplineId(id);
+          setSelectedTopicId(null);
+          setModo('disciplina-detalhe');
+        }
+      } catch (e) {
+        console.warn('[conteudo] Falha ao buscar disciplina da URL:', e);
+      }
+    })();
+  }, [searchParams, userId]);
+
   useEffect(() => {
     (async () => {
       try {

@@ -1,18 +1,30 @@
 // Liga o painel visual (Lovable) aos dados reais, ao texto e à voz.
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { PainelAssistente, type EstadoAssistente, type ProximaAtividade } from './PainelAssistente';
 import { useDitadoVoz } from '@/hooks/useDitadoVoz';
 import { interpretarComando } from '@/lib/assistente/interpretarComando';
-import { fraseDoResumo, nadaPendente } from '@/lib/assistente/frasesDoResumo';
-import { carregarResumoDoDia } from '@/services/resumoDoDiaService';
+import { executarIntencao } from '@/services/assistente/executarIntencao';
+import { calar, falar } from '@/lib/falar';
+import { useVozOffline } from '@/hooks/useVozOffline';
+import type { Opcao } from '@/lib/assistente/tipos';
 
 const CHAVE_AVISO = 'rf_assistente_aviso_voz';
+const CHAVE_MUDO = 'rf_assistente_mudo';
 
-function avisoJaVisto(): boolean {
+function ler(chave: string): boolean {
   try {
-    return localStorage.getItem(CHAVE_AVISO) === '1';
+    return localStorage.getItem(chave) === '1';
   } catch {
     return false;
+  }
+}
+
+function gravar(chave: string, valor: boolean) {
+  try {
+    localStorage.setItem(chave, valor ? '1' : '0');
+  } catch {
+    // vale só até fechar
   }
 }
 
@@ -23,11 +35,23 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
   const [proximas, setProximas] = useState<ProximaAtividade[]>([]);
   const [mensagemErro, setMensagemErro] = useState('');
   const [valorTexto, setValorTexto] = useState('');
-  const [mostrarAviso, setMostrarAviso] = useState(() => !avisoJaVisto());
+  const [mostrarAviso, setMostrarAviso] = useState(() => !ler(CHAVE_AVISO));
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const pedidoRef = useRef(0); // descarta respostas de pedidos antigos
   const faladoRef = useRef('');
   const erroVozRef = useRef(false);
+  const [opcoes, setOpcoes] = useState<Opcao[]>([]);
+  const [mudo, setMudo] = useState(() => ler(CHAVE_MUDO));
+  const mudoRef = useRef(mudo);
+  const navegar = useNavigate();
+  const offlineVoz = useVozOffline();
+
+  const dizer = (texto: string) => {
+    if (!mudoRef.current) falar(texto);
+  };
+
+  // Fechar o painel cala a fala
+  useEffect(() => calar, []);
 
   useEffect(() => {
     const atualizar = () => setOffline(!navigator.onLine);
@@ -43,28 +67,25 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
     setResposta('');
     setProximas([]);
     setMensagemErro('');
+    setOpcoes([]);
   };
 
   const responder = async (frase: string) => {
     const pedido = ++pedidoRef.current;
+    calar();
     limpar();
     setTranscricao(frase);
-    const intencao = interpretarComando(frase);
-    if (intencao === 'cancelar') return onFechar();
-    if (intencao === 'desconhecida') return setEstado('nao-entendido');
-    if (intencao === 'ajuda') {
-      setResposta('Por enquanto eu digo o resumo do seu dia e as tarefas de hoje.');
-      return setEstado('respondendo');
-    }
     setEstado('carregando-dados');
     try {
-      const agora = new Date();
-      const resumo = await carregarResumoDoDia(userId, agora);
+      const r = await executarIntencao(frase, userId);
       if (pedido !== pedidoRef.current) return;
-      setProximas(resumo.proximas);
-      if (nadaPendente(resumo)) return setEstado('nada-pendente');
-      setResposta(fraseDoResumo(resumo, agora));
-      setEstado('respondendo');
+      if (r.fechar) return onFechar();
+      setProximas(r.proximas ?? []);
+      setOpcoes(r.opcoes ?? []);
+      setResposta(r.estado === 'respondendo' ? r.texto : '');
+      setEstado(r.estado);
+      dizer(r.texto);
+      if (r.navegarPara) navegar(r.navegarPara);
     } catch {
       if (pedido !== pedidoRef.current) return;
       setMensagemErro('Não consegui ler os dados deste computador. Tente de novo.');
@@ -80,6 +101,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
 
   const voz = useDitadoVoz({
     modo: 'comando',
+    local: offlineVoz.ligada,
     onTexto: ({ final, parcial }) => {
       faladoRef.current = final || parcial;
       setTranscricao(faladoRef.current);
@@ -94,6 +116,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
 
   const microfone = () => {
     if (voz.ouvindo) return voz.parar();
+    calar();
     pedidoRef.current++;
     faladoRef.current = '';
     erroVozRef.current = false;
@@ -111,6 +134,24 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
 
   return (
     <PainelAssistente
+      opcoes={opcoes}
+      onOpcao={(id) => {
+        const opcao = opcoes.find((o) => o.id === id);
+        if (!opcao) return;
+        calar();
+        setOpcoes([]);
+        setResposta(`Abrindo ${opcao.rotulo}.`);
+        navegar(opcao.caminho);
+      }}
+      mudo={mudo}
+      onAlternarSom={() => {
+        mudoRef.current = !mudo;
+        setMudo(!mudo);
+        gravar(CHAVE_MUDO, !mudo);
+        calar();
+      }}
+      vozOffline={offlineVoz.situacao}
+      onVozOffline={offlineVoz.acionar}
       estado={estado}
       transcricao={transcricao}
       resposta={resposta}
@@ -125,11 +166,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
       onExemplo={digitado}
       onFecharAviso={() => {
         setMostrarAviso(false);
-        try {
-          localStorage.setItem(CHAVE_AVISO, '1');
-        } catch {
-          // o aviso volta na próxima vez
-        }
+        gravar(CHAVE_AVISO, true);
       }}
       onFechar={onFechar}
     />

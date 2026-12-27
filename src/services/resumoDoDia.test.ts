@@ -48,6 +48,7 @@ describe('interpretarComando', () => {
     ['por favor, quais são minhas tarefas de hoje?', 'tarefas_hoje'],
     ['o que você faz', 'ajuda'],
     ['cancelar', 'cancelar'],
-    ['abrir meu calendário', 'desconhecida'],
+    ['abrir meu calendário', 'abrir_tela'],
+    ['qual é a capital da França', 'desconhecida'],
   ])('%s', (frase, esperado) => expect(interpretarComando(frase)).toBe(esperado));
 });

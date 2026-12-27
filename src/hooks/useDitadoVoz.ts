@@ -75,6 +75,8 @@ interface OpcoesDitado {
   idioma?: string;
   /** "comando" ouve uma frase e para. */
   modo?: "continuo" | "comando";
+  /** Processa a voz no próprio computador (Chrome com o pacote instalado). */
+  local?: boolean;
 }
 
 /** Quantas sessões seguidas sem fala (cerca de 5-8 s cada) até o ditado desistir sozinho. */
@@ -82,7 +84,7 @@ const MAX_SESSOES_SEM_FALA = 5;
 /** Espera curta antes de reabrir a escuta quando o navegador a encerra sozinho. */
 const REINICIO_MS = 30;
 
-export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR", modo = "continuo" }: OpcoesDitado) {
+export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR", modo = "continuo", local = false }: OpcoesDitado) {
   const [ouvindo, setOuvindo] = useState(false);
   const [suportado, setSuportado] = useState(false);
 
@@ -144,6 +146,7 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR", modo = 
     rec.interimResults = true;
     rec.continuous = modo !== "comando" && !ehAndroid();
     rec.maxAlternatives = 1;
+    if (local) (rec as { processLocally?: boolean }).processLocally = true;
     finalSessaoRef.current = "";
     parcialSessaoRef.current = "";
     const inicio = Date.now();

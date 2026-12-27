@@ -1,5 +1,6 @@
 // "O que fazer hoje": revisões atrasadas, revisões do dia, aulas de hoje e conteúdos atrasados.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { desfazer, listarRegistros } from "@/services/desfazerService";
 import { cotaAtrasadas, lerLimite, salvarLimite } from "@/utils/limiteRevisoes";
 import { useWeekSchedule } from "@/hooks/useWeekSchedule";
@@ -31,6 +32,17 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
   const { perguntar, dialogo } = useDataEstudo();
   const [salvando, setSalvando] = useState(false);
   const [limite, setLimite] = useState(lerLimite);
+  // "?foco=atrasados": rola até os atrasados quando eles carregam
+  const [params] = useSearchParams();
+  const atrasadosRef = useRef<HTMLDivElement>(null);
+  const focou = useRef<URLSearchParams | null>(null);
+  useEffect(() => {
+    if (params.get("foco") !== "atrasados" || focou.current === params) return;
+    const alvo = atrasadosRef.current?.querySelector("[data-atrasados]");
+    if (!alvo) return;
+    focou.current = params;
+    alvo.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
 
   const aulas = aulasDoDia(weekSchedule, hojeStr);
   const concluidasHoje = revisoesConcluidasNoDia(listarRegistros(), hojeStr);
@@ -77,7 +89,7 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
   if (!userId) return null;
 
   return (
-    <div className="rf-card p-5">
+    <div className="rf-card p-5" ref={atrasadosRef}>
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-display text-sm font-bold">O que fazer hoje</h3>
         <button type="button" className={botao} onClick={onGerenciar}>Plano</button>
@@ -95,7 +107,7 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
 
       {atrasadas.length > 0 && (
         <>
-          <p className={titulo}>Revisões atrasadas ({atrasadas.length})</p>
+          <p data-atrasados className={titulo}>Revisões atrasadas ({atrasadas.length})</p>
           <ul className="space-y-2">{atrasadas.slice(0, cota).map((r) => renderRevisao(r, true))}</ul>
           {atrasadas.length > cota && (
             <p className="mt-2 text-[11px] text-foreground/45">
@@ -130,7 +142,7 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
       )}
       {conteudos.length > 0 && (
         <>
-          <p className={titulo}>Conteúdos atrasados ({conteudos.length})</p>
+          <p data-atrasados className={titulo}>Conteúdos atrasados ({conteudos.length})</p>
           <ul className="max-h-80 space-y-2 overflow-y-auto">
             {conteudos.map((e) => (
               <li key={`${e.sourceType}-${e.sourceId}-${e.date}`} className="rounded-xl bg-background/40 p-3">

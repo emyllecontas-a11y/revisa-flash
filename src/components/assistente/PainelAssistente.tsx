@@ -9,6 +9,8 @@ import {
   SendHorizontal,
   ShieldCheck,
   Sparkles,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from "lucide-react";
@@ -33,6 +35,12 @@ export interface ProximaAtividade {
 }
 
 export interface PainelAssistenteProps {
+  opcoes: { id: string; rotulo: string }[];
+  onOpcao: (id: string) => void;
+  mudo: boolean;
+  onAlternarSom: () => void;
+  vozOffline: "oculta" | "baixar" | "baixando" | "desligada" | "ligada";
+  onVozOffline: () => void;
   estado: EstadoAssistente;
   transcricao: string;
   resposta: string;
@@ -49,9 +57,15 @@ export interface PainelAssistenteProps {
   onFechar: () => void;
 }
 
-const EXEMPLOS = ["Bom dia", "Resumo do dia", "Quais são minhas tarefas de hoje"];
+const EXEMPLOS = ["Bom dia", "Começar minhas revisões", "Abrir meu calendário"];
 
 export function PainelAssistente({
+  opcoes,
+  onOpcao,
+  mudo,
+  onAlternarSom,
+  vozOffline,
+  onVozOffline,
   estado,
   transcricao,
   resposta,
@@ -85,6 +99,17 @@ export function PainelAssistente({
             <p className="truncate text-[11px] text-foreground/50">Seu dia, em uma conversa</p>
           </div>
         </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onAlternarSom}
+          className="ml-auto mr-1 h-8 w-8 shrink-0 rounded-lg text-foreground/50 hover:bg-surface-2 hover:text-foreground"
+          aria-label={mudo ? "Ligar o som" : "Silenciar"}
+          title={mudo ? "Ligar o som" : "Silenciar"}
+        >
+          {mudo ? <VolumeX className="h-4 w-4" aria-hidden="true" /> : <Volume2 className="h-4 w-4" aria-hidden="true" />}
+        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -248,6 +273,21 @@ export function PainelAssistente({
               </div>
             )}
 
+            {opcoes.length > 0 && (
+              <div className="flex flex-col gap-2">
+                {opcoes.map((opcao) => (
+                  <button
+                    key={opcao.id}
+                    type="button"
+                    onClick={() => onOpcao(opcao.id)}
+                    className="rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2.5 text-left text-sm transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {opcao.rotulo}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {proximas.length > 0 && (
               <section aria-labelledby="proximas-atividades">
                 <h3 id="proximas-atividades" className="mb-2 text-xs font-semibold uppercase tracking-wider text-foreground/45">
@@ -336,6 +376,20 @@ export function PainelAssistente({
             )}
           </button>
         </div>
+        {vozOffline !== "oculta" && (
+          <button
+            type="button"
+            onClick={onVozOffline}
+            disabled={vozOffline === "baixando"}
+            aria-pressed={vozOffline === "ligada"}
+            className="mt-2 text-xs text-foreground/55 hover:text-foreground disabled:opacity-60"
+          >
+            {vozOffline === "baixar" && "Baixar voz offline neste computador"}
+            {vozOffline === "baixando" && "Baixando voz offline..."}
+            {vozOffline === "desligada" && "Voz offline neste computador: desligada"}
+            {vozOffline === "ligada" && "Voz offline neste computador: ligada"}
+          </button>
+        )}
       </form>
     </aside>
   );

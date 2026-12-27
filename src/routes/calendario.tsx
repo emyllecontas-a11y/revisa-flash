@@ -80,6 +80,13 @@ export default function CalendarioPage() {
   const [mesVisivel, setMesVisivel] = useState(new Date().getMonth());
   const [diaSelecionado, setDiaSelecionado] = useState<number | null>(null);
 
+  useEffect(() => {
+    if (!searchParams.get("foco")) return;
+    setVisao("agenda");
+    setDiaSelecionado(null);
+  }, [searchParams]);
+
+
   const [revisoes, setRevisoes] = useState<Revisao[]>([]);
   const [userId, setUserId] = useState<string | null>(null);
 
