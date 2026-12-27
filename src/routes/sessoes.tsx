@@ -23,6 +23,8 @@ import { getDb } from "@/lib/db";
 import type { StudyType, StudyRecord } from "@/contexts/StudyContext";
 import { DailyChallenge } from "@/components/DailyChallenge";
 import { PomodoroStats } from "@/components/PomodoroStats";
+import { RegistrarEstudoModal } from "@/components/RegistrarEstudoModal";
+import { CamposQuestoes, lerQuestoes } from "@/components/CamposQuestoes";
 
 // MUDANÇA: adicionado min-w-0 (select/input não podem impor largura própria no mobile)
 const field = "w-full min-w-0 rounded-xl border border-input bg-muted px-3 py-2 text-sm";
@@ -205,7 +207,7 @@ export default function SessoesPage() {
   // ===== Contextos =====
   const session = useActiveSession();
   const { disciplines, disciplinesLoading, userId } = useErrors();
-  const { records, addRecord, deleteRecord } = useStudy();
+  const { records, deleteRecord } = useStudy();
   const confirmDialog = useConfirm();
   const toast = useToast();
   const pomo = usePomodoro();
@@ -239,6 +241,8 @@ export default function SessoesPage() {
   // ===== Estado da sessão cronometrada =====
   const [finalType, setFinalType] = useState<StudyType>("teorico");
   const [finalObs, setFinalObs] = useState("");
+  const [finalFeitas, setFinalFeitas] = useState("");
+  const [finalAcertos, setFinalAcertos] = useState("");
   const [modalFinalizar, setModalFinalizar] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -279,23 +283,6 @@ export default function SessoesPage() {
 
   // ===== Estado do modal "Sessão manual" =====
   const [manualOpen, setManualOpen] = useState(false);
-  const [manualDate, setManualDate] = useState<string>(() => localDateStr(new Date()));
-  const [manualDiscipline, setManualDiscipline] = useState("");
-  const [manualTopic, setManualTopic] = useState("");
-  const [manualTopicCustom, setManualTopicCustom] = useState(false);
-  const [manualHours, setManualHours] = useState("1");
-  const [manualMinutes, setManualMinutes] = useState("0");
-  const [manualType, setManualType] = useState<StudyType>("teorico");
-  const [manualObs, setManualObs] = useState("");
-  const [manualTopics, setManualTopics] = useState<TopicItem[]>([]);
-  const [manualTopicsLoading, setManualTopicsLoading] = useState(false);
-  const [manualSaving, setManualSaving] = useState(false);
-
-  const manualTopicIsCustom =
-    manualTopicCustom ||
-    (manualTopic !== "" && !manualTopics.some((t) => t.name === manualTopic));
-  const manualTopicSelectValue = manualTopicIsCustom ? "__custom__" : manualTopic || "";
-
   // ===== Efeitos: tópicos do cronômetro =====
   useEffect(() => {
     if (!session.discipline || !userId) {
@@ -330,27 +317,6 @@ export default function SessoesPage() {
       .finally(() => { if (!cancelled) setLinkItemsLoading(false); });
     return () => { cancelled = true; };
   }, [linkType, userId]);
-
-  // ===== Efeitos: tópicos do modal manual =====
-  useEffect(() => {
-    if (!manualOpen) return;
-    if (!manualDiscipline || !userId) {
-      setManualTopics([]);
-      return;
-    }
-    const disc = disciplines.find((d) => d.name === manualDiscipline);
-    if (!disc) {
-      setManualTopics([]);
-      return;
-    }
-    let cancelled = false;
-    setManualTopicsLoading(true);
-    loadTopicsForDiscipline(disc.id, userId)
-      .then((list) => { if (!cancelled) setManualTopics(list); })
-      .catch(() => { if (!cancelled) setManualTopics([]); })
-      .finally(() => { if (!cancelled) setManualTopicsLoading(false); });
-    return () => { cancelled = true; };
-  }, [manualOpen, manualDiscipline, disciplines, userId]);
 
   // ===== Reset custom topic quando a sessão termina =====
   useEffect(() => {
@@ -410,16 +376,24 @@ export default function SessoesPage() {
   const handleOpenFinalize = () => {
     setFinalType("teorico");
     setFinalObs("");
+    setFinalFeitas("");
+    setFinalAcertos("");
     setModalFinalizar(true);
   };
 
   const handleConfirmFinalize = async () => {
+    let questoes = {};
+    if (finalType === "pratico") {
+      const lidas = lerQuestoes(finalFeitas, finalAcertos);
+      if (typeof lidas === "string") { toast.error(lidas); return; }
+      questoes = lidas;
+    }
     setSaving(true);
     let salva: { disciplina: string; minutos: number } | null = null;
     try {
       // Lê a disciplina ANTES de finalizar (finalize zera a sessão)
       const disciplina = session.discipline;
-      const minutos = await session.finalize({ type: finalType, observations: finalObs.trim() || undefined });
+      const minutos = await session.finalize({ type: finalType, observations: finalObs.trim() || undefined, ...questoes });
       salva = { disciplina, minutos };
       toast.success("Sessão salva com sucesso!");
       setModalFinalizar(false);
@@ -433,52 +407,6 @@ export default function SessoesPage() {
     }
     // Só depois de salvar: marca a atividade do calendário como Feita e oferece o check-in
     if (salva) await finalizarComOrigem(salva);
-  };
-
-  // ===== Handlers do registro manual =====
-  const resetManualForm = () => {
-    setManualDate(localDateStr(new Date()));
-    setManualDiscipline("");
-    setManualTopic("");
-    setManualTopicCustom(false);
-    setManualHours("1");
-    setManualMinutes("0");
-    setManualType("teorico");
-    setManualObs("");
-    setManualTopics([]);
-  };
-
-  const handleSaveManual = async () => {
-    if (!manualDiscipline) {
-      toast.error("Escolha uma disciplina.");
-      return;
-    }
-    const h = Math.max(0, parseInt(manualHours || "0", 10) || 0);
-    const m = Math.max(0, Math.min(59, parseInt(manualMinutes || "0", 10) || 0));
-    const total = h * 60 + m;
-    if (total <= 0) {
-      toast.error("Informe uma duração maior que zero.");
-      return;
-    }
-    setManualSaving(true);
-    try {
-      await addRecord({
-        date: manualDate,
-        type: manualType,
-        discipline: manualDiscipline,
-        topic: manualTopic.trim(),
-        duration: total,
-        observations: manualObs.trim() || undefined,
-      });
-      toast.success("Sessão registrada com sucesso!");
-      setManualOpen(false);
-      resetManualForm();
-    } catch (err) {
-      console.error(err);
-      toast.error("Não foi possível salvar o registro.");
-    } finally {
-      setManualSaving(false);
-    }
   };
 
   const handleDeleteRecord = async (id: string) => {
@@ -630,11 +558,11 @@ export default function SessoesPage() {
       <div className="mb-5 flex justify-end">
         {/* 🔥 ETIQUETA ADICIONADA AQUI: sessoes-registrar */}
         <button
-          onClick={() => { resetManualForm(); setManualOpen(true); }}
+          onClick={() => setManualOpen(true)}
           data-tour="sessoes-registrar"
           className="btn-sun flex items-center gap-1.5 px-4 py-2 text-sm"
         >
-          <Plus className="h-4 w-4" /> Sessão manual
+          <Plus className="h-4 w-4" /> Registrar estudo
         </button>
       </div>
 
@@ -1017,6 +945,7 @@ export default function SessoesPage() {
                           {dateLabel}
                           {r.topic ? ` · ${r.topic}` : ""}
                           {r.source && r.source !== "Sem vínculo" ? ` · ${r.source}` : ""}
+                          {r.questionsCount ? ` · ${r.questionsCount} questões` : ""}
                         </p>
                       </div>
                       <span className="rounded-full bg-accent px-2.5 py-1 text-xs font-bold text-accent-foreground whitespace-nowrap">
@@ -1039,180 +968,8 @@ export default function SessoesPage() {
         </div>
       </div>
 
-      {/* ===== MODAL: Sessão manual ===== */}
-      {manualOpen && (
-        <div
-          className="fixed inset-0 z-30 grid place-items-center bg-background/80 p-4 overflow-y-auto"
-          onClick={() => !manualSaving && setManualOpen(false)}
-        >
-          <div
-            className="w-full max-w-md my-8 space-y-3 rounded-3xl rf-card p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold">Registrar sessão manual</h2>
-              <button onClick={() => !manualSaving && setManualOpen(false)} disabled={manualSaving}>
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div>
-              <p className="mb-1 text-xs font-medium text-foreground/70">Data</p>
-              <input
-                type="date"
-                className={field}
-                value={manualDate}
-                onChange={(e) => setManualDate(e.target.value)}
-                disabled={manualSaving}
-              />
-            </div>
-
-            <div>
-              <p className="mb-1 text-xs font-medium text-foreground/70">Disciplina *</p>
-              <select
-                className={field}
-                value={manualDiscipline}
-                onChange={(e) => {
-                  setManualDiscipline(e.target.value);
-                  setManualTopic("");
-                  setManualTopicCustom(false);
-                }}
-                disabled={manualSaving || disciplinesLoading}
-              >
-                <option value="">
-                  {disciplinesLoading ? "Carregando..." : "Selecione a disciplina"}
-                </option>
-                {disciplines.map((d) => (
-                  <option key={d.id} value={d.name}>{d.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <p className="mb-1 text-xs font-medium text-foreground/70">Tópico (opcional)</p>
-              <select
-                className={field}
-                value={manualTopicSelectValue}
-                onChange={(e) => {
-                  if (e.target.value === "__custom__") setManualTopicCustom(true);
-                  else { setManualTopicCustom(false); setManualTopic(e.target.value); }
-                }}
-                disabled={manualSaving || manualTopicsLoading}
-              >
-                <option value="">
-                  {manualTopicsLoading
-                    ? "Carregando..."
-                    : !manualDiscipline
-                    ? "Escolha uma disciplina"
-                    : "Sem tópico específico"}
-                </option>
-                {manualTopics.map((t) => (
-                  <option key={t.id} value={t.name}>{t.name}</option>
-                ))}
-                {manualTopics.length > 0 && (
-                  <option value="__custom__">— Digitar outro —</option>
-                )}
-              </select>
-              {manualTopicIsCustom && (
-                <input
-                  type="text"
-                  className={field}
-                  placeholder="Digite o tópico"
-                  value={manualTopic}
-                  onChange={(e) => setManualTopic(e.target.value)}
-                  disabled={manualSaving}
-                />
-              )}
-            </div>
-
-            <div>
-              <p className="mb-1 text-xs font-medium text-foreground/70">Duração *</p>
-              <div className="flex gap-2">
-                <div className="min-w-0 flex-1">
-                  <input
-                    type="number"
-                    min="0"
-                    className={field}
-                    placeholder="Horas"
-                    value={manualHours}
-                    onChange={(e) => setManualHours(e.target.value)}
-                    disabled={manualSaving}
-                  />
-                  <p className="mt-1 text-[10px] text-foreground/50">Horas</p>
-                </div>
-                <div className="min-w-0 flex-1">
-                  <input
-                    type="number"
-                    min="0"
-                    max="59"
-                    className={field}
-                    placeholder="Minutos"
-                    value={manualMinutes}
-                    onChange={(e) => setManualMinutes(e.target.value)}
-                    disabled={manualSaving}
-                  />
-                  <p className="mt-1 text-[10px] text-foreground/50">Minutos</p>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-1 text-xs font-medium text-foreground/70">Tipo de estudo</p>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setManualType("teorico")}
-                  className={`flex-1 rounded-xl border px-3 py-2 text-sm ${
-                    manualType === "teorico" ? "border-primary bg-primary/10 font-semibold" : "border-input"
-                  }`}
-                  disabled={manualSaving}
-                >
-                  Teórico
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setManualType("pratico")}
-                  className={`flex-1 rounded-xl border px-3 py-2 text-sm ${
-                    manualType === "pratico" ? "border-primary bg-primary/10 font-semibold" : "border-input"
-                  }`}
-                  disabled={manualSaving}
-                >
-                  Prático
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-1 text-xs font-medium text-foreground/70">Observações (opcional)</p>
-              <textarea
-                className={field}
-                rows={3}
-                placeholder="Ex.: revisei anotações, refiz questões..."
-                value={manualObs}
-                onChange={(e) => setManualObs(e.target.value)}
-                disabled={manualSaving}
-              />
-            </div>
-
-            <div className="flex gap-2 pt-2">
-              <button
-                onClick={() => !manualSaving && setManualOpen(false)}
-                disabled={manualSaving}
-                className="btn-ghost flex-1 py-2.5"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleSaveManual}
-                disabled={manualSaving}
-                className="btn-sun flex-1 py-2.5"
-              >
-                {manualSaving ? "Salvando…" : "Salvar"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ===== MODAL: Registrar estudo (o mesmo do Calendário e do Início) ===== */}
+      {manualOpen && <RegistrarEstudoModal onClose={() => setManualOpen(false)} />}
 
       {/* ===== MODAL: Resumo / Finalizar (sessão cronometrada) ===== */}
       {modalFinalizar && (
@@ -1263,6 +1020,10 @@ export default function SessoesPage() {
                 </button>
               </div>
             </div>
+
+            {finalType === "pratico" && (
+              <CamposQuestoes feitas={finalFeitas} acertos={finalAcertos} onFeitas={setFinalFeitas} onAcertos={setFinalAcertos} />
+            )}
 
             <textarea
               className={field}

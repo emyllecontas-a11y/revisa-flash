@@ -153,13 +153,13 @@ export function FloatingSessionCard() {
     if (salvo) await finalizarComOrigem(salvo);
   };
 
-  const handleConfirmFinalizar = async (type: StudyType, observations?: string) => {
+  const handleConfirmFinalizar = async (type: StudyType, observations?: string, questoes?: { questionsCount: number; correctCount: number; wrongCount: number }) => {
     setSaving(true);
     let salva: { disciplina: string; minutos: number } | null = null;
     try {
       // Lê a disciplina ANTES de finalizar (finalize zera a sessão)
       const disciplina = session.discipline;
-      const minutos = await session.finalize({ type, observations });
+      const minutos = await session.finalize({ type, observations, ...questoes });
       salva = { disciplina, minutos };
       toast.success("Sessão salva com sucesso!");
       setFinalizarOpen(false);

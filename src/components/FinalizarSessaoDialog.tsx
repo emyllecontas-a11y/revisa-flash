@@ -5,6 +5,8 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import type { StudyType } from "@/contexts/StudyContext";
+import { CamposQuestoes, lerQuestoes } from "@/components/CamposQuestoes";
+import { useToast } from "@/hooks/useToast";
 
 interface FinalizarSessaoDialogProps {
   durationLabel: string;
@@ -12,7 +14,7 @@ interface FinalizarSessaoDialogProps {
   topic: string;
   link: string;
   saving: boolean;
-  onConfirm: (type: StudyType, observations?: string) => void;
+  onConfirm: (type: StudyType, observations?: string, questoes?: { questionsCount: number; correctCount: number; wrongCount: number }) => void;
   onClose: () => void;
 }
 
@@ -29,6 +31,16 @@ export function FinalizarSessaoDialog({
 }: FinalizarSessaoDialogProps) {
   const [type, setType] = useState<StudyType>("teorico");
   const [obs, setObs] = useState("");
+  const [feitas, setFeitas] = useState("");
+  const [acertos, setAcertos] = useState("");
+  const toast = useToast();
+
+  const confirmar = () => {
+    if (type !== "pratico") return onConfirm(type, obs.trim() || undefined);
+    const questoes = lerQuestoes(feitas, acertos);
+    if (typeof questoes === "string") { toast.error(questoes); return; }
+    onConfirm(type, obs.trim() || undefined, questoes);
+  };
 
   return (
     <div
@@ -71,6 +83,10 @@ export function FinalizarSessaoDialog({
           </div>
         </div>
 
+        {type === "pratico" && (
+          <CamposQuestoes feitas={feitas} acertos={acertos} onFeitas={setFeitas} onAcertos={setAcertos} />
+        )}
+
         <textarea
           className={field}
           rows={3}
@@ -84,7 +100,7 @@ export function FinalizarSessaoDialog({
             Voltar
           </button>
           <button
-            onClick={() => onConfirm(type, obs.trim() || undefined)}
+            onClick={confirmar}
             disabled={saving}
             className="btn-sun flex-1 py-2.5"
           >

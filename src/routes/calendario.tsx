@@ -1,34 +1,31 @@
 // src/routes/calendario.tsx
 import { AppShell } from "@/components/app-shell";
 import {
-  ChevronLeft, ChevronRight, Plus, Clock, BookOpen, Brain,
-  FileText, Trash2, X, CheckCircle, Sparkles, Loader2
+  ChevronLeft, ChevronRight, Plus, BookOpen, Trash2, X, Loader2
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useStudy } from "@/contexts/StudyContext";
 import { getDb } from "@/lib/db";
 import { supabase, getSupabaseWithToken } from "@/lib/supabaseClient";
 import { uid } from "@/utils/helpers";
-import { updateTopicStatusAndRevisions } from "@/services/topicService";
 import {
   concluirRevisaoSubtopico,
-  listarSubtopicos,
-  atualizarStatusSubtopico,
-  type Subtopico,
 } from "@/services/subtopicService";
 import { enqueueOperation } from "@/services/queueService";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { PlanoDiaCard } from "@/components/PlanoDiaCard";
+import { RegistrarEstudoModal } from "@/components/RegistrarEstudoModal";
+import { useAtividadeGlobal } from "@/hooks/useAtividadeGlobal";
 import { StudyPlanHub } from "@/components/study-plan";
 import { useRevisoesSubtopico } from "@/hooks/useRevisoesSubtopico";
 import { useCalendarCheckins } from "@/hooks/useStudyRats";
 import { CheckinDayThumb } from "@/components/study-rats/CheckinDayThumb";
 import { CheckinDayPanel } from "@/components/study-rats/CheckinDayPanel";
 import { CheckinDetailViewer } from "@/components/study-rats/CheckinDetailViewer";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { StudyCalendarEntry } from "@/types/studyRats";
-import { localDateStr, parseLocalDate } from "@/utils/date";
+import { parseLocalDate } from "@/utils/date";
 
 interface Revisao {
   id: string;
@@ -69,10 +66,10 @@ function isoToDateKey(iso: string): string {
 export default function CalendarioPage() {
   const confirmDialog = useConfirm();
   const toast = useToast();
-  const [modo, setModo] = useState<"calendario" | "registrar">("calendario");
-  const [visao, setVisao] = useState<"agenda" | "plano">("agenda");
-  const [tipo, setTipo] = useState<"teorico" | "pratico">("teorico");
-  const [salvo, setSalvo] = useState(false);
+  const [registrando, setRegistrando] = useState(false);
+  const [searchParams] = useSearchParams();
+  // "?subaba=plano" vem do card "Plano de hoje" do Início.
+  const [visao, setVisao] = useState<"agenda" | "plano">(searchParams.get("subaba") === "plano" ? "plano" : "agenda");
 
   const [anoVisivel, setAnoVisivel] = useState(new Date().getFullYear());
   const [mesVisivel, setMesVisivel] = useState(new Date().getMonth());
@@ -81,16 +78,6 @@ export default function CalendarioPage() {
   const [revisoes, setRevisoes] = useState<Revisao[]>([]);
   const [userId, setUserId] = useState<string | null>(null);
 
-  const [disciplinas, setDisciplinas] = useState<{ id: string; name: string }[]>([]);
-  const [topicos, setTopicos] = useState<{ id: string; name: string; discipline_id: string; status: string }[]>([]);
-  const [selectedDisciplineId, setSelectedDisciplineId] = useState<string>('');
-  const [selectedTopicId, setSelectedTopicId] = useState<string>('');
-
-  const [subtopicosDisponiveis, setSubtopicosDisponiveis] = useState<Subtopico[]>([]);
-  const [subtopicosLoading, setSubtopicosLoading] = useState(false);
-  const [selectedSubtopicId, setSelectedSubtopicId] = useState<string>('');
-
-  const [isSaving, setIsSaving] = useState(false);
   const [concluindoRevisaoId, setConcluindoRevisaoId] = useState<string | null>(null);
 
   const navigate = useNavigate();
@@ -108,21 +95,8 @@ export default function CalendarioPage() {
     ? `${anoVisivel}-${String(mesVisivel + 1).padStart(2, '0')}-${String(diaSelecionado).padStart(2, '0')}`
     : null;
 
-  const [formData, setFormData] = useState({
-    date: localDateStr(),
-    duration: 90,
-    discipline: 'Patologia Oral e Maxilofacial',
-    topic: 'Lesões fundamentais',
-    observations: '',
-  });
-
-  const [formMaterial, setFormMaterial] = useState('');
-  const [formQuestions, setFormQuestions] = useState<number | string>(40);
-  const [formCorrect, setFormCorrect] = useState<number | string>(32);
-  const [formWrong, setFormWrong] = useState<number | string>(6);
-
-  const studyContext = useStudy();
-  const { records, addRecord, deleteRecord, getRecordsForDate, getMonthStats } = studyContext;
+  const { records, deleteRecord, getRecordsForDate } = useStudy();
+  const { questoesDoApp, resumoDoMes } = useAtividadeGlobal();
 
   const { revisoes: revisoesSub, reload: reloadRevisoesSub } = useRevisoesSubtopico(userId);
 
@@ -147,50 +121,9 @@ export default function CalendarioPage() {
     } catch (error) { console.error('Erro ao carregar revisões:', error); }
   }, [userId]);
 
-  const loadContentData = useCallback(async () => {
-    if (!userId) return;
-    try {
-      const db = await getDb();
-      const disciplines = await db.disciplines.find({
-        selector: { user_id: userId, isDeleted: { $ne: true } }
-      }).exec();
-      setDisciplinas(disciplines.map(d => ({ id: d.id, name: d.name })));
-
-      const topics = await db.topics.find({
-        selector: { user_id: userId, isDeleted: { $ne: true } }
-      }).exec();
-      setTopicos(topics.map(t => ({
-        id: t.id, name: t.name, discipline_id: t.discipline_id, status: t.status
-      })));
-    } catch (error) { console.error('Erro ao carregar disciplinas/tópicos:', error); }
-  }, [userId]);
-
   useEffect(() => {
-    if (userId) { loadRevisoes(); loadContentData(); }
-  }, [userId, loadRevisoes, loadContentData]);
-
-  const loadSubtopicosDoTopico = useCallback(async (topicoId: string) => {
-    if (!userId) return;
-    setSubtopicosLoading(true);
-    try {
-      const list = await listarSubtopicos(topicoId, userId);
-      setSubtopicosDisponiveis(list);
-    } catch {
-      setSubtopicosDisponiveis([]);
-    } finally {
-      setSubtopicosLoading(false);
-    }
-  }, [userId]);
-
-  useEffect(() => {
-    if (!selectedTopicId) {
-      setSubtopicosDisponiveis([]);
-      setSelectedSubtopicId('');
-      return;
-    }
-    setSelectedSubtopicId('');
-    loadSubtopicosDoTopico(selectedTopicId);
-  }, [selectedTopicId, loadSubtopicosDoTopico]);
+    if (userId) loadRevisoes();
+  }, [userId, loadRevisoes]);
 
   useEffect(() => {
     let timeoutId: NodeJS.Timeout | null = null;
@@ -343,16 +276,16 @@ export default function CalendarioPage() {
   for (let d = 1; d <= diasNoMes; d++) cells.push(d);
   while (cells.length % 7 !== 0) cells.push(null);
 
-  const monthStats = getMonthStats(anoVisivel, mesVisivel);
+  const monthStats = resumoDoMes(anoVisivel, mesVisivel);
 
   const daysWithStudy: Record<number, { teorico?: boolean; pratico?: boolean }> = {};
   for (let d = 1; d <= diasNoMes; d++) {
     const dateStr = `${anoVisivel}-${String(mesVisivel + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     const dayRecords = getRecordsForDate(dateStr);
-    if (dayRecords.length > 0) {
+    if (dayRecords.length > 0 || questoesDoApp[dateStr]) {
       daysWithStudy[d] = {
         teorico: dayRecords.some(r => r.type === 'teorico'),
-        pratico: dayRecords.some(r => r.type === 'pratico'),
+        pratico: dayRecords.some(r => r.type === 'pratico') || Boolean(questoesDoApp[dateStr]),
       };
     }
   }
@@ -389,76 +322,6 @@ export default function CalendarioPage() {
     return lista.sort((a, b) => a.review_level - b.review_level);
   }, [revisoes, revisoesSub, dataSelecionada]);
 
-  const handleSalvar = async () => {
-    if (isSaving) return;
-    if (!selectedTopicId) { toast.warning('Selecione um tópico para registrar o estudo.'); return; }
-
-    const topic = topicos.find(t => t.id === selectedTopicId);
-    if (!topic) { toast.error('Tópico não encontrado.'); return; }
-
-    const subtopicoSelecionado = subtopicosDisponiveis.find(s => s.id === selectedSubtopicId);
-    const disciplina = disciplinas.find(d => d.id === selectedDisciplineId);
-
-    const topicFieldValue = subtopicoSelecionado
-      ? `${topic.name} › ${subtopicoSelecionado.name}`
-      : topic.name;
-
-    const recordData = {
-      date: formData.date,
-      type: tipo,
-      discipline: disciplina?.name || '',
-      topic: topicFieldValue,
-      duration: formData.duration,
-      observations: formData.observations,
-      ...(tipo === 'teorico'
-        ? { material: formMaterial }
-        : {
-            questionsCount: Number(formQuestions) || 0,
-            correctCount: Number(formCorrect) || 0,
-            wrongCount: Number(formWrong) || 0,
-          }
-      ),
-    };
-
-    setIsSaving(true);
-    try {
-      await addRecord(recordData);
-
-      if (tipo === 'teorico' && userId) {
-        const currentStatus = topic.status;
-        let newStatus = currentStatus;
-        if (currentStatus === 'nao_estudado') newStatus = 'estudando';
-
-        if (newStatus !== currentStatus) {
-          try {
-            await updateTopicStatusAndRevisions(selectedTopicId, newStatus, userId, formData.date);
-            await loadContentData();
-          } catch (error) {
-            console.error('⚠️ Erro ao atualizar tópico, mas o registro foi salvo:', error);
-          }
-        }
-
-        if (subtopicoSelecionado && subtopicoSelecionado.status === 'nao_estudado') {
-          try {
-            await atualizarStatusSubtopico(subtopicoSelecionado.id, 'estudando');
-            await loadSubtopicosDoTopico(selectedTopicId);
-            await reloadRevisoesSub();
-          } catch (error) {
-            console.warn('⚠️ Erro ao marcar subtópico como estudando:', error);
-          }
-        }
-      }
-
-      setSalvo(true);
-      setTimeout(() => { setSalvo(false); setModo("calendario"); }, 1500);
-    } catch (error) {
-      console.error('❌ Erro ao salvar estudo:', error);
-      toast.error('Erro ao salvar registro', { description: 'Verifique o console para mais detalhes.' });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   const handleDeleteRecord = async (id: string) => {
     const ok = await confirmDialog({
       title: "Excluir este registro?",
@@ -473,8 +336,7 @@ export default function CalendarioPage() {
     }
   };
 
-  if (modo === "calendario") {
-    const nomeMes = new Date(anoVisivel, mesVisivel).toLocaleString('pt-BR', { month: 'long' });
+  const nomeMes = new Date(anoVisivel, mesVisivel).toLocaleString('pt-BR', { month: 'long' });
     const tituloMes = `${nomeMes.charAt(0).toUpperCase() + nomeMes.slice(1)} ${anoVisivel}`;
     const isDiaSelecionadoHoje = diaSelecionado === diaAtual && anoVisivel === anoAtual && mesVisivel === mesAtual;
     const tituloSidebar = isDiaSelecionadoHoje
@@ -512,16 +374,14 @@ export default function CalendarioPage() {
         ) : (
           // TELA DA AGENDA (CALENDÁRIO NORMAL)
           <div id="calendario-header">
-            {salvo && (
-              <div className="mb-4 rounded-xl border border-success/20 bg-success/10 p-3 text-sm text-success">
-                ✅ Estudo registrado com sucesso!
-              </div>
+            {registrando && (
+              <RegistrarEstudoModal dataInicial={dataSelecionada ?? undefined} onClose={() => setRegistrando(false)} />
             )}
 
             <div className="mb-4 flex justify-end">
               {/* 🔥 ETIQUETA ADICIONADA AQUI: cal-registrar */}
               <button
-                onClick={() => setModo("registrar")}
+                onClick={() => setRegistrando(true)}
                 data-tour="cal-registrar"
                 className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity"
               >
@@ -756,9 +616,15 @@ export default function CalendarioPage() {
                         return null;
                       })()}
 
+                      {dataSelecionada && questoesDoApp[dataSelecionada] && (
+                        <p className="mt-3 rounded-xl border border-border/60 bg-background/40 p-3 text-sm">
+                          {questoesDoApp[dataSelecionada].total} questões no Banco/listas · {questoesDoApp[dataSelecionada].acertos} acertos
+                        </p>
+                      )}
+
                       {(() => {
                         const checkinsDoDia = dataSelecionada ? (checkinsPorDia[dataSelecionada] ?? []) : [];
-                        if (revisoesDoDia.length === 0 && registrosDoDia.length === 0 && checkinsDoDia.length === 0 && dataSelecionada) {
+                        if (revisoesDoDia.length === 0 && registrosDoDia.length === 0 && checkinsDoDia.length === 0 && dataSelecionada && !questoesDoApp[dataSelecionada]) {
                           return (
                             <p className="text-center text-sm text-foreground/40 py-6">
                               Nenhum estudo ou revisão neste dia.
@@ -783,10 +649,10 @@ export default function CalendarioPage() {
                     Resumo de {nomeMes}
                   </h3>
                   <dl className="grid grid-cols-2 gap-3 text-center">
-                    <Stat label="Dias estudados" value={String(monthStats.totalDays)} />
-                    <Stat label="Horas totais" value={`${monthStats.totalHours}h`} />
-                    <Stat label="Questões" value={String(monthStats.totalQuestions)} />
-                    <Stat label="Acertos" value={`${monthStats.averageCorrectRate}%`} />
+                    <Stat label="Dias estudados" value={String(monthStats.dias)} />
+                    <Stat label="Horas totais" value={`${monthStats.horas}h`} />
+                    <Stat label="Questões" value={String(monthStats.questoes)} />
+                    <Stat label="Acertos" value={`${monthStats.taxaAcerto}%`} />
                   </dl>
                 </div>
               </aside>
@@ -815,336 +681,11 @@ export default function CalendarioPage() {
     );
   }
 
-  if (modo === "registrar") {
-    return (
-      <AppShell breadcrumb="Calendário · Registrar estudo" title="Registrar estudo">
-        <button
-          onClick={() => setModo("calendario")}
-          className="-mt-2 mb-6 inline-flex items-center gap-1 text-xs font-medium text-foreground/55 hover:text-foreground"
-        >
-          <ChevronLeft className="h-3.5 w-3.5" /> Voltar ao calendário
-        </button>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          <section className="space-y-5 lg:col-span-2">
-            <div className="rf-card p-6">
-              <h3 className="mb-4 text-xs font-medium uppercase tracking-widest text-foreground/40">Tipo de estudo</h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <TipoCard
-                  icon={<BookOpen className="h-4 w-4" />}
-                  label="Teórico"
-                  desc="Leitura, resumo, videoaula"
-                  active={tipo === "teorico"}
-                  onClick={() => setTipo("teorico")}
-                />
-                <TipoCard
-                  icon={<Brain className="h-4 w-4" />}
-                  label="Prático (Questões)"
-                  desc="Banco de questões, resolução"
-                  active={tipo === "pratico"}
-                  onClick={() => setTipo("pratico")}
-                />
-              </div>
-            </div>
-
-            {tipo === "teorico" ? (
-              <TeoricoForm
-                formData={formData} setFormData={setFormData}
-                formMaterial={formMaterial} setFormMaterial={setFormMaterial}
-                disciplinas={disciplinas} topicos={topicos}
-                selectedDisciplineId={selectedDisciplineId} setSelectedDisciplineId={setSelectedDisciplineId}
-                selectedTopicId={selectedTopicId} setSelectedTopicId={setSelectedTopicId}
-                subtopicosDisponiveis={subtopicosDisponiveis}
-                subtopicosLoading={subtopicosLoading}
-                selectedSubtopicId={selectedSubtopicId}
-                setSelectedSubtopicId={setSelectedSubtopicId}
-              />
-            ) : (
-              <PraticoForm
-                formData={formData} setFormData={setFormData}
-                formQuestions={formQuestions} setFormQuestions={setFormQuestions}
-                formCorrect={formCorrect} setFormCorrect={setFormCorrect}
-                formWrong={formWrong} setFormWrong={setFormWrong}
-                disciplinas={disciplinas} topicos={topicos}
-                selectedDisciplineId={selectedDisciplineId} setSelectedDisciplineId={setSelectedDisciplineId}
-                selectedTopicId={selectedTopicId} setSelectedTopicId={setSelectedTopicId}
-                subtopicosDisponiveis={subtopicosDisponiveis}
-                subtopicosLoading={subtopicosLoading}
-                selectedSubtopicId={selectedSubtopicId}
-                setSelectedSubtopicId={setSelectedSubtopicId}
-              />
-            )}
-          </section>
-
-          <aside className="space-y-4">
-            <div className="rf-card p-5">
-              <header className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-widest text-foreground/40">
-                <FileText className="h-3 w-3 text-primary" /> Resumo
-              </header>
-              <ul className="space-y-2 text-xs">
-                <Row k="Tipo" v={tipo === "teorico" ? "Teórico" : "Prático"} />
-                <Row k="Data" v={formData.date} />
-                <Row k="Disciplina" v={disciplinas.find(d => d.id === selectedDisciplineId)?.name || '—'} />
-                <Row
-                  k="Tópico"
-                  v={(() => {
-                    const top = topicos.find(t => t.id === selectedTopicId)?.name || '—';
-                    if (!selectedSubtopicId) return top;
-                    const sub = subtopicosDisponiveis.find(s => s.id === selectedSubtopicId)?.name;
-                    return sub ? `${top} › ${sub}` : top;
-                  })()}
-                />
-                {tipo === "teorico" ? (
-                  <Row k="Duração" v={`${formData.duration} min`} />
-                ) : (
-                  <>
-                    <Row k="Questões" v={String(formQuestions)} />
-                    <Row k="Acertos" v={String(formCorrect)} />
-                    <Row k="Erros" v={String(formWrong)} />
-                  </>
-                )}
-              </ul>
-              <div className="mt-4 rounded-xl border border-primary/30 bg-primary/5 p-3 text-[11px] text-foreground/70">
-                Esse registro entra na sua sequência diária e na heatmap de desempenho.
-              </div>
-            </div>
-          </aside>
-        </div>
-
-        <footer className="mt-8 flex items-center justify-end gap-2">
-          <button
-            onClick={() => setModo("calendario")}
-            className="rounded-full px-4 py-2 text-sm font-medium text-foreground/65 hover:bg-white/5"
-            disabled={isSaving}
-          >
-            Cancelar
-          </button>
-          <button
-            onClick={handleSalvar}
-            disabled={isSaving}
-            className="rounded-full bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50 inline-flex items-center gap-2"
-          >
-            {isSaving ? (<><Loader2 className="h-4 w-4 animate-spin" /> Salvando...</>) : ('Salvar estudo')}
-          </button>
-        </footer>
-      </AppShell>
-    );
-  }
-
-  return null;
-}
-
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-lg bg-background/40 p-3">
       <div className="font-display text-lg font-bold tabular-nums">{value}</div>
       <div className="text-[10px] uppercase tracking-widest text-foreground/40">{label}</div>
     </div>
-  );
-}
-
-function TipoCard({ icon, label, desc, active, onClick }: {
-  icon: React.ReactNode; label: string; desc: string; active?: boolean; onClick?: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={[
-        "flex items-start gap-3 rounded-xl border p-4 text-left transition-colors",
-        active ? "border-primary/60 bg-primary/5" : "border-border bg-background hover:border-primary/40",
-      ].join(" ")}
-    >
-      <div className={["grid h-9 w-9 place-items-center rounded-lg", active ? "bg-primary/15 text-primary" : "bg-white/5 text-foreground/55"].join(" ")}>
-        {icon}
-      </div>
-      <div>
-        <div className="text-sm font-semibold">{label}</div>
-        <div className="text-[11px] text-foreground/50">{desc}</div>
-      </div>
-      {active && <span className="ml-auto h-2 w-2 rounded-full bg-primary" />}
-    </button>
-  );
-}
-
-function TeoricoForm({
-  formData, setFormData, formMaterial, setFormMaterial,
-  disciplinas, topicos,
-  selectedDisciplineId, setSelectedDisciplineId,
-  selectedTopicId, setSelectedTopicId,
-  subtopicosDisponiveis, subtopicosLoading,
-  selectedSubtopicId, setSelectedSubtopicId,
-}: any) {
-  return (
-    <div className="rf-card p-6">
-      <h3 className="mb-4 text-xs font-medium uppercase tracking-widest text-foreground/40">Detalhes</h3>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Data">
-          <input type="date" value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-        <Field label="Duração (min)">
-          <input type="number" value={formData.duration} onChange={(e) => setFormData({ ...formData, duration: Number(e.target.value) })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-        <Field label="Disciplina">
-          <select
-            value={selectedDisciplineId}
-            onChange={(e) => { setSelectedDisciplineId(e.target.value); setSelectedTopicId(''); }}
-            className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary"
-          >
-            <option value="">Selecione uma disciplina</option>
-            {disciplinas.map((d: any) => (<option key={d.id} value={d.id}>{d.name}</option>))}
-          </select>
-        </Field>
-        <Field label="Tópico">
-          <select
-            value={selectedTopicId}
-            onChange={(e) => setSelectedTopicId(e.target.value)}
-            className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary disabled:opacity-50"
-            disabled={!selectedDisciplineId}
-          >
-            <option value="">Selecione um tópico</option>
-            {topicos.filter((t: any) => t.discipline_id === selectedDisciplineId).map((t: any) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
-        </Field>
-      </div>
-
-      {selectedTopicId && (subtopicosLoading || subtopicosDisponiveis.length > 0) && (
-        <div className="mt-4">
-          <Field label="Subtópico (opcional)">
-            <select
-              value={selectedSubtopicId}
-              onChange={(e) => setSelectedSubtopicId(e.target.value)}
-              className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary disabled:opacity-50"
-              disabled={subtopicosLoading}
-            >
-              <option value="">
-                {subtopicosLoading ? "Carregando..." : "Sem subtópico específico"}
-              </option>
-              {subtopicosDisponiveis.map((s: Subtopico) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      )}
-
-      <div className="mt-4">
-        <Field label="Material consultado">
-          <input type="text" value={formMaterial} onChange={(e) => setFormMaterial(e.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-      </div>
-      <div className="mt-4">
-        <Field label="Observações">
-          <textarea rows={3} value={formData.observations} onChange={(e) => setFormData({ ...formData, observations: e.target.value })} placeholder="Resumo, dúvidas que ficaram, próximos passos…" className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-      </div>
-    </div>
-  );
-}
-
-function PraticoForm({
-  formData, setFormData, formQuestions, setFormQuestions, formCorrect, setFormCorrect,
-  formWrong, setFormWrong, disciplinas, topicos,
-  selectedDisciplineId, setSelectedDisciplineId, selectedTopicId, setSelectedTopicId,
-  subtopicosDisponiveis, subtopicosLoading,
-  selectedSubtopicId, setSelectedSubtopicId,
-}: any) {
-  const handleNumberChange = (value: string, setter: (v: number | string) => void) => {
-    if (value === '') setter('');
-    else { const num = Number(value); if (!isNaN(num) && num >= 0) setter(num); }
-  };
-
-  return (
-    <div className="rf-card p-6">
-      <h3 className="mb-4 text-xs font-medium uppercase tracking-widest text-foreground/40">Detalhes da prática</h3>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Data">
-          <input type="date" value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-        <Field label="Duração (min)">
-          <input type="number" value={formData.duration} onChange={(e) => setFormData({ ...formData, duration: Number(e.target.value) })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-        <Field label="Disciplina">
-          <select
-            value={selectedDisciplineId}
-            onChange={(e) => { setSelectedDisciplineId(e.target.value); setSelectedTopicId(''); }}
-            className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary"
-          >
-            <option value="">Selecione uma disciplina</option>
-            {disciplinas.map((d: any) => (<option key={d.id} value={d.id}>{d.name}</option>))}
-          </select>
-        </Field>
-        <Field label="Tópico">
-          <select
-            value={selectedTopicId}
-            onChange={(e) => setSelectedTopicId(e.target.value)}
-            className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary disabled:opacity-50"
-            disabled={!selectedDisciplineId}
-          >
-            <option value="">Selecione um tópico</option>
-            {topicos.filter((t: any) => t.discipline_id === selectedDisciplineId).map((t: any) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
-        </Field>
-      </div>
-
-      {selectedTopicId && (subtopicosLoading || subtopicosDisponiveis.length > 0) && (
-        <div className="mt-4">
-          <Field label="Subtópico (opcional)">
-            <select
-              value={selectedSubtopicId}
-              onChange={(e) => setSelectedSubtopicId(e.target.value)}
-              className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary disabled:opacity-50"
-              disabled={subtopicosLoading}
-            >
-              <option value="">
-                {subtopicosLoading ? "Carregando..." : "Sem subtópico específico"}
-              </option>
-              {subtopicosDisponiveis.map((s: Subtopico) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      )}
-
-      <div className="mt-4 grid gap-4 sm:grid-cols-3">
-        <Field label="Questões feitas">
-          <input type="text" inputMode="numeric" pattern="[0-9]*" value={formQuestions} onChange={(e) => handleNumberChange(e.target.value, setFormQuestions)} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-        <Field label="Acertos">
-          <input type="text" inputMode="numeric" pattern="[0-9]*" value={formCorrect} onChange={(e) => handleNumberChange(e.target.value, setFormCorrect)} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-        <Field label="Erros">
-          <input type="text" inputMode="numeric" pattern="[0-9]*" value={formWrong} onChange={(e) => handleNumberChange(e.target.value, setFormWrong)} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-      </div>
-
-      <div className="mt-4">
-        <Field label="Observações">
-          <textarea rows={3} value={formData.observations} onChange={(e) => setFormData({ ...formData, observations: e.target.value })} placeholder="Tópicos errados, padrões de erro, revisões agendadas…" className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary" />
-        </Field>
-      </div>
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-xs font-medium text-foreground/70">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function Row({ k, v }: { k: string; v: string }) {
-  return (
-    <li className="flex items-center justify-between border-b border-border/60 pb-2 last:border-0 last:pb-0">
-      <span className="text-foreground/50">{k}</span>
-      <span className="font-medium text-foreground/85">{v}</span>
-    </li>
   );
 }

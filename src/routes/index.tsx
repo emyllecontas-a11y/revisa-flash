@@ -12,6 +12,8 @@ import { useAppUser } from "@/contexts/UserContext";
 import { getDb, syncWithSupabase, readLastSync } from "@/lib/db";
 import { getSupabaseWithToken } from "@/lib/supabaseClient";
 import { PlanoDiaCard } from "@/components/PlanoDiaCard";
+import { RegistrarEstudoModal } from "@/components/RegistrarEstudoModal";
+import { useAtividadeGlobal } from "@/hooks/useAtividadeGlobal";
 import { localDateStr, parseLocalDate } from "@/utils/date";
 
 interface ProximaRevisao {
@@ -27,7 +29,8 @@ export default function DashboardPage() {
   const { user, isLoaded } = useAppUser();
   const [userId, setUserId] = useState<string | null>(null);
   const [userName, setUserName] = useState<string>("Usuário");
-  const [streak, setStreak] = useState(0);
+  const [registrando, setRegistrando] = useState(false);
+  const { sequencia: streak } = useAtividadeGlobal();
   const [disciplinasProgresso, setDisciplinasProgresso] = useState<{ nome: string; progresso: number }[]>([]);
   const [totalErros, setTotalErros] = useState(0);
   const [diasAteProva, setDiasAteProva] = useState(0);
@@ -131,24 +134,6 @@ export default function DashboardPage() {
         dataProva.setHours(0, 0, 0, 0);
         const diff = Math.ceil((dataProva.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24));
         setDiasAteProva(Math.max(0, diff));
-
-        if (studyRecords.length > 0) {
-          const datas = [...new Set(studyRecords.map(r => r.date))].sort();
-          if (datas.length > 0) {
-            const hojeStr = localDateStr();
-            let streakCount = 0;
-            let dataAtual = hojeStr;
-            for (let i = datas.length - 1; i >= 0; i--) {
-              if (datas[i] === dataAtual) {
-                streakCount++;
-                const dataAnterior = parseLocalDate(dataAtual);
-                dataAnterior.setDate(dataAnterior.getDate() - 1);
-                dataAtual = localDateStr(dataAnterior);
-              } else break;
-            }
-            setStreak(streakCount);
-          }
-        }
 
         try {
           const db = await getDb();
@@ -298,13 +283,16 @@ export default function DashboardPage() {
       {/* CABEÇALHO: TÍTULO + BOTÃO REGISTRAR ESTUDO */}
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">Início</h1>
-        <Link
-          to="/calendario"
+        <button
+          type="button"
+          onClick={() => setRegistrando(true)}
           className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity self-start sm:self-auto"
         >
           <Calendar className="h-4 w-4" /> Registrar estudo
-        </Link>
+        </button>
       </div>
+
+      {registrando && <RegistrarEstudoModal onClose={() => setRegistrando(false)} />}
 
       {/* CARD PRINCIPAL: DATA + SAUDAÇÃO + PÍLULAS */}
       <div className="card-lip mb-6 p-6 sm:p-7">

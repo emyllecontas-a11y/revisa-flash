@@ -12,6 +12,7 @@ import {
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { uid, gerenciarRevisao } from "@/utils/helpers";
+import { registrarAbertura, ordenarPorUso } from "@/lib/usoDisciplinas";
 import { getDb } from "@/lib/db";
 import { supabase, getSupabaseWithToken } from "@/lib/supabaseClient";
 import { uploadFile, listFilesByTopic, deleteFile, resolveStoragePath, FileRecord } from "@/services/fileService";
@@ -876,10 +877,11 @@ export default function ConteudoPage() {
   }, [getDisciplinaById, gerenciarRevisoesTopico, loadData]);
 
   const abrirDisciplina = useCallback((id: string) => {
+    if (userId) registrarAbertura(userId, id);
     setSelectedDisciplineId(id);
     setModo("disciplina-detalhe");
     setSelectedTopicId(null);
-  }, []);
+  }, [userId]);
 
   const abrirTopico = useCallback((id: string) => {
     setSelectedTopicId(id);
@@ -926,8 +928,9 @@ export default function ConteudoPage() {
       const term = busca.toLowerCase().trim();
       lista = lista.filter(d => d.name.toLowerCase().includes(term));
     }
-    return lista;
-  }, [disciplinas, filtro, busca, getStatusCounts]);
+    return userId ? ordenarPorUso(lista, userId) : lista;
+    // "modo" recalcula a ordem quando você volta da disciplina para a lista.
+  }, [disciplinas, filtro, busca, getStatusCounts, userId, modo]);
 
   const getIconByType = (tipo: string) => {
     if (tipo.startsWith('image/')) return ImageIcon;

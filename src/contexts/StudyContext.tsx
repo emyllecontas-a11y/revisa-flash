@@ -7,6 +7,7 @@ import { getDb } from '@/lib/db';
 import { supabase, getSupabaseWithToken } from '@/lib/supabaseClient';
 import { CAMPOS, TIPOS_ESTUDO } from '@/constants';
 import { updateTopicStatusAndRevisions } from '@/services/topicService';
+import { listarSubtopicos, atualizarStatusSubtopico } from '@/services/subtopicService';
 
 export type StudyType = 'teorico' | 'pratico';
 
@@ -56,6 +57,35 @@ interface StudyContextType {
 }
 
 const StudyContext = createContext<StudyContextType | undefined>(undefined);
+
+/**
+ * Estudo teórico registrado (manual, cronômetro ou pomodoro): o tópico que estava
+ * "não estudado" passa a "estudando" e ganha as revisões no calendário.
+ */
+async function refletirNoConteudo(record: StudyRecord) {
+  if (record.type !== 'teorico' || !record.topic) return;
+  const [nomeTopico, nomeSub] = record.topic.split(' › ');
+  const db = await getDb();
+
+  const disciplina = await db.disciplines.findOne({
+    selector: { user_id: record.user_id, name: record.discipline, isDeleted: { $ne: true } }
+  }).exec();
+  if (!disciplina) return;
+
+  const topico = await db.topics.findOne({
+    selector: { user_id: record.user_id, discipline_id: disciplina.get('id'), name: nomeTopico, isDeleted: { $ne: true } }
+  }).exec();
+  if (!topico) return;
+
+  const topicoId = topico.get('id');
+  if (topico.get('status') === 'nao_estudado') {
+    await updateTopicStatusAndRevisions(topicoId, 'estudando', record.user_id, record.date);
+  }
+  if (nomeSub) {
+    const sub = (await listarSubtopicos(topicoId, record.user_id)).find(s => s.name === nomeSub);
+    if (sub && sub.status === 'nao_estudado') await atualizarStatusSubtopico(sub.id, 'estudando');
+  }
+}
 
 export const StudyProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [records, setRecords] = useState<StudyRecord[]>([]);
@@ -165,6 +195,12 @@ export const StudyProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       await db.study_records.insert(newRecord);
       setRecords(prev => [...prev, newRecord]);
       console.log('📚 [StudyContext] Registro adicionado e salvo no RxDB:', newRecord);
+
+      try {
+        await refletirNoConteudo(newRecord);
+      } catch (conteudoError) {
+        console.warn('⚠️ [StudyContext] Registro salvo, mas o Conteúdo não foi atualizado:', conteudoError);
+      }
 
       try {
         const supabaseClient = await getSupabaseWithToken();

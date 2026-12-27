@@ -38,6 +38,9 @@ const initialState: ActiveSessionState = {
 interface FinalizeOptions {
   type: StudyType;
   observations?: string;
+  questionsCount?: number;
+  correctCount?: number;
+  wrongCount?: number;
 }
 
 interface ActiveSessionContextType {
@@ -187,7 +190,7 @@ export const ActiveSessionProvider: React.FC<{ children: ReactNode }> = ({ child
     setState(initialState);
   }, []);
 
-  const finalize = useCallback(async ({ type, observations }: FinalizeOptions) => {
+  const finalize = useCallback(async ({ type, observations, ...questoes }: FinalizeOptions) => {
     // Calcula o total no momento do finalize.
     let totalSeconds = 0;
     if (state.status === 'paused') {
@@ -207,6 +210,7 @@ export const ActiveSessionProvider: React.FC<{ children: ReactNode }> = ({ child
       duration: minutes,
       source: state.link || undefined,
       observations: observations || undefined,
+      ...(type === 'pratico' ? questoes : {}),
     });
 
     setState(initialState);

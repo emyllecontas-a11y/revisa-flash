@@ -28,7 +28,7 @@ import { NotificacoesBell } from "@/components/NotificacoesBell";
 import { UserAvatar } from "@/components/ui/UserAvatar"; 
 import { NewOnboarding } from "@/components/NewOnboarding";
 import { GuidedTour } from "@/components/GuidedTour";
-import { localDateStr, parseLocalDate } from "@/utils/date";
+import { useAtividadeGlobal } from "@/hooks/useAtividadeGlobal";
 
 // Guia de início com a Lumi (carrossel + tour) desligado temporariamente.
 // Para voltar a mostrar, troque para true.
@@ -115,7 +115,7 @@ function AppShellInner({
   useSincronizarQuestoes(user?.id);
   const { loading: flashcardsLoading, refreshFlashcards } = useFlashcardContext();
   const { refresh: refreshErrors } = useErrors();
-  const { records: studyRecords, refresh: refreshStudy } = useStudy();
+  const { refresh: refreshStudy } = useStudy();
   const { count: comunidadeBadge } = useComunidadeBadge(user?.id);
 
   const [profileName, setProfileName] = useState<string>("Usuário");
@@ -123,7 +123,7 @@ function AppShellInner({
   const [avatarTipo, setAvatarTipo] = useState<string | null>(null);
   const [avatarId, setAvatarId] = useState<string | null>(null);
 
-  const [streak, setStreak] = useState(0);
+  const { sequencia: streak } = useAtividadeGlobal();
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
 
@@ -204,32 +204,6 @@ function AppShellInner({
       setShowTour(false);
     }
   }, [user?.id]);
-
-  useEffect(() => {
-    if (!studyRecords || studyRecords.length === 0) {
-      setStreak(0);
-      return;
-    }
-    const datas = [...new Set(studyRecords.map(r => r.date))].sort();
-    if (datas.length === 0) {
-      setStreak(0);
-      return;
-    }
-    const hoje = localDateStr();
-    let streakCount = 0;
-    let dataAtual = hoje;
-    for (let i = datas.length - 1; i >= 0; i--) {
-      if (datas[i] === dataAtual) {
-        streakCount++;
-        const dataAnterior = parseLocalDate(dataAtual);
-        dataAnterior.setDate(dataAnterior.getDate() - 1);
-        dataAtual = localDateStr(dataAnterior);
-      } else {
-        break;
-      }
-    }
-    setStreak(streakCount);
-  }, [studyRecords]);
 
   useEffect(() => {
     if (!user?.id) return;
