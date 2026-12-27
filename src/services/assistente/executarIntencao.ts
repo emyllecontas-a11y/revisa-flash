@@ -57,7 +57,7 @@ export async function executarIntencao(
     case 'cancelar':
       return responder('', { fechar: true });
     case 'ajuda':
-      return responder('Posso dizer o resumo do dia, abrir telas, começar as revisões, mostrar os atrasados e abrir uma disciplina ou um tópico para estudar.');
+      return responder('Posso dizer o resumo do dia, abrir telas, começar as revisões, mostrar os atrasados e abrir uma disciplina ou um tópico para estudar e anotar o que você disser depois de "anotar que".');
     case 'revisar':
       return responder('Abrindo suas revisões no Calendário.', { navegarPara: '/calendario' });
     case 'atrasados':

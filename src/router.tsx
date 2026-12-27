@@ -59,15 +59,15 @@ function TelaCarregando() {
 // Moldura de todas as telas: além da tela atual, mantém o cartão flutuante da sessão de estudo.
 function RaizComCartao() {
   return (
-    <AssistenteProvider>
-      <ContextoEstudoProvider>
+    <ContextoEstudoProvider>
+      <AssistenteProvider>
         <AnotacaoRapidaProvider>
           <Outlet />
           <FloatingSessionCard />
           <CheckinPromptDialog />
         </AnotacaoRapidaProvider>
-      </ContextoEstudoProvider>
-    </AssistenteProvider>
+      </AssistenteProvider>
+    </ContextoEstudoProvider>
   );
 }
 

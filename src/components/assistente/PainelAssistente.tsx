@@ -14,6 +14,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,10 @@ export interface PainelAssistenteProps {
   onExemplo: (exemplo: string) => void;
   onFecharAviso: () => void;
   onFechar: () => void;
+  /** Aviso, pergunta ou cartão da anotação. */
+  anotacao?: ReactNode;
+  /** Há uma pergunta "O que devo anotar?" aberta: ela mostra o próprio "ouvindo". */
+  perguntandoAnotacao?: boolean;
 }
 
 const EXEMPLOS = ["Bom dia", "Começar minhas revisões", "Abrir meu calendário"];
@@ -80,6 +85,8 @@ export function PainelAssistente({
   onExemplo,
   onFecharAviso,
   onFechar,
+  anotacao,
+  perguntandoAnotacao = false,
 }: PainelAssistenteProps) {
   const ouvindo = estado === "ouvindo";
 
@@ -166,7 +173,7 @@ export function PainelAssistente({
               </div>
             )}
 
-            {estado === "parado" && !resposta && (
+            {estado === "parado" && !resposta && !anotacao && (
               <div className="rounded-xl border border-border bg-surface p-4">
                 <p className="text-sm font-semibold">Olá! Como posso ajudar?</p>
                 <p className="mt-1 text-xs leading-relaxed text-foreground/55">
@@ -175,7 +182,7 @@ export function PainelAssistente({
               </div>
             )}
 
-            {ouvindo && (
+            {ouvindo && !perguntandoAnotacao && (
               <div className="rounded-xl border border-primary/40 bg-primary/10 p-4" role="status">
                 <div className="flex items-center gap-3">
                   <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
@@ -266,6 +273,8 @@ export function PainelAssistente({
                 </div>
               </div>
             )}
+
+            {anotacao}
 
             {resposta && (
               <div className="rounded-xl border border-border bg-surface p-4">

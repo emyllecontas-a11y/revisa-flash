@@ -35,6 +35,16 @@ function limpar(frase: string): string {
     .replace(/( por favor)+$/, '');
 }
 
+const ANOTAR = /^\s*(?:(?:ei|oi|olá|ola|por favor|pode)(?![\p{L}])[\s,]*)*(?:anotar|anota|anote)(?![\p{L}])(?:[\s,]+que(?![\p{L}]))?[\s,.:;–-]*([\s\S]*)$/iu;
+
+/** O que vem depois de "anotar (que)". null: não é pedido de anotação; '': falta dizer o quê. */
+export function conteudoDaAnotacao(frase: string): string | null {
+  const achado = frase.match(ANOTAR);
+  if (!achado) return null;
+  const resto = achado[1].trim();
+  return /^(por favor)?[\s.!?]*$/i.test(resto) ? '' : resto;
+}
+
 export function telaPedida(frase: string) {
   const alvo = limpar(frase).match(ABRIR)?.[1];
   return alvo && Object.prototype.hasOwnProperty.call(TELAS, alvo) ? TELAS[alvo] : null;
@@ -55,6 +65,8 @@ const PADROES: [Intencao, RegExp][] = [
 ];
 
 export function interpretarComando(frase: string): Intencao {
+  // Vem antes de tudo: depois do prefixo, "abrir" ou "revisar" são só conteúdo
+  if (conteudoDaAnotacao(frase) !== null) return 'anotar';
   const limpa = limpar(frase);
   return PADROES.find(([, padrao]) => padrao.test(limpa))?.[0] ?? (telaPedida(frase) ? 'abrir_tela' : 'desconhecida');
 }

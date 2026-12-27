@@ -1,0 +1,81 @@
+// "Anotar que ...": grava primeiro; assunto e pontuação vêm depois e nunca impedem o salvamento.
+import type { Assunto, ContextoResolvido } from '@/lib/notas/reconhecerAssuntos';
+import { reconhecer } from '@/lib/notas/reconhecerAssuntos';
+import { formatarDitado } from '@/lib/ditadoVoz';
+import { pontuarTexto } from '@/lib/pontuarTexto';
+import { localDateStr } from '@/utils/date';
+import { observarDicionario } from './dicionarioDeAssuntos';
+import { alterarNota, alterarVinculos, criarNota, lerNota, proximaOrdem } from './notasRepositorio';
+
+export type OrigemAnotacao = 'voz' | 'digitado';
+
+/** Voz: comandos de pontuação e maiúscula inicial. Digitado: fica como foi escrito. */
+export function prepararTexto(bruto: string, origem: OrigemAnotacao): string {
+  if (origem === 'digitado') return bruto.trim();
+  const texto = formatarDitado(bruto).trim();
+  return texto.charAt(0).toLocaleUpperCase('pt-BR') + texto.slice(1);
+}
+
+function carregarDicionario(userId: string, limiteMs = 3000): Promise<Assunto[]> {
+  return new Promise((resolver) => {
+    let parar: (() => void) | undefined;
+    let pronto = false;
+    const terminar = (d: Assunto[]) => {
+      if (pronto) return;
+      pronto = true;
+      clearTimeout(prazo);
+      parar?.();
+      resolver(d);
+    };
+    const prazo = setTimeout(() => terminar([]), limiteMs);
+    observarDicionario(userId, terminar)
+      .then((fn) => (pronto ? fn() : (parar = fn)))
+      .catch(() => terminar([]));
+  });
+}
+
+export async function salvarAnotacao(
+  userId: string,
+  bruto: string,
+  origem: OrigemAnotacao,
+  capturarContexto: (dicionario: Assunto[]) => Promise<ContextoResolvido | null>,
+) {
+  const texto = prepararTexto(bruto, origem);
+  if (!texto) throw new Error('Anotação vazia');
+  const dia = localDateStr();
+  const id = await criarNota(userId, dia, await proximaOrdem(userId, dia), [], {
+    texto,
+    origem,
+    texto_ditado: origem === 'voz' ? bruto : null,
+  });
+  try {
+    const dicionario = await carregarDicionario(userId);
+    const contexto = await capturarContexto(dicionario);
+    await alterarVinculos(userId, id, (n) => ({ vinculos: reconhecer(n.texto, dicionario, contexto, n.vinculos_rejeitados) }));
+  } catch {
+    // a anotação já está salva, só fica sem assunto
+  }
+  return { id, dia, texto, origem };
+}
+
+export type ResultadoDaPontuacao = 'pontuada' | 'como-falada' | 'nenhum';
+
+/** Só troca o texto se ninguém mexeu nele desde que foi salvo. */
+export async function pontuarAnotacao(
+  userId: string,
+  id: string,
+  textoSalvo: string,
+  podeAplicar: () => boolean = () => true,
+): Promise<ResultadoDaPontuacao> {
+  try {
+    const r = await pontuarTexto(textoSalvo);
+    if (r.tipo !== 'ok') return 'como-falada';
+    if (r.texto === textoSalvo) return 'nenhum';
+    const nota = await lerNota(userId, id);
+    if (!nota || nota.texto !== textoSalvo || !podeAplicar()) return 'nenhum';
+    await alterarNota(userId, id, (atual) => (atual.texto === textoSalvo ? { texto: r.texto } : {}));
+    return 'pontuada';
+  } catch {
+    return 'como-falada';
+  }
+}

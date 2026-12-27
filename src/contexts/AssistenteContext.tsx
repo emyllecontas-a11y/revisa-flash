@@ -23,7 +23,7 @@ export function AssistenteProvider({ children }: { children: ReactNode }) {
       if (e.ctrlKey && e.shiftKey && e.code === 'Space') {
         e.preventDefault();
         alternar();
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !e.defaultPrevented) {
         fechar();
       }
     };

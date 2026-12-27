@@ -3,14 +3,22 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PainelAssistente, type EstadoAssistente, type ProximaAtividade } from './PainelAssistente';
 import { useDitadoVoz } from '@/hooks/useDitadoVoz';
-import { interpretarComando } from '@/lib/assistente/interpretarComando';
+import { conteudoDaAnotacao, interpretarComando } from '@/lib/assistente/interpretarComando';
 import { executarIntencao } from '@/services/assistente/executarIntencao';
 import { calar, falar } from '@/lib/falar';
 import { useVozOffline } from '@/hooks/useVozOffline';
 import type { Opcao } from '@/lib/assistente/tipos';
+import { useContextoAtual } from '@/contexts/ContextoEstudoContext';
+import { usePontuarComIA } from '@/lib/preferenciaPontuacao';
+import { salvarAnotacao, type OrigemAnotacao } from '@/services/notas/anotarPorVoz';
+import { AnotacaoDoAssistente, type AnotacaoCriada } from './AnotacaoDoAssistente';
+import { AvisoPontuacao } from './AvisoPontuacao';
+import { CartaoAnotacaoSalva } from './CartaoAnotacaoSalva';
+import { PerguntaAnotacao } from './PerguntaAnotacao';
 
 const CHAVE_AVISO = 'rf_assistente_aviso_voz';
 const CHAVE_MUDO = 'rf_assistente_mudo';
+const CHAVE_AVISO_IA = 'rf_assistente_aviso_ia';
 
 function ler(chave: string): boolean {
   try {
@@ -45,6 +53,17 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
   const mudoRef = useRef(mudo);
   const navegar = useNavigate();
   const offlineVoz = useVozOffline();
+  const contexto = useContextoAtual(userId);
+  const [pontuarComIA, salvarPontuarComIA] = usePontuarComIA();
+  const [avisoIAVisto, setAvisoIAVisto] = useState(() => ler(CHAVE_AVISO_IA));
+  const [anotacao, setAnotacao] = useState<AnotacaoCriada | null>(null);
+  const [falhaAoSalvar, setFalhaAoSalvar] = useState<{ texto: string; origem: OrigemAnotacao } | null>(null);
+  const [perguntando, setPerguntando] = useState(false);
+  const perguntandoRef = useRef(false);
+  const perguntar = (valor: boolean) => {
+    perguntandoRef.current = valor;
+    setPerguntando(valor);
+  };
 
   const dizer = (texto: string) => {
     if (!mudoRef.current) falar(texto);
@@ -68,9 +87,53 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
     setProximas([]);
     setMensagemErro('');
     setOpcoes([]);
+    setAnotacao(null);
+    setFalhaAoSalvar(null);
   };
 
-  const responder = async (frase: string) => {
+  const anotar = async (texto: string, origem: OrigemAnotacao) => {
+    // Cada anotação pedida é gravada, mesmo que outro pedido venha em seguida
+    const pedido = ++pedidoRef.current;
+    calar();
+    limpar();
+    perguntar(false);
+    setEstado('entendendo');
+    try {
+      const nota = await salvarAnotacao(userId, texto, origem, contexto.capturar);
+      if (pedido !== pedidoRef.current) return;
+      setAnotacao(nota);
+      setEstado('parado');
+      dizer('Anotação salva.');
+    } catch {
+      if (pedido !== pedidoRef.current) return;
+      setFalhaAoSalvar({ texto, origem });
+      setEstado('parado');
+    }
+  };
+
+  const responder = async (frase: string, origem: OrigemAnotacao = 'digitado') => {
+    const conteudo = conteudoDaAnotacao(frase);
+    if (perguntandoRef.current) {
+      if (interpretarComando(frase) === 'cancelar') return cancelarPergunta();
+      setTranscricao(frase);
+      // Esperando o conteúdo: tudo o que vier é a anotação
+      if (conteudo !== '') return anotar(conteudo ?? frase, origem);
+    } else if (conteudo) {
+      setTranscricao(frase);
+      return anotar(conteudo, origem);
+    }
+    if (conteudo === '') {
+      pedidoRef.current++;
+      calar();
+      limpar();
+      setTranscricao(frase);
+      setEstado('parado');
+      perguntar(true);
+      // Não é falado em voz alta para o microfone não ouvir a própria pergunta
+      if (origem === 'voz') escutar();
+      return;
+    }
+
     const pedido = ++pedidoRef.current;
     calar();
     limpar();
@@ -109,13 +172,13 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
     onErro: falha,
     onFim: () => {
       if (erroVozRef.current) return;
-      if (faladoRef.current) void responder(faladoRef.current);
+      if (faladoRef.current) void responder(faladoRef.current, 'voz');
+      else if (perguntandoRef.current) setEstado('parado'); // a pergunta continua: dá para digitar
       else falha('Não ouvi nada. Toque no microfone e fale de novo.');
     },
   });
 
-  const microfone = () => {
-    if (voz.ouvindo) return voz.parar();
+  const escutar = () => {
     calar();
     pedidoRef.current++;
     faladoRef.current = '';
@@ -126,14 +189,61 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
     voz.iniciar();
   };
 
+  const microfone = () => (voz.ouvindo ? voz.parar() : escutar());
+
+  const cancelarPergunta = () => {
+    voz.abortar();
+    pedidoRef.current++;
+    perguntar(false);
+    limpar();
+    setTranscricao('');
+    setEstado('parado');
+  };
+
   const digitado = (frase: string) => {
     voz.abortar();
     setValorTexto('');
     if (frase.trim()) void responder(frase.trim());
   };
 
+  const areaDaAnotacao = perguntando ? (
+    <PerguntaAnotacao modo={voz.ouvindo ? 'ouvindo' : 'digitando'} onCancelar={cancelarPergunta} />
+  ) : falhaAoSalvar ? (
+    <CartaoAnotacaoSalva
+      estado="erro"
+      texto={falhaAoSalvar.texto}
+      mensagemErro="O texto continua aqui. Copie antes de fechar."
+      onTentarDeNovo={() => void anotar(falhaAoSalvar.texto, falhaAoSalvar.origem)}
+    />
+  ) : anotacao ? (
+    <>
+      {anotacao.origem === 'voz' && pontuarComIA && !avisoIAVisto && (
+        <AvisoPontuacao
+          onEntendi={() => {
+            gravar(CHAVE_AVISO_IA, true);
+            setAvisoIAVisto(true);
+          }}
+          onDesligar={() => {
+            salvarPontuarComIA(false);
+            gravar(CHAVE_AVISO_IA, true);
+            setAvisoIAVisto(true);
+          }}
+        />
+      )}
+      <AnotacaoDoAssistente
+        key={anotacao.id}
+        userId={userId}
+        anotacao={anotacao}
+        // Nada vai para o Gemini antes de a pessoa ver o aviso
+        pontuar={anotacao.origem === 'voz' && pontuarComIA && avisoIAVisto}
+      />
+    </>
+  ) : undefined;
+
   return (
     <PainelAssistente
+      anotacao={areaDaAnotacao}
+      perguntandoAnotacao={perguntando}
       opcoes={opcoes}
       onOpcao={(id) => {
         const opcao = opcoes.find((o) => o.id === id);

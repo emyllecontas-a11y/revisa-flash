@@ -1,4 +1,5 @@
 export type Intencao =
+  | 'anotar'
   | 'resumo'
   | 'tarefas_hoje'
   | 'revisar'

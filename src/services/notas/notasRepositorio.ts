@@ -19,13 +19,28 @@ export async function observarDia(userId: string, dia: string, aoMudar: (notas: 
   return () => sub.unsubscribe();
 }
 
-export async function criarNota(userId: string, dia: string, ordem: number, vinculos: Vinculo[] = []): Promise<string> {
+export type ConteudoInicial = Partial<Pick<StudyNote, 'texto' | 'texto_ditado' | 'origem'>>;
+
+/** Ordem para um bloco novo, no fim do dia. */
+export async function proximaOrdem(userId: string, dia: string): Promise<number> {
+  const docs = await (await colecao()).find({ selector: { user_id: userId, dia } }).exec();
+  return docs.reduce((maior: number, d: any) => (d.is_deleted ? maior : Math.max(maior, d.ordem)), 0) + 1;
+}
+
+export async function criarNota(
+  userId: string,
+  dia: string,
+  ordem: number,
+  vinculos: Vinculo[] = [],
+  inicial: ConteudoInicial = {},
+): Promise<string> {
   const agora = new Date().toISOString();
   const nota: StudyNote = {
     id: crypto.randomUUID(), user_id: userId, dia, ordem, texto: '', texto_ditado: null, origem: 'digitado',
     marcadores: [], duvida_resolvida_em: null, tarefa_prazo: null, tarefa_feita_em: null, erro_id: null,
     vinculos, vinculos_rejeitados: [], conflito_de: null, created_at: agora, updated_at: agora,
     server_updated_at: null, is_deleted: false, pendente: true, rev_local: 1,
+    ...inicial,
   };
   await (await colecao()).insert(nota);
   agendarSync(userId);
