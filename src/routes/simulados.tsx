@@ -15,6 +15,7 @@ import {
 } from "@/services/simuladoService";
 import { useStudy } from "@/contexts/StudyContext";
 import { ListasTab } from "@/components/ListasTab";
+import { lerLocalFixacao } from "@/lib/localFixacao";
 import { BancoQuestoesTab } from "@/components/BancoQuestoesTab";
 import { RevisarImportacaoPdfModal } from "@/components/RevisarImportacaoPdfModal";
 import {
@@ -1313,7 +1314,9 @@ function FixacaoTab() {
   const [disciplinas, setDisciplinas] = useState<{ id: string; nome: string; listCount: number; accuracy: number | null }[]>([]);
   const [loading, setLoading] = useState(true);
   // Disciplina escolhida no caderno: ao abrir, mostramos as listas dela (ListasTab já entra nessa disciplina).
-  const [disciplinaAbertaId, setDisciplinaAbertaId] = useState<string | null>(null);
+  const [disciplinaAbertaId, setDisciplinaAbertaId] = useState<string | null>(
+    () => lerLocalFixacao()?.disciplinaId ?? null
+  );
   // Import modal state
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importDisciplineId, setImportDisciplineId] = useState<string>("");

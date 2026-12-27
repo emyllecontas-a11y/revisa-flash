@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Loader2, CheckCircle2, XCircle, MinusCircle, RotateCcw, BarChart3, Pencil, Trash2, Play, Share2 } from "lucide-react";
 import type { AlternativaView } from "@/components/QuestaoCard";
 import { QuestaoComCaneta } from "@/components/QuadroCaneta";
-import { getQuestoesDoCaderno, getUltimoResultadoCaderno, getTentativasDoCaderno } from "@/services/cadernoService";
+import { getQuestoesDoCaderno, getProgressoCaderno, getTentativasDoCaderno } from "@/services/cadernoService";
 import { getAnotacoesDeQuestoes, criarAnotacao, removerAnotacao, trocarCorAnotacao } from "@/services/anotacaoQuestaoService";
 import type { AnotacaoQuestao, CampoAlvo, CorGrifo, RectGrifo } from "@/lib/anotacoes-types";
 import { useToast } from "@/hooks/useToast";
@@ -12,7 +12,7 @@ import { RelatorioDesempenhoModal } from "./RelatorioDesempenhoModal";
 import { CompartilharCadernoModal } from "./CompartilharCadernoModal";
 import { PlayerLivreModal } from "./PlayerLivreModal";
 import type { Caderno } from "@/services/cadernoService";
-import type { CadernoResultado, CadernoTentativa } from "@/services/cadernoService";
+import type { ProgressoCaderno, CadernoTentativa } from "@/services/cadernoService";
 import type { QuestaoBanco } from "@/services/bancoQuestoesService";
 
 type Fase = "resumo" | "lista" | "gabarito";
@@ -67,7 +67,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
   const [idxQuestao, setIdxQuestao] = useState(0);
   const [loading, setLoading] = useState(true);
   const [questoes, setQuestoes] = useState<QuestaoBanco[]>([]);
-  const [resultado, setResultado] = useState<CadernoResultado | undefined>(undefined);
+  const [resultado, setResultado] = useState<ProgressoCaderno | undefined>(undefined);
   const [tentativas, setTentativas] = useState<CadernoTentativa[]>([]);
   const [praticando, setPraticando] = useState(false);
   const [modalRelatorio, setModalRelatorio] = useState(false);
@@ -79,13 +79,15 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [resQ, resR, resT] = await Promise.all([
+      const [resQ, resT] = await Promise.all([
         getQuestoesDoCaderno(caderno.id),
-        getUltimoResultadoCaderno(caderno.id, userId),
         getTentativasDoCaderno(caderno.id, userId),
       ]);
-      if (resQ.success && resQ.data) setQuestoes(resQ.data);
-      if (resR.success && resR.data) setResultado(resR.data);
+      if (resQ.success && resQ.data) {
+        setQuestoes(resQ.data);
+        const progresso = await getProgressoCaderno(userId, resQ.data, caderno.created_at);
+        setResultado(Object.keys(progresso.respostas).length > 0 ? progresso : undefined);
+      }
       if (resT.success && resT.data) setTentativas(resT.data);
 
       // Carregar grifos
@@ -96,7 +98,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [caderno.id, userId]);
+  }, [caderno.id, caderno.created_at, userId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -175,6 +177,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
         {praticando && (
           <PlayerLivreModal
             userId={userId}
+            cadernoId={caderno.id}
             questoes={questoes}
             onClose={() => { setPraticando(false); load(); }}
           />
@@ -192,7 +195,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
   const respostasSalvas = resultado.respostas || {};
 
   const qAtual = fase === "gabarito" ? questoes[idxQuestao] : null;
-  const respAtual = qAtual ? respostasSalvas[qAtual.numero ?? 0] : null;
+  const respAtual = qAtual ? respostasSalvas[qAtual.id] : null;
   const corretaAtual = qAtual ? getCorreta(qAtual) : null;
   const acertouAtual = qAtual && respAtual && corretaAtual ? respAtual.toUpperCase() === corretaAtual.toUpperCase() : false;
 
@@ -277,7 +280,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
                       <div className="flex items-center gap-3">
                         <span className="text-xs text-foreground/40">#{i + 1}</span>
                         <div>
-                          <div className="text-sm font-medium">{t.acertos} / {total} · {t.porcentagem}%</div>
+                          <div className="text-sm font-medium">{t.acertos} / {t.total_questoes ?? total} · {t.porcentagem}%</div>
                           <div className="text-[11px] text-foreground/50">{new Date(t.created_at).toLocaleDateString('pt-BR')}</div>
                         </div>
                       </div>
@@ -329,8 +332,8 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
               <h3 className="mb-3 font-display text-sm font-semibold">Questões do caderno</h3>
               <div className="max-h-[500px] space-y-1.5 overflow-y-auto pr-1">
                 {questoes.map((q, i) => {
-                  const qNum = q.numero ?? 0;
-                  const resp = respostasSalvas[qNum];
+                  const qNum = i + 1;
+                  const resp = respostasSalvas[q.id];
                   const correta = getCorreta(q);
                   const acertou = resp === correta;
                   const status = !resp ? "nao-respondida" : acertou ? "acertou" : "errou";
@@ -374,7 +377,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
               <button onClick={() => setFase("lista")} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface/60 px-3 py-2 text-xs font-medium text-foreground/70 hover:bg-surface">
                 <ChevronLeft className="h-3.5 w-3.5" /> Voltar à lista
               </button>
-              <div className="text-sm font-semibold">{(qAtual.numero ?? 0)} de {total}</div>
+              <div className="text-sm font-semibold">{idxQuestao + 1} de {total}</div>
               <div className="flex gap-2">
                 <button onClick={() => { if (idxQuestao > 0) setIdxQuestao(idxQuestao - 1); }} disabled={idxQuestao === 0} className="inline-flex items-center justify-center gap-1.5 rounded-full border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground/70 hover:bg-surface-2 disabled:opacity-30">
                   <ChevronLeft className="h-4 w-4" /> Anterior
@@ -386,7 +389,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
             </div>
 
             <QuestaoComCaneta
-              numero={qAtual.numero ?? 0}
+              numero={idxQuestao + 1}
               total={total}
               ano={qAtual.ano}
               area={qAtual.disciplina}
@@ -403,7 +406,6 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
               permitirEliminar={false}
               onSelecionar={() => {}}
               questaoId={qAtual.id}
-              idFavorito={`caderno:${qAtual.id}`}
               anotacoes={anotacoes.get(qAtual.id) ?? []}
               onGrifar={(campo, cor, texto, rects) => handleGrifar(campo, cor, texto, rects, qAtual.id)}
               onRemoverGrifo={handleRemoverGrifo}
@@ -419,6 +421,7 @@ export function CadernoRevisao({ caderno, userId, onClose, onUpdate }: Props) {
       {praticando && (
         <PlayerLivreModal
           userId={userId}
+          cadernoId={caderno.id}
           questoes={questoes}
           onClose={() => { setPraticando(false); load(); }}
         />

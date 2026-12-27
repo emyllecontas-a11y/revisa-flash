@@ -858,6 +858,7 @@ export default function ListaPlayerPage() {
 
     return (
       <AppShell breadcrumb="Listas" title={`Gabarito — Questão ${q.numero}`}>
+        <div className="mx-auto w-full max-w-[720px]">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <button
             onClick={() => setFase("resultado")}
@@ -927,6 +928,7 @@ export default function ListaPlayerPage() {
             </div>
           </div>
         </div>
+        </div>
       </AppShell>
     );
   }
@@ -946,6 +948,7 @@ export default function ListaPlayerPage() {
 
   return (
     <AppShell breadcrumb="Listas">
+      <div className="mx-auto w-full max-w-[720px]">
       <AvisoSemInternet
         className="mb-3"
         mensagem="Você está sem internet por enquanto. Você continua nesta questão: suas respostas ficam guardadas neste aparelho e sincronizam quando a conexão voltar."
@@ -1055,6 +1058,7 @@ export default function ListaPlayerPage() {
         eliminadas={eliminadasAtuais}
         correta={respondida ? correta : null}
         comentario={respondida ? (q.comentario_geral || null) : null}
+        comentarioOficial={q.comentario_geral}
         sublinhadosComentario={respondida ? (q.sublinhados_comentario ?? null) : null}
         negritosComentario={respondida ? (q.negritos_comentario ?? null) : null}
         italicosComentario={respondida ? (q.italicos_comentario ?? null) : null}
@@ -1123,6 +1127,8 @@ export default function ListaPlayerPage() {
             Próxima <ArrowRight className="h-3.5 w-3.5" />
           </button>
         )}
+      </div>
+
       </div>
 
       {painel && (

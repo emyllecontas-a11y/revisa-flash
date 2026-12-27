@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { QuestaoComCaneta } from "@/components/QuadroCaneta";
 import { salvarTentativaAvulsa, type QuestaoBanco } from "@/services/bancoQuestoesService";
+import { salvarResultadoCaderno } from "@/services/cadernoService";
 import { Loader2, Play, CheckCircle2, XCircle, ChevronLeft, ArrowLeft, ArrowRight, X, Send, Clock } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { getAnotacoesDeQuestoes, criarAnotacao, removerAnotacao, trocarCorAnotacao } from "@/services/anotacaoQuestaoService";
@@ -13,6 +14,8 @@ interface Props {
   userId: string;
   questoes: QuestaoBanco[];
   onClose: () => void;
+  /** Quando a prática é de um caderno, o resumo da sessão fica salvo nele. */
+  cadernoId?: string;
 }
 
 function formatarTempo(segundos: number): string {
@@ -21,10 +24,12 @@ function formatarTempo(segundos: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export function PlayerLivreModal({ userId, questoes, onClose }: Props) {
+export function PlayerLivreModal({ userId, questoes, onClose, cadernoId }: Props) {
   const toast = useToast();
   const [fase, setFase] = useState<"config" | "jogando" | "resultado">("config");
-  const [quantidade, setQuantidade] = useState(Math.min(10, questoes.length));
+  const [quantidade, setQuantidade] = useState(cadernoId ? questoes.length : Math.min(10, questoes.length));
+  const sessaoSalva = useRef(false);
+  const tempoTotal = useRef(0);
   const [questoesSorteio, setQuestoesSorteio] = useState<QuestaoBanco[]>([]);
   
   const [idx, setIdx] = useState(0);
@@ -77,6 +82,8 @@ export function PlayerLivreModal({ userId, questoes, onClose }: Props) {
     setSelecionada(null);
     setRespostasConfirmadas({});
     setEliminadas({});
+    sessaoSalva.current = false;
+    tempoTotal.current = 0;
     setFase("jogando");
   };
 
@@ -99,13 +106,34 @@ export function PlayerLivreModal({ userId, questoes, onClose }: Props) {
       setQuestoesErradas(prev => [...prev, { q: questaoAtual, suaResposta: selecionada.toUpperCase(), respostaCorreta: correta || '' }]);
     }
 
+    tempoTotal.current += tempoQuestao;
     setSalvando(true);
     await salvarTentativaAvulsa(userId, questaoAtual.id, selecionada, acertou, tempoQuestao);
     setSalvando(false);
   };
 
+  // Salva o resumo uma única vez (ao terminar ou ao sair no meio)
+  const salvarSessao = () => {
+    const respondidas = Object.keys(respostasConfirmadas).length;
+    if (!cadernoId || sessaoSalva.current || respondidas === 0) return;
+    sessaoSalva.current = true;
+    const total = questoesSorteio.length;
+    void salvarResultadoCaderno({
+      user_id: userId,
+      caderno_id: cadernoId,
+      total_questoes: total,
+      acertos,
+      erros,
+      nao_respondidas: total - respondidas,
+      tempo_segundos: tempoTotal.current,
+      porcentagem: total ? Math.round((acertos / total) * 100) : 0,
+      respostas: respostasConfirmadas,
+    });
+  };
+  const sair = () => { salvarSessao(); onClose(); };
+
   const avancar = () => {
-    if (idx === questoesSorteio.length - 1) setFase("resultado");
+    if (idx === questoesSorteio.length - 1) { salvarSessao(); setFase("resultado"); }
     else {
       setIdx(prev => prev + 1);
       setSelecionada(null);
@@ -329,7 +357,7 @@ export function PlayerLivreModal({ userId, questoes, onClose }: Props) {
       <div className="fixed inset-0 z-[100] flex flex-col bg-background">
         
         <div className="shrink-0 z-10 bg-surface/80 backdrop-blur-md border-b border-border px-4 py-3 flex items-center justify-between">
-          <button onClick={onClose} className="text-sm font-medium text-foreground/60 hover:text-foreground flex items-center gap-1">
+          <button onClick={sair} className="text-sm font-medium text-foreground/60 hover:text-foreground flex items-center gap-1">
             <ChevronLeft className="h-4 w-4" /> Sair
           </button>
           <div className="text-sm font-semibold">{idx + 1} de {total}</div>
@@ -355,6 +383,7 @@ export function PlayerLivreModal({ userId, questoes, onClose }: Props) {
               eliminadas={eliminadasAtuais}
               correta={respondida ? correta : null}
               comentario={respondida ? questaoAtual.comentario : null}
+              comentarioOficial={questaoAtual.comentario}
               revelar={respondida}
               permitirEliminar={!respondida}
               onSelecionar={(letra) => !respondida && setSelecionada(letra)}
@@ -442,7 +471,7 @@ export function PlayerLivreModal({ userId, questoes, onClose }: Props) {
             )}
 
             <button onClick={onClose} className="w-full rounded-full bg-primary py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-              Voltar ao Banco
+              {cadernoId ? "Voltar ao caderno" : "Voltar ao Banco"}
             </button>
           </div>
         </div>

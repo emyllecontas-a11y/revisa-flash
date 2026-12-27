@@ -11,6 +11,8 @@ import { useErrorSync } from "@/hooks/useErrorSync";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/hooks/useToast";
 import { GerarSimuladoErrosModal } from "@/components/GerarSimuladoErrosModal";
+import { ErroDetalheModal, letraDaResposta } from "@/components/ErroDetalheModal";
+import { textoSimples } from "@/lib/textoHtml";
 import type { ErrorType, ErrorRecord } from "@/contexts/ErrorContext";
 
 const CARD_COLORS = [
@@ -31,6 +33,7 @@ export default function ErrosPage() {
   const [selectedDiscipline, setSelectedDiscipline] = useState<{ id: string | null; name: string } | null>(null);
   const [filterType, setFilterType] = useState<string>("Todos");
   const [showGerarSimulado, setShowGerarSimulado] = useState(false);
+  const [vendoErro, setVendoErro] = useState<ErrorRecord | null>(null);
 
   const [isSavingCreate, setIsSavingCreate] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -126,10 +129,12 @@ export default function ErrosPage() {
     }
     setIsSavingEdit(true);
     try {
+      const manter = (novo: string, original?: string) =>
+        original && textoSimples(original) === novo.trim() ? original : novo.trim();
       const updatedData = {
-        question: editForm.question.trim(),
-        correctAnswer: editForm.correctAnswer.trim(),
-        yourAnswer: editForm.yourAnswer.trim() || undefined,
+        question: manter(editForm.question, editingError.question),
+        correctAnswer: manter(editForm.correctAnswer, editingError.correctAnswer),
+        yourAnswer: manter(editForm.yourAnswer, editingError.yourAnswer) || undefined,
         discipline_id: editForm.discipline_id || undefined,
         type: editForm.type,
         topic: editForm.topic.trim() || undefined,
@@ -189,9 +194,9 @@ export default function ErrosPage() {
     setEditingError(error);
     setEditForm({
       discipline_id: error.discipline_id || '',
-      question: error.question,
-      correctAnswer: error.correctAnswer,
-      yourAnswer: error.yourAnswer || '',
+      question: textoSimples(error.question),
+      correctAnswer: textoSimples(error.correctAnswer),
+      yourAnswer: textoSimples(error.yourAnswer),
       type: error.type,
       topic: error.topic || '',
       comment: error.comment || '',
@@ -451,9 +456,20 @@ export default function ErrosPage() {
                     </button>
                   </header>
 
-                  <p className="text-sm font-semibold leading-snug text-foreground line-clamp-3">
-                    {error.question}
-                  </p>
+                  <button type="button" onClick={() => setVendoErro(error)} className="text-left" title="Abrir a questão completa">
+                    <span className="line-clamp-4 break-words text-sm font-semibold leading-snug text-foreground">
+                      {textoSimples(error.question)}
+                    </span>
+                    <span className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-foreground/55">
+                      {letraDaResposta(error.yourAnswer) && (
+                        <span>Sua: <b className="text-accent">{letraDaResposta(error.yourAnswer)}</b></span>
+                      )}
+                      {letraDaResposta(error.correctAnswer) && (
+                        <span>Correta: <b className="text-green-500">{letraDaResposta(error.correctAnswer)}</b></span>
+                      )}
+                      <span className="font-semibold text-primary">Ver questão completa</span>
+                    </span>
+                  </button>
 
                   <div className="mt-auto pt-4 flex items-center justify-between gap-2">
                     <span className="text-[11px] text-foreground/45">
@@ -497,6 +513,14 @@ export default function ErrosPage() {
           lockedDisciplineId={selectedDiscipline.id}
           disciplines={disciplines}
           isSaving={isSavingCreate}
+        />
+      )}
+
+      {vendoErro && (
+        <ErroDetalheModal
+          erro={vendoErro}
+          onClose={() => setVendoErro(null)}
+          onEditar={() => { openEditModal(vendoErro); setVendoErro(null); }}
         />
       )}
 

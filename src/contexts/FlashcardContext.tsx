@@ -682,8 +682,8 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
 
     const passaFiltroTopico = (c: Card): boolean => {
       if (!topico) return true;
-      if (topico === '__sem_topico__') return !c.topico;
-      return c.topico === topico;
+      if (topico === '__sem_topico__') return !c.topico?.trim();
+      return c.topico?.trim() === topico;
     };
 
     let eligible: Card[];

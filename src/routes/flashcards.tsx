@@ -178,6 +178,9 @@ export default function FlashcardsPage() {
   const [editandoSub, setEditandoSub] = useState<string | null>(null);
   const [nomeNovoSub, setNomeNovoSub] = useState("");
   const [topicoEstudoAtivo, setTopicoEstudoAtivo] = useState<string | null>(null);
+  // true: a pessoa pediu para ver todos os cards, sem separar por sub-baralho
+  const [verTodosCards, setVerTodosCards] = useState(false);
+  useEffect(() => { setVerTodosCards(false); setFiltroTopico(null); }, [selectedDeckId]);
 
   // Refs
   const editFrenteRef = useRef<HTMLTextAreaElement>(null);
@@ -1156,6 +1159,27 @@ export default function FlashcardsPage() {
       const isOwner = (deck.owner_id === currentUserId) || (!deck.owner_id && deck.user_id === currentUserId);
       
       const todayCards = dueCards.filter(c => c.deck_id === selectedDeckId);
+
+      const mostrarSubBaralhos =
+        !loadingCards && subBaralhosDoDeck.lista.length > 0 && filtroTopico === null &&
+        !verTodosCards && filterStatus === "todos" && searchTerm.trim() === "";
+      const hojeSub = new Date();
+      hojeSub.setHours(0, 0, 0, 0);
+      const pilhas = [
+        ...subBaralhosDoDeck.lista.map((s) => ({ chave: s.nome, nome: s.nome, total: s.count })),
+        ...(subBaralhosDoDeck.semTopico > 0
+          ? [{ chave: "__sem_topico__", nome: "Sem sub-baralho", total: subBaralhosDoDeck.semTopico }]
+          : []),
+      ].map((p) => ({
+        ...p,
+        due: allCardsInDeck.filter((c) => {
+          const t = (c.topico || "").trim() || "__sem_topico__";
+          if (t !== p.chave) return false;
+          const d = new Date(c.dueDate);
+          d.setHours(0, 0, 0, 0);
+          return c.reps === 0 || d <= hojeSub;
+        }).length,
+      }));
       
       conteudo = (
         <AppShell breadcrumb={`Flashcards · ${deck.name}`}>
@@ -1216,7 +1240,11 @@ export default function FlashcardsPage() {
                 className="btn-ghost inline-flex items-center gap-1.5 px-3 py-2 text-xs"
               ><Pencil className="h-3.5 w-3.5" /> Editar baralho</button>
               <button
-                onClick={() => { setIsAddCardModalOpen(true); setErrorMessage(''); }}
+                onClick={() => {
+                  if (filtroTopico && filtroTopico !== "__sem_topico__") setNewCardTopico(filtroTopico);
+                  setIsAddCardModalOpen(true);
+                  setErrorMessage('');
+                }}
                 className="btn-sun inline-flex items-center gap-1.5 px-3 py-2 text-xs"
               ><Plus className="h-3.5 w-3.5" /> Novo flashcard</button>
             </div>
@@ -1359,8 +1387,42 @@ export default function FlashcardsPage() {
             </label>
           </div>
 
-          {/* ===== GRADE DE CARDS ===== */}
-          {loadingCards ? (
+          {/* Voltar aos sub-baralhos */}
+          {subBaralhosDoDeck.lista.length > 0 && (filtroTopico !== null || verTodosCards) && (
+            <button
+              type="button"
+              onClick={() => { setFiltroTopico(null); setVerTodosCards(false); setFilterStatus("todos"); setSearchTerm(""); }}
+              className="mb-3 inline-flex items-center gap-1 text-xs font-medium text-foreground/55 hover:text-foreground"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" /> Voltar aos sub-baralhos
+            </button>
+          )}
+
+          {/* ===== SUB-BARALHOS OU GRADE DE CARDS ===== */}
+          {mostrarSubBaralhos ? (
+            <>
+              <div className="mb-4 flex justify-end">
+                <button type="button" onClick={() => setVerTodosCards(true)} className="btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
+                  <Layers className="h-3.5 w-3.5" /> Ver todos os cards
+                </button>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {pilhas.map((p) => (
+                  <DeckPile
+                    key={p.chave}
+                    name={p.nome}
+                    description={`Sub-baralho de ${deck.name}`}
+                    total={p.total}
+                    due={p.due}
+                    color={deckColor}
+                    onOpen={() => setFiltroTopico(p.chave)}
+                    onStudy={() => iniciarEstudo(selectedDeckId, p.chave)}
+                    studyDisabled={p.due === 0 || isStarting}
+                  />
+                ))}
+              </div>
+            </>
+          ) : loadingCards ? (
             <div className="flex justify-center py-8">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
             </div>

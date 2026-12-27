@@ -80,7 +80,7 @@ const campoAlternativa = (letra: string): CampoAlvo => `alternativa_${letra}` as
 // ============================================================
 // RENDERIZADOR HÍBRIDO COM LIMPEZA DE ESPAÇOS
 // ============================================================
-function TextoFormatado({
+export function TextoFormatado({
   texto,
   sublinhados,
   negritos,

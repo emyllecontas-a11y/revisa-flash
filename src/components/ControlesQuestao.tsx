@@ -12,6 +12,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Library, Maximize, Minimize, Minimize2, Moon, Star, Sun, Trash2, Type, ZoomIn, ZoomOut } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
+import { QuestaoDetalheModal } from '@/components/QuestaoDetalheModal';
+import { buscarQuestaoLocal, type QuestaoCompleta } from '@/services/questaoLocalService';
+import { textoSimples } from '@/lib/textoHtml';
 import { alternarModoFoco, useModoFoco } from '@/lib/modoFoco';
 import {
   ESCALA_MAX,
@@ -292,8 +295,21 @@ export function BotaoFavorito({
  * ------------------------------------------------------------ */
 export function ListaFavoritas() {
   const favoritas = useFavoritas();
+  const [aberta, setAberta] = useState<{ questao: QuestaoCompleta | null; carregando: boolean } | null>(null);
+  const pedido = useRef(0);
+
+  const abrir = async (idFavorita: string) => {
+    const [origem, ...resto] = idFavorita.split(':');
+    const id = origem === 'banco' || origem === 'lista' || origem === 'caderno' ? resto.join(':') : null;
+    const meu = ++pedido.current;
+    setAberta({ questao: null, carregando: true });
+    const questao = id ? await buscarQuestaoLocal(id) : null;
+    if (meu === pedido.current) setAberta({ questao, carregando: false });
+  };
+  const fechar = () => { pedido.current++; setAberta(null); };
 
   return (
+    <>
     <BotaoComPainel
       titulo="Minhas questões favoritas"
       largura={340}
@@ -326,14 +342,15 @@ export function ListaFavoritas() {
                 className="flex items-start gap-2 rounded-xl border border-border bg-background/40 p-2.5"
               >
                 <Star className="mt-0.5 h-4 w-4 shrink-0 fill-yellow-400 text-yellow-400" />
-                <div className="min-w-0 flex-1">
+                <button type="button" onClick={() => void abrir(f.id)} className="min-w-0 flex-1 text-left" title="Abrir a questão">
                   {meta.length > 0 && (
                     <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-foreground/50">
                       {meta.join(' · ')}
                     </p>
                   )}
-                  <p className="text-xs leading-snug">{f.resumo || 'Questão sem texto'}</p>
-                </div>
+                  <p className="line-clamp-3 break-words text-xs leading-snug">{textoSimples(f.resumo) || 'Questão sem texto'}</p>
+                  <span className="mt-1 block text-[10px] font-semibold text-primary">Abrir questão</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => removerFavorita(f.id)}
@@ -351,5 +368,21 @@ export function ListaFavoritas() {
 
       <p className="mt-2.5 text-[10px] leading-snug text-foreground/60">Ficam salvas neste aparelho.</p>
     </BotaoComPainel>
+    {aberta && (
+      <QuestaoDetalheModal
+        titulo="Questão favorita"
+        questao={aberta.questao}
+        carregando={aberta.carregando}
+        revelarDeInicio={false}
+        onClose={fechar}
+      >
+        {!aberta.carregando && !aberta.questao && (
+          <p className="rounded-2xl border border-border bg-surface p-5 text-center text-sm text-foreground/70">
+            Não encontrei a questão completa neste aparelho (ela pode ter sido apagada, ou ser de um simulado).
+          </p>
+        )}
+      </QuestaoDetalheModal>
+    )}
+    </>
   );
 }

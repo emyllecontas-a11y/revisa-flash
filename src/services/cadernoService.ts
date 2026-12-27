@@ -9,6 +9,7 @@ export interface CadernoResultado {
   id: string;
   user_id: string;
   caderno_id: string;
+  total_questoes?: number;
   acertos: number;
   erros: number;
   nao_respondidas: number;
@@ -22,6 +23,7 @@ export interface CadernoTentativa {
   id: string;
   user_id: string;
   caderno_id: string;
+  total_questoes?: number;
   acertos: number;
   erros: number;
   nao_respondidas: number;
@@ -409,5 +411,70 @@ export async function getTentativasDoCaderno(cadernoId: string, userId: string):
     return { success: true, data };
   } catch (e: any) {
     return { success: false, error: e?.message || 'Erro ao buscar tentativas.' };
+  }
+}
+
+export interface ProgressoCaderno {
+  /** Última resposta de cada questão (chave = id da questão). */
+  respostas: Record<string, string>;
+  acertos: number;
+  erros: number;
+  nao_respondidas: number;
+  tempo_segundos: number;
+  porcentagem: number;
+}
+
+/**
+ * Progresso do caderno calculado pelas tentativas salvas a cada resposta:
+ * vale a última resposta de cada questão, dada depois que o caderno foi criado.
+ * Assim, práticas antigas (que não geraram resumo) também aparecem.
+ */
+export async function getProgressoCaderno(
+  userId: string,
+  questoes: { id: string }[],
+  desde: string,
+): Promise<ProgressoCaderno> {
+  const ids = new Set(questoes.map((q) => String(q.id)));
+  const db = await getDb();
+  const docs = await db.banco_tentativas.find({ selector: { user_id: userId, isdeleted: false } }).exec();
+  const inicio = Date.parse(desde) || 0;
+  const ultimas = new Map<string, any>();
+  for (const d of docs) {
+    const t: any = d.toJSON();
+    if (!t.resposta || !ids.has(t.questao_banco_id) || (Date.parse(t.created_at) || 0) < inicio) continue;
+    const atual = ultimas.get(t.questao_banco_id);
+    if (!atual || Date.parse(t.created_at) >= Date.parse(atual.created_at)) ultimas.set(t.questao_banco_id, t);
+  }
+  const respostas: Record<string, string> = {};
+  let acertos = 0;
+  let tempo = 0;
+  for (const [id, t] of ultimas) {
+    respostas[id] = String(t.resposta).toUpperCase();
+    if (t.acertou) acertos++;
+    tempo += t.tempo_segundos || 0;
+  }
+  return {
+    respostas,
+    acertos,
+    erros: ultimas.size - acertos,
+    nao_respondidas: ids.size - ultimas.size,
+    tempo_segundos: tempo,
+    porcentagem: ids.size ? Math.round((acertos / ids.size) * 100) : 0,
+  };
+}
+
+/** Guarda o resumo de uma sessão de prática do caderno (lista "Últimas tentativas"). */
+export async function salvarResultadoCaderno(
+  dados: Omit<CadernoResultado, 'id' | 'created_at'>,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const db = await getDb();
+    const resultado = { ...dados, id: crypto.randomUUID(), created_at: nowIso() };
+    await db.caderno_resultados.insert(resultado);
+    await enqueueOperation('create', 'caderno_resultados', resultado);
+    return { success: true };
+  } catch (e: any) {
+    console.error('[cadernoService] Erro ao salvar resultado:', e);
+    return { success: false, error: e?.message || 'Erro ao salvar resultado.' };
   }
 }

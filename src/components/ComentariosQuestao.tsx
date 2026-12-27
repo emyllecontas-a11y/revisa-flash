@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, MessageCircle, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { BotaoComPainel } from '@/components/ControlesQuestao';
+import { TextoFormatado } from '@/components/QuestaoCard';
 import { useAppUser } from '@/contexts/UserContext';
 import {
   LIMITE_TEXTO,
@@ -171,7 +172,9 @@ export function BotaoComentarios({ chave, comentarioOficial }: Props) {
           <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-500">
             Comentário da questão
           </p>
-          <p className="max-h-52 overflow-y-auto whitespace-pre-wrap text-xs leading-relaxed">{oficial}</p>
+          <div className="max-h-52 overflow-y-auto break-words text-xs leading-relaxed">
+            <TextoFormatado texto={oficial} />
+          </div>
         </div>
       )}
 

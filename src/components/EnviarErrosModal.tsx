@@ -1,4 +1,5 @@
 // src/components/EnviarErrosModal.tsx
+import { textoSimples } from '@/lib/textoHtml';
 import { useState, useEffect } from "react";
 import { X, Check, Loader2, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useErrors } from "@/contexts/ErrorContext";
@@ -194,10 +195,10 @@ export function EnviarErrosModal({ listaId, listaTitulo, disciplineId, questoesE
                           {q.tipo === 'multipla_escolha' ? 'Múltipla' : 'C/E'}
                         </span>
                       </div>
-                      <p className="text-xs text-foreground/80 line-clamp-2 leading-snug">{q.enunciado}</p>
+                      <p className="text-xs text-foreground/80 line-clamp-2 leading-snug">{textoSimples(q.enunciado)}</p>
                       <div className="mt-1.5 flex flex-wrap gap-x-3 text-[10px] text-foreground/45">
-                        <span><span className="text-accent">Sua:</span> {q.suaResposta}</span>
-                        <span><span className="text-primary">Correta:</span> {q.respostaCorreta}</span>
+                        <span><span className="text-accent">Sua:</span> {textoSimples(q.suaResposta)}</span>
+                        <span><span className="text-primary">Correta:</span> {textoSimples(q.respostaCorreta)}</span>
                       </div>
                     </div>
                   </button>

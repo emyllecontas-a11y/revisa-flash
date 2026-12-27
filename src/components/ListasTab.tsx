@@ -1,4 +1,5 @@
 // src/components/ListasTab.tsx
+import { gravarLocalFixacao, lerLocalFixacao } from "@/lib/localFixacao";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -146,9 +147,19 @@ export function ListasTab({ disciplinaInicialId, onVoltarDisciplinas }: ListasTa
     const alvo = disciplinas.find((d) => d.id === disciplinaInicialId);
     if (!alvo) return;
     disciplinaInicialAplicada.current = true;
+    const salvo = lerLocalFixacao();
+    const pasta = salvo?.disciplinaId === alvo.id && salvo.pastaId
+      ? todasPastas.find((p) => p.id === salvo.pastaId) ?? null
+      : null;
     setDisciplinaAberta(alvo);
-    setPastaAberta(null);
-  }, [disciplinaInicialId, disciplinas]);
+    setPastaAberta(pasta);
+  }, [disciplinaInicialId, disciplinas, todasPastas]);
+
+  // Guarda onde a pessoa está (usado ao voltar de uma lista)
+  useEffect(() => {
+    if (!disciplinaAberta) return;
+    gravarLocalFixacao({ disciplinaId: disciplinaAberta.id, pastaId: pastaAberta?.id ?? null });
+  }, [disciplinaAberta, pastaAberta]);
 
   // Escuta mudanças locais no RxDB para atualizar a tela imediatamente (após cópia)
   useEffect(() => {
@@ -268,7 +279,7 @@ export function ListasTab({ disciplinaInicialId, onVoltarDisciplinas }: ListasTa
     setDisciplinaAberta(d);
     setPastaAberta(null);
   };
-  const handleVoltarParaDisciplinas = () => { setDisciplinaAberta(null); setPastaAberta(null); };
+  const handleVoltarParaDisciplinas = () => { gravarLocalFixacao(null); setDisciplinaAberta(null); setPastaAberta(null); };
   const handleVoltarParaDisciplina = () => { setPastaAberta(null); };
 
   const handleDragStart = (e: React.DragEvent, listaId: string) => {
@@ -450,6 +461,7 @@ export function ListasTab({ disciplinaInicialId, onVoltarDisciplinas }: ListasTa
       <button
         onClick={() => {
           if (onVoltarDisciplinas) {
+            gravarLocalFixacao(null);
             onVoltarDisciplinas();
             return;
           }

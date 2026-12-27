@@ -19,6 +19,7 @@ import { chaveDaQuestao } from '@/services/questaoComentariosService';
 import {
   ESCALA_PADRAO,
   alternarFavorita,
+  removerFavorita,
   lerEscalaFonte,
   resumirEnunciado,
   restaurarFonte,
@@ -77,9 +78,14 @@ type PropsQuestao = ComponentProps<typeof QuestaoCard> & {
    * questaoId do banco ("banco:123"). Sem nenhum dos dois, o botão de favoritar fica desativado.
    */
   idFavorito?: string | null;
+  /**
+   * Comentário da própria questão (professor). Aparece no botão de comentários mesmo
+   * sem responder; o cartão continua mostrando só depois do gabarito.
+   */
+  comentarioOficial?: string | null;
 };
 
-export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
+export function QuestaoComCaneta({ idFavorito, comentarioOficial: comentarioDaQuestao, ...props }: PropsQuestao) {
   const chave = String(props.questaoId);
   const todas = props.anotacoes ?? [];
   const ehDesenho = (a: (typeof todas)[number]) => !!(a.rects[0] as PontoTraco | undefined)?.ink;
@@ -99,7 +105,9 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
   const fonteAlterada = Math.abs(escalaFonte - ESCALA_PADRAO) > 0.001;
   const favoritas = useFavoritas();
   const idFav = idFavorito ?? (props.questaoId ? `banco:${props.questaoId}` : null);
-  const favorita = idFav ? favoritas.some((f) => f.id === idFav) : false;
+  // Favoritas antigas feitas pelo caderno usavam "caderno:<id>": contam como a mesma questão
+  const idAntigo = props.questaoId ? `caderno:${props.questaoId}` : null;
+  const favorita = idFav ? favoritas.some((f) => f.id === idFav || f.id === idAntigo) : false;
   // Comentários: a chave é igual para todas as usuárias; o oficial vem do banco (mesmo sem responder)
   const altKey = (props.alternativas ?? []).map((a) => `${a.letra}${a.texto}`).join('|');
   const chaveComentarios = useMemo(
@@ -107,7 +115,7 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [props.questaoId, props.enunciado, altKey]
   );
-  const { comentario: comentarioOficial } = useComentarioQuestao(props.questaoId, props.comentario, true);
+  const { comentario: comentarioOficial } = useComentarioQuestao(props.questaoId, comentarioDaQuestao || props.comentario, true);
 
   const area = useRef<HTMLDivElement>(null);
   const moldura = useRef<HTMLDivElement>(null);
@@ -259,6 +267,11 @@ export function QuestaoComCaneta({ idFavorito, ...props }: PropsQuestao) {
   const aoMudarFonte = () => mudar({ ferramenta: null });
   const aoFavoritar = () => {
     if (!idFav) return;
+    if (idAntigo && favoritas.some((f) => f.id === idAntigo)) {
+      removerFavorita(idAntigo);
+      if (favoritas.some((f) => f.id === idFav)) removerFavorita(idFav);
+      return;
+    }
     alternarFavorita({
       id: idFav,
       resumo: resumirEnunciado(props.enunciado),

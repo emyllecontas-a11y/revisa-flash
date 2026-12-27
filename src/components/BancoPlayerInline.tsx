@@ -383,6 +383,7 @@ export function BancoPlayerInline({ userId, questoes, startIndex = 0, resumoFilt
               eliminadas={eliminadasAtuais}
               correta={respondida ? correta : null}
               comentario={respondida ? questaoAtual.comentario : null}
+              comentarioOficial={questaoAtual.comentario}
               revelar={respondida}
               permitirEliminar={!respondida}
               onSelecionar={(letra) => !respondida && setSelecionada(letra)}
