@@ -1,14 +1,26 @@
 // Liga o painel visual (Lovable) ao microfone e às anotações. Usa só a voz do navegador.
 import { useEffect, useRef, useState } from 'react';
+import { AvisoPontuacao } from '@/components/assistente/AvisoPontuacao';
+import { usePontuarComIA } from '@/lib/preferenciaPontuacao';
 import { useDitadoVoz } from '@/hooks/useDitadoVoz';
 import { useToast } from '@/hooks/useToast';
 import { mensagemErroDitado } from '@/lib/ditadoVoz';
 import { marcaDaAula, trechoNovo } from '@/lib/modoAula/trechoNovo';
 import { resolverContexto, type PistasDeContexto } from '@/lib/notas/reconhecerAssuntos';
-import { salvarAnotacao } from '@/services/notas/anotarPorVoz';
+import { pontuarAnotacao, salvarAnotacao } from '@/services/notas/anotarPorVoz';
 import { alterarNota, observarNotas } from '@/services/notas/notasRepositorio';
 import type { StudyNote } from '@/services/notas/tipos';
 import { PainelModoAula, type SituacaoModoAula } from './PainelModoAula';
+
+const CHAVE_AVISO_IA = 'rf_assistente_aviso_ia';
+
+function jaViuAviso(): boolean {
+  try {
+    return localStorage.getItem(CHAVE_AVISO_IA) === '1';
+  } catch {
+    return false;
+  }
+}
 
 interface Props {
   userId: string;
@@ -27,6 +39,12 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar }: 
   const [semInternet, setSemInternet] = useState(!navigator.onLine);
   const [erroAoSalvar, setErroAoSalvar] = useState(false);
 
+  // Mesma preferência e mesmo aviso do assistente
+  const [pontuarComIA, salvarPontuarComIA] = usePontuarComIA();
+  const [avisoVisto, setAvisoVisto] = useState(() => jaViuAviso());
+  const pontuarRef = useRef(false);
+  pontuarRef.current = pontuarComIA && avisoVisto;
+
   const salvoRef = useRef('');
   const parcialRef = useRef('');
   const naoSalvosRef = useRef<string[]>([]);
@@ -36,7 +54,9 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar }: 
   const salvar = (bruto: string) => {
     filaRef.current = filaRef.current.then(async () => {
       try {
-        await salvarAnotacao(userId, bruto, 'voz', async (dic) => resolverContexto(pistas, dic), [marca]);
+        const nota = await salvarAnotacao(userId, bruto, 'voz', async (dic) => resolverContexto(pistas, dic), [marca]);
+        // Não espera a IA: a anotação já está salva como foi falada
+        if (pontuarRef.current) void pontuarAnotacao(userId, nota.id, nota.texto);
       } catch {
         naoSalvosRef.current.push(bruto);
         setErroAoSalvar(true);
@@ -96,6 +116,15 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar }: 
     [],
   );
 
+  const fecharAviso = () => {
+    try {
+      localStorage.setItem(CHAVE_AVISO_IA, '1');
+    } catch {
+      // vale só até fechar
+    }
+    setAvisoVisto(true);
+  };
+
   const comecar = () => {
     salvoRef.current = '';
     parcialRef.current = '';
@@ -134,6 +163,17 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar }: 
       onParar={voz.parar}
       trechoAtual={parcial}
       microfoneLigado={voz.ouvindo}
+      aviso={
+        pontuarComIA && !avisoVisto ? (
+          <AvisoPontuacao
+            onEntendi={fecharAviso}
+            onDesligar={() => {
+              salvarPontuarComIA(false);
+              fecharAviso();
+            }}
+          />
+        ) : null
+      }
       anotacoes={notas.map((n) => ({
         id: n.id,
         horario: new Date(n.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),

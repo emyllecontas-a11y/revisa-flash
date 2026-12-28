@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import {
   Check,
   CircleAlert,
@@ -54,6 +54,8 @@ export interface PainelModoAulaProps {
   anotacoes: AnotacaoDaAula[];
   /** O microfone está ligado (vale também quando há erro ao salvar). */
   microfoneLigado?: boolean;
+  /** Aviso mostrado acima das anotações (ex.: sobre a pontuação por IA). */
+  aviso?: ReactNode;
   /** Chamado ao salvar a edição de uma anotação. */
   onEditarAnotacao: (id: string, novoTexto: string) => void;
   /** Chamado depois que a aluna confirma a exclusão. */
@@ -277,6 +279,7 @@ export function PainelModoAula({
   onParar,
   trechoAtual = "",
   microfoneLigado = false,
+  aviso,
   anotacoes,
   onEditarAnotacao,
   onExcluirAnotacao,
@@ -409,6 +412,8 @@ export function PainelModoAula({
           </div>
         )}
       </div>
+
+      {aviso && <div className="px-4 pt-3">{aviso}</div>}
 
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-4 pb-2 pt-3">

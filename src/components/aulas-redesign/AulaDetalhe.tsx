@@ -247,7 +247,11 @@ export function AulaDetalhe() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-7xl py-2 sm:py-4" data-tone={disciplina.tone}>
+    <div
+      // Teatro com o Modo aula: usa a largura toda, para o vídeo continuar grande ao lado do painel
+      className={`mx-auto w-full py-2 sm:py-4 ${teatro && painelModoAula ? "max-w-none" : "max-w-7xl"}`}
+      data-tone={disciplina.tone}
+    >
       <AulasRedesignStyles />
       <Link
         to={voltar.to}
@@ -335,12 +339,12 @@ export function AulaDetalhe() {
           <div
             ref={playerBlocoRef}
             // No modo teatro o player vira uma faixa preta de ponta a ponta do cartão
-            className={`min-w-0 scroll-mt-20 ${teatro && !painelModoAula ? "-mx-4 bg-black sm:-mx-6" : ""}`}
+            className={`min-w-0 scroll-mt-20 ${teatro ? (painelModoAula ? "-ml-4 bg-black sm:-ml-6" : "-mx-4 bg-black sm:-mx-6") : ""}`}
           >
             {offlineSource?.aulaId !== aula.id ? (
               <div
                 className="rfx-player relative mx-auto flex aspect-video w-full items-center justify-center"
-                style={teatro && !painelModoAula ? { width: "min(100%, calc((100dvh - 7rem) * 16 / 9))" } : undefined}
+                style={teatro ? { width: "min(100%, calc((100dvh - 7rem) * 16 / 9))" } : undefined}
                 aria-live="polite"
               >
                 <div className="flex flex-col items-center gap-3 text-foreground">
@@ -360,7 +364,7 @@ export function AulaDetalhe() {
                 autoPlay={tocarAutomatico}
                 offlineObjectUrl={offlineSource.url}
                 isOnline={isOnline}
-                teatro={teatro && !painelModoAula}
+                teatro={teatro}
                 onAlternarTeatro={alternarTeatro}
               />
             )}
