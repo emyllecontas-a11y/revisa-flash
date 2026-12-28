@@ -184,6 +184,10 @@ export const router = createBrowserRouter([
         lazy: protegida(() => import("./routes/cerebro.conceito")),
       },
       {
+        path: "/cerebro/mapa",
+        lazy: protegida(() => import("./routes/cerebro.mapa")),
+      },
+      {
         path: "/revisar",
         lazy: protegida(() => import("./routes/revisar")),
       },

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Navigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/app-shell';
 import { DiarioView, type SincronizacaoDiario } from '@/components/cerebro/DiarioView';
 import { useAppUser } from '@/contexts/UserContext';
@@ -55,6 +55,10 @@ function Diario({ userId, dia, irPara }: { userId: string; dia: string; irPara: 
     <>
     <DiarioView
       filtros={
+        <>
+        <Link to="/cerebro/mapa" className="inline-block text-sm font-medium text-primary hover:underline">
+          Ver mapa das conexões
+        </Link>
         <FiltrosDeMarcador
           selecionados={filtros}
           contagens={contarMarcadores(notas.lista, concluidas)}
@@ -63,6 +67,7 @@ function Diario({ userId, dia, irPara }: { userId: string; dia: string; irPara: 
           onTodas={() => setFiltros([])}
           onMostrarConcluidas={setConcluidas}
         />
+        </>
       }
       semResultadoDoFiltro={filtros.length > 0 && notas.lista.length > 0 && blocos.length === 0}
       dia={dia}
