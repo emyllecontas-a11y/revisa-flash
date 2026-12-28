@@ -1,5 +1,6 @@
 import { buscarTudo } from './buscarTudo';
 import { studyNoteSchema, studyNoteAliasSchema } from '@/services/notas/esquemas';
+import { studyNoteAnaliseSchema, studyNoteLinkSchema } from '@/services/notas/esquemas_zettel';
 // src/lib/db.ts
 import { createRxDatabase, RxDatabase } from 'rxdb';
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie';
@@ -1483,6 +1484,8 @@ async function criarDb(): Promise<RxDatabase> {
       // Meu Segundo Cérebro
       study_notes: { schema: studyNoteSchema },
       study_note_aliases: { schema: studyNoteAliasSchema },
+      study_note_analises: { schema: studyNoteAnaliseSchema },
+      study_note_links: { schema: studyNoteLinkSchema },
     });
 
     console.log('✅ Banco local criado com sucesso (v16).');

@@ -302,7 +302,7 @@ export function PainelPerguntarIa({
         <Alert className="rounded-xl border-warning/40 bg-warning/10 [&>svg]:text-warning">
           <ShieldAlert className="h-4 w-4" aria-hidden="true" />
           <AlertDescription className="text-foreground/85">
-            Estas anotações serão enviadas à Cloudflare. Não envie dados de pacientes.
+            Estas anotações serão enviadas à IA. Não envie dados de pacientes.
           </AlertDescription>
         </Alert>
       </div>

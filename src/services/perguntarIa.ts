@@ -38,7 +38,7 @@ export async function perguntarIa(
     if (corpo.erro === 'limite-diario') return { tipo: 'erro', codigo: 'limite_diario' };
     if (corpo.erro === 'muitas') return { tipo: 'erro', codigo: 'erro', mensagem: 'Muitas perguntas seguidas. Espere um minuto.' };
     if (corpo.erro === 'credencial') {
-      return { tipo: 'erro', codigo: 'erro', mensagem: 'A Cloudflare recusou o token ou o ID da conta. Confira os dois na Vercel.' };
+      return { tipo: 'erro', codigo: 'erro', mensagem: 'A IA recusou as credenciais. Confira a configuração.' };
     }
     return { tipo: 'erro', codigo: 'erro' };
   } catch {

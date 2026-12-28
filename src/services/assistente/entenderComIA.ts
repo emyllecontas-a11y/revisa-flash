@@ -65,8 +65,8 @@ export async function entenderComIA(frase: string): Promise<Entendimento> {
     }
     if (corpo.erro === 'limite-diario') return { aviso: 'A cota grátis da IA acabou por hoje. Os comandos de sempre continuam funcionando.' };
     if (corpo.erro === 'muitas') return { aviso: 'Muitos pedidos seguidos. Espere um minuto.' };
-    if (corpo.erro === 'credencial') return { aviso: 'A Cloudflare recusou o token ou o ID da conta. Confira os dois na Vercel.' };
-    if (corpo.erro === 'nao-configurado') return { aviso: 'A IA ainda não está configurada na Vercel.' };
+    if (corpo.erro === 'credencial') return { aviso: 'A IA recusou as credenciais. Confira a configuração.' };
+    if (corpo.erro === 'nao-configurado') return { aviso: 'A IA ainda não está configurada.' };
     return { aviso: 'Não consegui falar com a IA agora. Tente de novo ou use um dos exemplos.' };
   } catch {
     return { aviso: 'A IA demorou demais ou a conexão falhou.' };

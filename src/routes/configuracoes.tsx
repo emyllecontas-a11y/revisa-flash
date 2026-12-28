@@ -5,8 +5,10 @@ import { AppShell } from "@/components/app-shell";
 import {
   Moon, Sun, Download, Trash2, LogOut,
   Upload, ChevronDown, Save, Loader2,
-  Camera, HelpCircle, AlertTriangle, RefreshCw, Wrench
+  Camera, HelpCircle, AlertTriangle, RefreshCw, Wrench, ShieldAlert
 } from "lucide-react";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { PainelProvedoresIa } from "@/components/ia/PainelProvedoresIa";
 import { useAppUser } from "@/contexts/UserContext";
 import { useClerk } from "@clerk/react";
 import { getSupabaseWithToken } from "@/lib/supabaseClient";
@@ -1146,6 +1148,18 @@ export default function ConfigPage() {
           </div>
         </Section>
 
+        <Section id="ia-admin" title="Administração de IA" color={getCardColor(6)}>
+          <Dialog>
+            <DialogTrigger asChild>
+              <button className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-medium text-primary hover:bg-primary/15 transition-colors">
+                <ShieldAlert className="h-4 w-4" /> Abrir Painel IA
+              </button>
+            </DialogTrigger>
+            <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
+              <PainelProvedoresIa />
+            </DialogContent>
+          </Dialog>
+        </Section>
         <Section id="conta" title="Conta" color={getCardColor(5)}>
           <div className="flex flex-wrap gap-2">
             <button

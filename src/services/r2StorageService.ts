@@ -1,59 +1,57 @@
 // src/services/r2StorageService.ts
-import { AwsClient } from 'aws4fetch';
-
-const R2_ACCOUNT_ID = import.meta.env.VITE_R2_ACCOUNT_ID;
-const R2_ACCESS_KEY_ID = import.meta.env.VITE_R2_ACCESS_KEY_ID;
-const R2_SECRET_ACCESS_KEY = import.meta.env.VITE_R2_SECRET_ACCESS_KEY;
-const R2_BUCKET_NAME = import.meta.env.VITE_R2_BUCKET_NAME;
-const R2_PUBLIC_URL = import.meta.env.VITE_R2_PUBLIC_URL;
-
-if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET_NAME || !R2_PUBLIC_URL) {
-  console.warn('⚠️ Variáveis de ambiente do R2 não estão completamente configuradas.');
-}
-
-const aws = new AwsClient({
-  accessKeyId: R2_ACCESS_KEY_ID,
-  secretAccessKey: R2_SECRET_ACCESS_KEY,
-  service: 's3',
-  region: 'auto',
-});
-
-const R2_ENDPOINT = `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
 
 export async function uploadImagemR2(
   blob: Blob,
   nomeOriginal: string,
   userId: string,
-  hashDedup: string // NOVO PARÂMETRO AQUI
+  hashDedup: string
 ): Promise<string | null> {
   try {
-    // Em vez de Date.now(), usamos o hash da questão.
-    // Assim, a mesma questão sempre terá o mesmo nome de arquivo.
-    const nomeArquivo = `${userId}/${hashDedup}_${nomeOriginal}`;
-    const url = `${R2_ENDPOINT}/${R2_BUCKET_NAME}/${nomeArquivo}`;
-    
-    const contentType = blob.type || 'image/png'; 
+    // Converte Blob para base64 para trafegar com segurança pela API do servidor
+    const buffer = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const len = bytes.byteLength;
+    for (let i = 0; i < len; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const arquivoBase64 = btoa(binary);
 
-    console.log(`📤 Tentando upload para R2: ${url} (${contentType})`);
+    // Pega o token atual do Clerk da sessão do cliente se disponível
+    // @ts-ignore
+    const token = window.Clerk?.session ? await window.Clerk.session.getToken() : null;
 
-    const res = await aws.fetch(url, {
-      method: 'PUT',
-      body: blob,
-      headers: {
-        'Content-Type': contentType,
-      },
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    console.log(`📤 Enviando upload via /api/r2 para: ${nomeOriginal}`);
+
+    const res = await fetch('/api/r2', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        arquivoBase64,
+        nomeOriginal,
+        hashDedup,
+        contentType: blob.type || 'image/png',
+      }),
     });
 
     if (!res.ok) {
       const erroTexto = await res.text();
-      console.error(`❌ Erro no upload R2 (HTTP ${res.status}):`, erroTexto);
+      console.error(`❌ Erro no upload R2 via API (HTTP ${res.status}):`, erroTexto);
       return null;
     }
 
-    console.log(`✅ Upload R2 concluído com sucesso: ${nomeArquivo}`);
-    return `${R2_PUBLIC_URL}/${nomeArquivo}`;
+    const data = await res.json();
+    console.log(`✅ Upload R2 concluído com sucesso via API:`, data.url);
+    return data.url || null;
   } catch (e: any) {
-    console.error('❌ Falha de rede/criptografia ao subir imagem para R2:', e);
+    console.error('❌ Falha ao subir imagem para R2 via API:', e);
     return null;
   }
 }

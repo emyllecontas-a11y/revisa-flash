@@ -7,6 +7,62 @@ import "@supabase/functions-js/edge-runtime.d.ts";
 
 console.log("🚀 Clerk Webhook Function iniciada!");
 
+const TOLERANCIA_TEMPO_MS = 5 * 60 * 1000; // 5 minutos
+
+async function verificarAssinaturaSvixDeno(req: Request): Promise<boolean> {
+  const secret = Deno.env.get("CLERK_WEBHOOK_SECRET");
+  if (!secret) return false;
+
+  const svixId = req.headers.get("svix-id");
+  const svixTimestamp = req.headers.get("svix-timestamp");
+  const svixSignature = req.headers.get("svix-signature");
+
+  if (!svixId || !svixTimestamp || !svixSignature) {
+    return false;
+  }
+
+  const timestampNum = parseInt(svixTimestamp, 10);
+  if (isNaN(timestampNum) || Math.abs(Date.now() - timestampNum * 1000) > TOLERANCIA_TEMPO_MS) {
+    return false;
+  }
+
+  const clonedReq = req.clone();
+  const rawBody = await clonedReq.text();
+  const signedContent = `${svixId}.${svixTimestamp}.${rawBody}`;
+
+  const secretBytes = Uint8Array.from(
+    atob(secret.startsWith("whsec_") ? secret.slice(6) : secret),
+    (c) => c.charCodeAt(0)
+  );
+
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    secretBytes,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+
+  const signatureBuffer = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    enc.encode(signedContent)
+  );
+
+  const computedHash = btoa(String.fromCharCode(...new Uint8Array(signatureBuffer)));
+
+  const signatures = svixSignature.split(" ");
+  for (const sig of signatures) {
+    const [version, hash] = sig.split(",");
+    if (version === "v1" && hash === computedHash) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 // ============================================================
 // FUNÇÃO PRINCIPAL – recebe o webhook do Clerk
 // ============================================================
@@ -17,18 +73,23 @@ Deno.serve(async (req) => {
       return new Response("Method not allowed", { status: 405 });
     }
 
-    // 2. Lê o corpo da requisição
+    // 2. Verifica assinatura Svix
+    if (!(await verificarAssinaturaSvixDeno(req))) {
+      return new Response("Unauthorized webhook signature", { status: 401 });
+    }
+
+    // 3. Lê o corpo da requisição
     const payload = await req.json();
     const eventType = payload.type;
 
     console.log(`📨 Evento recebido: ${eventType}`);
 
-    // 3. Só processa eventos de criação de usuário
+    // 4. Só processa eventos de criação de usuário
     if (eventType !== "user.created") {
       return new Response(`Evento ${eventType} ignorado`, { status: 200 });
     }
 
-    // 4. Extrai o ID do usuário
+    // 5. Extrai o ID do usuário
     const userId = payload.data.id;
     if (!userId) {
       console.error("❌ User ID não encontrado no payload");
@@ -37,18 +98,18 @@ Deno.serve(async (req) => {
 
     console.log(`👤 Novo usuário criado: ${userId}`);
 
-    // 5. Calcula a data de expiração (30 dias a partir de agora)
+    // 6. Calcula a data de expiração (30 dias a partir de agora)
     const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
     console.log(`📅 Trial expira em: ${trialEndsAt}`);
 
-    // 6. Obtém a Secret Key do Clerk das variáveis de ambiente
+    // 7. Obtém a Secret Key do Clerk das variáveis de ambiente
     const CLERK_SECRET_KEY = Deno.env.get("CLERK_SECRET_KEY");
     if (!CLERK_SECRET_KEY) {
       console.error("❌ CLERK_SECRET_KEY não configurada");
       return new Response("CLERK_SECRET_KEY não configurada", { status: 500 });
     }
 
-    // 7. Atualiza os metadados públicos do usuário no Clerk
+    // 8. Atualiza os metadados públicos do usuário no Clerk
     const clerkRes = await fetch(`https://api.clerk.com/v1/users/${userId}/metadata`, {
       method: "PATCH",
       headers: {
@@ -79,18 +140,3 @@ Deno.serve(async (req) => {
     return new Response(`Erro interno: ${error.message}`, { status: 500 });
   }
 });
-
-/* Para testar localmente:
-
-  1. Rode `supabase start` (veja: https://supabase.com/docs/reference/cli/supabase-start)
-  2. Faça uma requisição HTTP:
-
-  curl -i --location --request POST 'http://127.0.0.1:54321/functions/v1/clerk-webhook' \
-    --header 'Content-Type: application/json' \
-    --data '{
-      "type": "user.created",
-      "data": {
-        "id": "user_test_123"
-      }
-    }'
-*/

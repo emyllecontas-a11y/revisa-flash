@@ -41,6 +41,8 @@ const SPA_ROUTES = [
 function isExcluded(url, request) {
   if (request.method !== 'GET') return true;
   if (url.protocol === 'chrome-extension:' || url.protocol === 'data:') return true;
+  // Pedidos cujo caminho começa com /api/ não entram no cache (network-only)
+  if (url.pathname.startsWith('/api/')) return true;
   return EXCLUDED_HOSTS.some(host => url.hostname.includes(host));
 }
 
