@@ -1,5 +1,5 @@
 // Lista fechada de ações do assistente. Nenhuma delas grava dados.
-import { interpretarComando, nomeParaEstudar, normalizarFrase, telaPedida } from '@/lib/assistente/interpretarComando';
+import { interpretarComando, nomeParaEstudar, normalizarFrase, pedidoDeReorganizacao, telaPedida } from '@/lib/assistente/interpretarComando';
 import { fraseDoResumo, nadaPendente } from '@/lib/assistente/frasesDoResumo';
 import type { Opcao } from '@/lib/assistente/tipos';
 import { entenderComIA, type Entendimento } from '@/services/assistente/entenderComIA';
@@ -13,6 +13,7 @@ export interface Resposta {
   opcoes?: Opcao[];
   proximas?: ResumoDoDia['proximas'];
   fechar?: boolean;
+  reorganizar?: { disciplina?: string; desde?: string; desfazer?: boolean };
 }
 
 export interface Assuntos {
@@ -62,11 +63,15 @@ export async function executarIntencao(
     case 'cancelar':
       return responder('', { fechar: true });
     case 'ajuda':
-      return responder('Posso dizer o resumo do dia, abrir telas, começar as revisões, mostrar os atrasados e abrir uma disciplina ou um tópico para estudar e anotar o que você disser depois de "anotar que".');
+      return responder('Posso dizer o resumo do dia, abrir telas, começar as revisões, mostrar os atrasados, empurrar uma disciplina atrasada (diga "estou atrasada em" e o nome) e abrir uma disciplina ou um tópico para estudar e anotar o que você disser depois de "anotar que".');
     case 'revisar':
       return responder('Abrindo suas revisões.', { navegarPara: '/revisar' });
     case 'atrasados':
       return responder('Abrindo os atrasados no Calendário.', { navegarPara: '/calendario?foco=atrasados' });
+    case 'reorganizar':
+      return responder('Vamos reorganizar. Nada muda antes de você confirmar.', { reorganizar: pedidoDeReorganizacao(frase) });
+    case 'desfazer_reorganizacao':
+      return responder('Aqui está a última reorganização.', { reorganizar: { desfazer: true } });
     case 'abrir_tela': {
       const tela = telaPedida(frase);
       return tela ? responder(`Abrindo ${tela.nome}.`, { navegarPara: tela.caminho }) : naoEntendi;

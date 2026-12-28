@@ -15,10 +15,19 @@ const FIXOS: Record<string, string> = {
 /** Só aceita ações da lista. Qualquer outra resposta vira "não entendi". */
 export function comandoDaResposta(texto: string): string | null {
   try {
-    const { acao, alvo } = JSON.parse(texto.match(/\{[\s\S]*\}/)?.[0] ?? '') as { acao?: unknown; alvo?: unknown };
+    const { acao, alvo, desde } = JSON.parse(texto.match(/\{[\s\S]*\}/)?.[0] ?? '') as {
+      acao?: unknown;
+      alvo?: unknown;
+      desde?: unknown;
+    };
     if (typeof acao !== 'string') return null;
     if (Object.prototype.hasOwnProperty.call(FIXOS, acao)) return FIXOS[acao];
     const nome = typeof alvo === 'string' ? normalizarFrase(alvo) : '';
+    if (acao === 'reorganizar') {
+      if (!nome) return 'reorganizar';
+      const ponto = typeof desde === 'string' ? normalizarFrase(desde) : '';
+      return `reorganizar ${nome}${ponto ? ` desde ${ponto}` : ''}`;
+    }
     if (!nome) return null;
     if (acao === 'abrir_tela') return telaPedida(`abrir ${nome}`) ? `abrir ${nome}` : null;
     if (acao !== 'estudar') return null;

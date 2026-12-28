@@ -54,7 +54,18 @@ export function nomeParaEstudar(frase: string): string | null {
   return limpar(frase).match(ESTUDAR)?.[1] ?? null;
 }
 
+const REORGANIZAR =
+  /^(?:(?:eu )?(?:estou|to|tou) (?:muito )?atrasad[ao] (?:em|no|na|nos|nas) (?:(?:conteudos?|materias?) (?:de|da|do) )?|(?:reorganizar|reorganiza|empurrar|empurra) (?:(?:o|a) )?(?:(?:cronograma|disciplina|materia) (?:(?:de|da|do) )?)?)(.+?)(?: desde (?:(?:o|a) )?(.+))?$/;
+
+export function pedidoDeReorganizacao(frase: string): { disciplina?: string; desde?: string } {
+  const achado = limpar(frase).match(REORGANIZAR);
+  return { disciplina: achado?.[1], desde: achado?.[2] };
+}
+
 const PADROES: [Intencao, RegExp][] = [
+  ['desfazer_reorganizacao', /^desfazer (a )?reorganizacao$/],
+  ['reorganizar', REORGANIZAR],
+  ['reorganizar', /^(quero )?(reorganizar|reorganiza)( (o )?(meu )?cronograma)?$/],
   ['revisar', /^(((quero )?(comecar|iniciar|fazer|ver) )?((as )?minhas |as )?revisoes|(quero )?revisar|(comecar|iniciar) (a )?revisao)$/],
   ['atrasados', /^((mostrar|mostra|mostre|ver|abrir) )?((os|as) )?((meus|minhas) )?((conteudos )?atrasados|(atividades )?atrasadas)$/],
   ['estudar', ESTUDAR],

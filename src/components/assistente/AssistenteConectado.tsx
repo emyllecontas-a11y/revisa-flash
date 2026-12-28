@@ -14,6 +14,8 @@ import { AnotacaoDoAssistente, type AnotacaoCriada } from './AnotacaoDoAssistent
 import { AvisoPontuacao } from './AvisoPontuacao';
 import { CartaoAnotacaoSalva } from './CartaoAnotacaoSalva';
 import { PerguntaAnotacao } from './PerguntaAnotacao';
+import { ReorganizarDisciplina, type PedidoDeReorganizacao } from './ReorganizarDisciplina';
+import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
 
 const CHAVE_AVISO = 'rf_assistente_aviso_voz';
 const CHAVE_MUDO = 'rf_assistente_mudo';
@@ -52,6 +54,8 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
   const mudoRef = useRef(mudo);
   const navegar = useNavigate();
   const contexto = useContextoAtual(userId);
+  const desktop = useRecursosDesktop();
+  const [reorganizacao, setReorganizacao] = useState<{ n: number; pedido: PedidoDeReorganizacao } | null>(null);
   const [pontuarComIA, salvarPontuarComIA] = usePontuarComIA();
   const [avisoIAVisto, setAvisoIAVisto] = useState(() => ler(CHAVE_AVISO_IA));
   const [anotacao, setAnotacao] = useState<AnotacaoCriada | null>(null);
@@ -87,6 +91,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
     setOpcoes([]);
     setAnotacao(null);
     setFalhaAoSalvar(null);
+    setReorganizacao(null);
   };
 
   const anotar = async (texto: string, origem: OrigemAnotacao) => {
@@ -143,9 +148,11 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
       if (r.fechar) return onFechar();
       setProximas(r.proximas ?? []);
       setOpcoes(r.opcoes ?? []);
-      setResposta(r.estado === 'respondendo' ? r.texto : '');
+      const texto = r.reorganizar && !desktop ? 'Reorganizar o cronograma só está disponível no computador.' : r.texto;
+      if (r.reorganizar && desktop) setReorganizacao({ n: pedido, pedido: r.reorganizar });
+      setResposta(r.estado === 'respondendo' ? texto : '');
       setEstado(r.estado);
-      dizer(r.texto);
+      dizer(texto);
       if (r.navegarPara) navegar(r.navegarPara);
     } catch {
       if (pedido !== pedidoRef.current) return;
@@ -235,6 +242,8 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
         pontuar={anotacao.origem === 'voz' && pontuarComIA && avisoIAVisto}
       />
     </>
+  ) : reorganizacao ? (
+    <ReorganizarDisciplina key={reorganizacao.n} userId={userId} pedido={reorganizacao.pedido} />
   ) : undefined;
 
   return (

@@ -6,6 +6,8 @@ export type Intencao =
   | 'estudar'
   | 'abrir_tela'
   | 'atrasados'
+  | 'reorganizar'
+  | 'desfazer_reorganizacao'
   | 'ajuda'
   | 'cancelar'
   | 'desconhecida';
