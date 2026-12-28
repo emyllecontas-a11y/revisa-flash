@@ -247,11 +247,7 @@ export function AulaDetalhe() {
   ];
 
   return (
-    <div
-      // Teatro com o Modo aula: usa a largura toda, para o vídeo continuar grande ao lado do painel
-      className={`mx-auto w-full py-2 sm:py-4 ${teatro && painelModoAula ? "max-w-none" : "max-w-7xl"}`}
-      data-tone={disciplina.tone}
-    >
+    <div className="mx-auto w-full max-w-7xl py-2 sm:py-4" data-tone={disciplina.tone}>
       <AulasRedesignStyles />
       <Link
         to={voltar.to}
@@ -335,11 +331,11 @@ export function AulaDetalhe() {
           ))}
         </div>
 
-        <div className={`mt-5 grid gap-5 sm:mt-6 sm:gap-6 ${painelModoAula ? "grid-cols-[minmax(0,1fr)_360px]" : teatro ? "" : "lg:grid-cols-[1fr_340px]"}`}>
+        <div className={`mt-5 grid gap-5 sm:mt-6 sm:gap-6 ${teatro ? "" : painelModoAula ? "grid-cols-[minmax(0,1fr)_360px]" : "lg:grid-cols-[1fr_340px]"}`}>
           <div
             ref={playerBlocoRef}
             // No modo teatro o player vira uma faixa preta de ponta a ponta do cartão
-            className={`min-w-0 scroll-mt-20 ${teatro ? (painelModoAula ? "-ml-4 bg-black sm:-ml-6" : "-mx-4 bg-black sm:-mx-6") : ""}`}
+            className={`min-w-0 scroll-mt-20 ${teatro ? "-mx-4 bg-black sm:-mx-6" : ""}`}
           >
             {offlineSource?.aulaId !== aula.id ? (
               <div
@@ -377,7 +373,8 @@ export function AulaDetalhe() {
             )}
           </div>
 
-          {painelModoAula && user?.id ? (
+          {/* Sempre na mesma posição: ligar ou desligar o teatro não desliga o microfone */}
+          {painelModoAula && user?.id && (
             <ModoAulaConectado
               // Trocar de aula desliga o microfone e mostra as anotações da nova
               key={aula.id}
@@ -386,8 +383,13 @@ export function AulaDetalhe() {
               titulo={aula.titulo}
               pistas={{ disciplinaNome: disciplina.nome, topicoNome: aula.assunto, subtopicoNome: aula.subassunto }}
               onFechar={() => setModoAulaAberto(false)}
+              horizontal={teatro}
+              obterVideo={() => playerBlocoRef.current?.querySelector("video") ?? null}
             />
-          ) : (
+          )}
+
+          {/* No teatro a lista continua embaixo; fora dele, o painel ocupa o lugar dela */}
+          {(!painelModoAula || teatro) && (
           <aside className={teatro ? "lg:max-w-xl" : undefined}>
             <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-semibold text-foreground">
               <Video className="h-5 w-5 text-primary" /> Vídeo<sup className="text-xs text-muted-foreground">1</sup>

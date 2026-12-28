@@ -56,6 +56,8 @@ export interface PainelModoAulaProps {
   microfoneLigado?: boolean;
   /** Aviso mostrado acima das anotações (ex.: sobre a pontuação por IA). */
   aviso?: ReactNode;
+  /** Painel largo, para ficar embaixo do vídeo (modo teatro). */
+  horizontal?: boolean;
   /** Chamado ao salvar a edição de uma anotação. */
   onEditarAnotacao: (id: string, novoTexto: string) => void;
   /** Chamado depois que a aluna confirma a exclusão. */
@@ -280,6 +282,7 @@ export function PainelModoAula({
   trechoAtual = "",
   microfoneLigado = false,
   aviso,
+  horizontal = false,
   anotacoes,
   onEditarAnotacao,
   onExcluirAnotacao,
@@ -299,11 +302,14 @@ export function PainelModoAula({
     <aside
       aria-labelledby={idTitulo}
       className={cn(
-        "sticky top-4 flex max-h-[calc(100dvh-2rem)] w-[360px] shrink-0 flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground",
+        "overflow-hidden rounded-2xl border border-border bg-card text-card-foreground",
+        horizontal
+          ? "grid w-full min-w-0 grid-cols-[300px_minmax(0,1fr)]"
+          : "sticky top-4 flex max-h-[calc(100dvh-2rem)] w-[360px] shrink-0 flex-col",
         className,
       )}
     >
-      <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
+      <header className="col-span-2 flex items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div className="min-w-0">
           <p className={CLASSE_ROTULO}>Modo aula</p>
           <h2
@@ -327,7 +333,7 @@ export function PainelModoAula({
         </Button>
       </header>
 
-      <div className="space-y-3 border-b border-border px-4 py-4">
+      <div className={cn("space-y-3 border-border px-4 py-4", horizontal ? "border-r" : "border-b")}>
         <div
           role={info.tom === "erro" ? "alert" : "status"}
           aria-live={info.tom === "erro" ? "assertive" : "polite"}
@@ -413,9 +419,8 @@ export function PainelModoAula({
         )}
       </div>
 
-      {aviso && <div className="px-4 pt-3">{aviso}</div>}
-
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {aviso && <div className="px-4 pt-3">{aviso}</div>}
         <div className="flex items-center justify-between px-4 pb-2 pt-3">
           <h3 className={CLASSE_ROTULO}>Anotações desta aula</h3>
           {anotacoes.length > 0 && (
@@ -424,7 +429,7 @@ export function PainelModoAula({
             </span>
           )}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        <div className={cn("min-h-0 flex-1 overflow-y-auto px-4 pb-4", horizontal && "max-h-72")}>
           {anotacoes.length === 0 ? (
             <div className="flex flex-col items-center rounded-xl border border-dashed border-border bg-background/35 px-5 py-8 text-center">
               <span className="grid h-10 w-10 place-items-center rounded-2xl bg-primary/10 text-primary">
@@ -450,10 +455,10 @@ export function PainelModoAula({
         </div>
       </div>
 
-      <footer className="flex items-start gap-2 border-t border-border bg-background/40 px-4 py-3">
+      <footer className="col-span-2 flex items-start gap-2 border-t border-border bg-background/40 px-4 py-3">
         <Headphones className="mt-0.5 h-3.5 w-3.5 shrink-0 text-foreground/50" aria-hidden="true" />
         <p className="text-[11px] leading-relaxed text-foreground/60">
-          Use fone de ouvido. O navegador pode enviar o áudio a um servidor do fabricante.
+          Espaço pausa a aula e liga o microfone; aperte de novo para voltar. Use fone de ouvido. O navegador pode enviar o áudio a um servidor do fabricante.
         </p>
       </footer>
     </aside>

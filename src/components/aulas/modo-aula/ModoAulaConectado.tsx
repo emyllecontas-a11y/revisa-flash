@@ -28,9 +28,11 @@ interface Props {
   titulo: string;
   pistas: PistasDeContexto;
   onFechar: () => void;
+  horizontal?: boolean;
+  obterVideo?: () => HTMLVideoElement | null;
 }
 
-export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar }: Props) {
+export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, horizontal, obterVideo }: Props) {
   const toast = useToast();
   const marca = marcaDaAula(aulaId);
   const [notas, setNotas] = useState<StudyNote[]>([]);
@@ -132,6 +134,58 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar }: 
     voz.iniciar();
   };
 
+  // Só volta a tocar se fomos nós que pausamos
+  const retomarRef = useRef(false);
+
+  const parar = () => {
+    voz.parar();
+    if (!retomarRef.current) return;
+    retomarRef.current = false;
+    void obterVideo?.()?.play()?.catch(() => {});
+  };
+
+  // Espaço: pausa a aula e liga o microfone; de novo, desliga e volta. Assim o áudio da aula não vaza.
+  const espacoRef = useRef<() => void>(() => {});
+  espacoRef.current = () => {
+    if (voz.ouvindo) return parar();
+    const video = obterVideo?.();
+    if (video && !video.paused) {
+      video.pause();
+      retomarRef.current = true;
+      // Se a aula voltar a tocar por outro caminho, o microfone desliga
+      video.addEventListener(
+        'play',
+        () => {
+          retomarRef.current = false;
+          voz.parar();
+        },
+        { once: true },
+      );
+    }
+    comecar();
+  };
+
+  const podeUsarEspaco = voz.suportado && !bloqueado && (voz.ouvindo || !semInternet);
+
+  useEffect(() => {
+    if (!podeUsarEspaco) return;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo?.closest?.("input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog']")) return;
+      // Impede o player, a rolagem da página e o botão em foco de reagirem também
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === 'keydown' && !e.repeat) espacoRef.current();
+    };
+    window.addEventListener('keydown', tecla, true);
+    window.addEventListener('keyup', tecla, true);
+    return () => {
+      window.removeEventListener('keydown', tecla, true);
+      window.removeEventListener('keyup', tecla, true);
+    };
+  }, [podeUsarEspaco]);
+
   const tentarDeNovo = () => {
     const pendentes = naoSalvosRef.current.splice(0);
     setErroAoSalvar(false);
@@ -156,11 +210,12 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar }: 
   return (
     <PainelModoAula
       aberto
+      horizontal={horizontal}
       onFechar={onFechar}
       tituloDaAula={titulo}
       situacao={situacao}
       onComecar={comecar}
-      onParar={voz.parar}
+      onParar={parar}
       trechoAtual={parcial}
       microfoneLigado={voz.ouvindo}
       aviso={
