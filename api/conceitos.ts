@@ -3,18 +3,20 @@
 // Conceitos e relações entre anotações. Desligado por padrão: só funciona com
 // IA_GATEWAY=ligado na Vercel. O texto das anotações nunca é registrado em log.
 //
-// Tarefas: "estado" (não chama IA), "conceitos" e "relacoes".
+// Tarefas: "estado" (não chama IA), "conceitos", "relacoes" e "complementos".
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { extrairUsuarioReq } from "./_lib/auth.js";
 import { excedeuLimite } from "./_lib/limiteUsuario.js";
 import { executarIa } from "./_lib/ia/executar.js";
-import { reservarCota } from "./_lib/ia/cotas.js";
-import { lerConceitos, lerRelacoes, montarPedido, rotasDeNotas } from "./_lib/ia/conectar.js";
+import { concluirCota, reservarCota } from "./_lib/ia/cotas.js";
+import { lerComplementos, lerConceitos, lerRelacoes, montarPedido, rotasDeNotas } from "./_lib/ia/conectar.js";
 
 const LIMITE_POR_MINUTO = 8;
 // A cota padrão no banco é 1000 unidades por dia: 25 por chamada = 40 chamadas por usuária.
 const UNIDADES_POR_CHAMADA = 25;
+// "complementos" tem um segundo balde: 100 das 1000 unidades = 10 por dia.
+const UNIDADES_POR_COMPLEMENTO = 100;
 
 export const config = { maxDuration: 60 };
 
@@ -53,6 +55,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!(await reservarCota(`conectar:${usuario}`, UNIDADES_POR_CHAMADA))) {
       return res.status(429).json({ erro: "limite-diario" });
     }
+    if (
+      pedido.tarefa === "complementos" &&
+      !(await reservarCota(`complementos:${usuario}`, UNIDADES_POR_COMPLEMENTO))
+    ) {
+      // Nada será enviado: devolve a unidade do limite geral
+      await concluirCota(`conectar:${usuario}`, UNIDADES_POR_CHAMADA, 0);
+      return res.status(429).json({ erro: "limite-complementos" });
+    }
   } catch {
     return res.status(503).json({ erro: "nao-configurado" });
   }
@@ -62,7 +72,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const resultado = await executarIa(pedido.tarefa, pedido.mensagem, rota.provedor, rota.modelo);
     if (resultado.sucesso) {
       const lido =
-        pedido.tarefa === "conceitos" ? lerConceitos(resultado.texto) : lerRelacoes(resultado.texto, pedido.total);
+        pedido.tarefa === "conceitos"
+          ? lerConceitos(resultado.texto)
+          : pedido.tarefa === "relacoes"
+            ? lerRelacoes(resultado.texto, pedido.total)
+            : lerComplementos(resultado.texto, pedido.ficha ?? "");
       if (lido) return res.status(200).json({ resultado: lido });
       codigo = "saida";
       continue;

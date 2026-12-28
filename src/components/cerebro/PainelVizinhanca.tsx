@@ -21,7 +21,7 @@ export function PainelVizinhanca({ vizinhanca, duplicatas }: PainelVizinhancaPro
           <Network className="h-4 w-4 text-primary" />
           <span>Vizinhança (Zettelkasten)</span>
         </div>
-        Nenhuma ligação ou duplicata detectada para esta nota ainda. Escreva wikilinks como <code className="bg-muted px-1 py-0.5 rounded">[[Título da Nota]]</code> ou cite o título de outra nota.
+        Nenhuma ligação detectada para esta nota ainda. Escreva wikilinks como <code className="bg-muted px-1 py-0.5 rounded">[[Título da Nota]]</code> ou cite o título de outra nota.
       </div>
     );
   }

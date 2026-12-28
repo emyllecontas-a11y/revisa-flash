@@ -33,6 +33,16 @@ export interface LinkSalvo {
 
 export const CONFIANCA_MINIMA = 0.6;
 export const CONCEITO_RECUSADO = 'conceito_recusado';
+/** Decisão "Não é repetida": vale só para a repetição, não esconde outras ligações do par. */
+export const NAO_REPETIDA = 'nao_repetida';
+
+export function marcadasComoNaoRepetidas(notaId: string, links: LinkSalvo[]): Set<string> {
+  return new Set(
+    links
+      .filter((l) => !l.is_deleted && l.tipo === NAO_REPETIDA && (l.nota_a === notaId || l.nota_b === notaId))
+      .map((l) => (l.nota_a === notaId ? l.nota_b : l.nota_a)),
+  );
+}
 
 const COM_DIRECAO = new Set<string>(['complementa', 'exemplo_de', 'parte_de', 'causa_de']);
 
@@ -84,10 +94,12 @@ export interface LigacaoVisivel {
 export function ligacoesVisiveis(notaId: string, links: LinkSalvo[], hashes: Map<string, string>): LigacaoVisivel[] {
   if (!hashes.has(notaId)) return [];
   const porPar = new Map<string, LinkSalvo[]>();
+  const naoRepetidas = marcadasComoNaoRepetidas(notaId, links);
   for (const l of links) {
-    if (l.is_deleted || l.tipo === CONCEITO_RECUSADO) continue;
+    if (l.is_deleted || l.tipo === CONCEITO_RECUSADO || l.tipo === NAO_REPETIDA) continue;
     const outra = l.nota_a === notaId ? l.nota_b : l.nota_b === notaId ? l.nota_a : null;
     if (!outra || outra === notaId || !hashes.has(outra)) continue;
+    if (l.tipo === 'possivel_duplicata' && naoRepetidas.has(outra)) continue;
     porPar.set(outra, [...(porPar.get(outra) ?? []), l]);
   }
 

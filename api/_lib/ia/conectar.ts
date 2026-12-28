@@ -1,6 +1,6 @@
 // api/_lib/ia/conectar.ts
 //
-// Regras das tarefas "conceitos" e "relacoes": o que entra, o que sai e por quais
+// Regras das tarefas "conceitos", "relacoes" e "complementos": o que entra, o que sai e por quais
 // provedores o texto das anotações pode passar. Funções puras; nada é registrado em log.
 
 import { CATALOGO_MODELOS, type EntradaCatalogo } from "./catalogo.js";
@@ -34,13 +34,15 @@ export interface RelacaoIa {
   justificativa: string;
 }
 
-export type TarefaConectar = "conceitos" | "relacoes";
+export type TarefaConectar = "conceitos" | "relacoes" | "complementos";
 
 export interface PedidoConectar {
   tarefa: TarefaConectar;
   mensagem: string;
   /** Quantidade de candidatas enviadas (0 em "conceitos"). */
   total: number;
+  /** Texto da ficha, para conferir a resposta de "complementos". */
+  ficha?: string;
 }
 
 const MAX_FICHA = 1500;
@@ -48,6 +50,10 @@ const MAX_CANDIDATA = 600;
 const MAX_CANDIDATAS = 8;
 const MAX_NOMES = 100;
 const MAX_NOME = 80;
+const MAX_TEXTO_COMPLEMENTO = 600;
+const MAX_RELACIONADAS = 5;
+const MAX_ITENS = 3;
+const MAX_ITEM = 200;
 
 // Gemini e OpenRouter ficam de fora para anotações (02_ZETTELKASTEN, seções 6 e 14).
 export const PROVEDORES_DE_NOTAS: readonly ProvedorIa[] = ["cloudflare", "groq"];
@@ -103,6 +109,14 @@ export function montarPedido(corpo: unknown): PedidoConectar | null {
       total: limpas.length,
       mensagem: JSON.stringify({ ficha_nova: ficha, candidatas: limpas }),
     };
+  }
+
+  if (c.tarefa === "complementos") {
+    if (ficha.length > MAX_TEXTO_COMPLEMENTO) return null;
+    const relacionadas = c.relacionadas ?? [];
+    if (!Array.isArray(relacionadas) || relacionadas.length > MAX_RELACIONADAS) return null;
+    if (!relacionadas.every((t) => textoValido(t, MAX_TEXTO_COMPLEMENTO))) return null;
+    return { tarefa: "complementos", total: 0, ficha, mensagem: JSON.stringify({ ficha, relacionadas }) };
   }
 
   return null;
@@ -164,6 +178,40 @@ export function lerRelacoes(texto: string, total: number): RelacaoIa[] | null {
       confianca,
       justificativa: typeof justificativa === "string" ? justificativa.trim() : "",
     });
+  }
+  return saida;
+}
+
+const LACUNA =
+  /^(faltou|falta) (registrar|explicar|anotar|dizer|mencionar|indicar|definir|relacionar|comparar|detalhar|descrever|citar) (o|a|os|as|qual|quais|como|por que|porquê|quando|onde)(?=\s)/i;
+const AFIRMA = /(^|\s)(é|são)(?=\s)/i;
+const CONDUTA = /(^|[^\p{L}])(deve|devem|deveria|recomenda\p{L}*|recomendad\p{L}*|prescrev\p{L}*|administr\p{L}*|tome|use)(?![\p{L}])/iu;
+const LEI = /(^|[^\p{L}])(lei|leis|decreto|artigo|art\.|portaria|resolução|súmula)(?![\p{L}])/iu;
+
+const comNumero = (texto: string): string[] => texto.toLowerCase().match(/[\p{L}\p{N}]*\p{N}[\p{L}\p{N}]*/gu) ?? [];
+
+/** Só pergunta ou lacuna, uma frase, sem número ou lei que não esteja na própria ficha. */
+function itemAceito(item: string, ficha: string): boolean {
+  const pergunta = item.endsWith("?");
+  if (!pergunta && !(LACUNA.test(item) && !AFIRMA.test(item))) return false;
+  if (/[.!?]\s|\n/.test(item.replace(/art\. /gi, "art "))) return false;
+  if (CONDUTA.test(item)) return false;
+  const daFicha = new Set(comNumero(ficha));
+  if (!comNumero(item).every((n) => daFicha.has(n))) return false;
+  const lei = item.match(LEI)?.[2];
+  return !lei || ficha.toLowerCase().includes(lei.toLowerCase());
+}
+
+/** null = saída inválida: nada é aproveitado. */
+export function lerComplementos(texto: string, ficha: string): string[] | null {
+  const lista = extrairJson(texto)?.itens;
+  if (!Array.isArray(lista) || lista.length > MAX_ITENS) return null;
+  const saida: string[] = [];
+  for (const item of lista) {
+    if (!textoValido(item, MAX_ITEM)) return null;
+    const limpo = item.trim();
+    if (!itemAceito(limpo, ficha)) return null;
+    saida.push(limpo);
   }
   return saida;
 }

@@ -40,19 +40,19 @@ export function removerAceite(userId: string) {
 export const listaAumentou = (ativos: string[], aceitos: string[]) => ativos.some((p) => !aceitos.includes(p));
 
 /** Depois de "limite diário", não insiste até a virada do dia (UTC). */
-export function pausarAteAmanha(userId: string, agora = Date.now()) {
+export function pausarAteAmanha(userId: string, agora = Date.now(), de = '') {
   const d = new Date(agora);
   const liberaEm = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
   try {
-    localStorage.setItem(chavePausa(userId), String(liberaEm));
+    localStorage.setItem(chavePausa(userId) + de, String(liberaEm));
   } catch {
     // sem armazenamento: o servidor continua barrando
   }
 }
 
-export function emPausa(userId: string, agora = Date.now()): boolean {
+export function emPausa(userId: string, agora = Date.now(), de = ''): boolean {
   try {
-    return Number(localStorage.getItem(chavePausa(userId))) > agora;
+    return Number(localStorage.getItem(chavePausa(userId) + de)) > agora;
   } catch {
     return false;
   }

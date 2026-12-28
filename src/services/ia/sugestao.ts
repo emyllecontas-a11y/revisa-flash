@@ -17,6 +17,7 @@ export type ErroConectar =
   | 'desligada'
   | 'consentimento'
   | 'limite_diario'
+  | 'limite_complementos'
   | 'muitas'
   | 'sem_internet'
   | 'erro';
@@ -55,6 +56,7 @@ async function chamar(corpo: object): Promise<Resposta<unknown>> {
     if (json.erro === 'nao-configurado') return { tipo: 'erro', codigo: 'desligada' };
     if (json.erro === 'consentimento') return { tipo: 'erro', codigo: 'consentimento' };
     if (json.erro === 'limite-diario') return { tipo: 'erro', codigo: 'limite_diario' };
+    if (json.erro === 'limite-complementos') return { tipo: 'erro', codigo: 'limite_complementos' };
     if (json.erro === 'muitas') return { tipo: 'erro', codigo: 'muitas' };
     return { tipo: 'erro', codigo: 'erro' };
   } catch {
@@ -89,6 +91,12 @@ export const pedirRelacoes = (texto: string, candidatas: { n: number; texto: str
   lista<RelacaoIa>(
     { tarefa: 'relacoes', nota: { texto }, candidatas, aceitos },
     (i) => Number.isInteger(i.n) && typeof i.tipo === 'string' && typeof i.confianca === 'number',
+  );
+
+export const pedirComplementos = (texto: string, relacionadas: string[], aceitos: string[]) =>
+  lista<string>(
+    { tarefa: 'complementos', nota: { texto }, relacionadas, aceitos },
+    (i) => typeof i === 'string',
   );
 
 /** Mantida da Z2: devolve lista vazia em qualquer falha. */

@@ -5,7 +5,7 @@ import { useAppUser } from '@/contexts/UserContext';
 import { lerNota, alterarNota, observarNotas } from '@/services/notas/notasRepositorio';
 import type { StudyNote } from '@/services/notas/tipos';
 import { PainelVizinhanca } from '@/components/cerebro/PainelVizinhanca';
-import { derivarConexoes, detectarDuplicatas } from '@/lib/notas/zettelkasten';
+import { derivarConexoes } from '@/lib/notas/zettelkasten';
 import { PainelConexoesIa } from '@/components/cerebro/conexoes/PainelConexoesIa';
 import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
 import { ArrowLeft, Save, Calendar } from 'lucide-react';
@@ -107,7 +107,6 @@ function Ficha() {
   }
 
   const vizinhanca = derivarConexoes(nota, todasNotas);
-  const duplicatas = detectarDuplicatas(nota, todasNotas);
 
   return (
     <AppShell breadcrumb="Ficha e Vizinhança">
@@ -158,9 +157,15 @@ function Ficha() {
 
           {/* Painel de Vizinhança (1 coluna) */}
           <div className="space-y-4">
-            <PainelVizinhanca vizinhanca={vizinhanca} duplicatas={duplicatas} />
+            {/* As repetidas aparecem no painel próprio, com as ações */}
+            <PainelVizinhanca vizinhanca={vizinhanca} duplicatas={[]} />
             {user?.id && (
-              <PainelConexoesIa userId={user.id} nota={nota} textoNaoSalvo={textoEditado !== nota.texto} />
+              <PainelConexoesIa
+                userId={user.id}
+                nota={nota}
+                textoNaoSalvo={textoEditado !== nota.texto}
+                ligadasNoAparelho={[...vizinhanca.saida, ...vizinhanca.entrada].map((l) => l.notaId)}
+              />
             )}
           </div>
         </div>

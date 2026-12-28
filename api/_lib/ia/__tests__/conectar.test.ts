@@ -2,12 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const usuario = vi.hoisted(() => ({ id: "u1" as string | null }));
-const cota = vi.hoisted(() => ({ reservar: vi.fn(async () => true) }));
+const cota = vi.hoisted(() => ({
+  reservar: vi.fn(async (_id: string, _n: number) => true),
+  concluir: vi.fn(async () => {}),
+}));
 vi.mock("../../auth.js", () => ({ extrairUsuarioReq: async () => usuario.id }));
-vi.mock("../cotas.js", () => ({ reservarCota: cota.reservar }));
+vi.mock("../cotas.js", () => ({ reservarCota: cota.reservar, concluirCota: cota.concluir }));
 
 import handler from "../../../conceitos.js";
-import { lerConceitos, lerRelacoes, montarPedido, rotasDeNotas } from "../conectar.js";
+import { lerComplementos, lerConceitos, lerRelacoes, montarPedido, rotasDeNotas } from "../conectar.js";
 import { resetarEstadoProvedoresParaTestes } from "../executar.js";
 
 function chamar(body: unknown) {
@@ -30,6 +33,7 @@ beforeEach(() => {
   usuario.id = "u1";
   cota.reservar.mockClear();
   cota.reservar.mockResolvedValue(true);
+  cota.concluir.mockClear();
   resetarEstadoProvedoresParaTestes();
   buscar = vi.fn(async () => respostaDaIa('{"conceitos":[{"nome":"Losartana"}]}'));
   vi.stubGlobal("fetch", buscar);
@@ -109,5 +113,43 @@ describe("validação", () => {
   it("recusa mais de 5 conceitos", () => {
     const seis = { conceitos: Array.from({ length: 6 }, (_, i) => ({ nome: `c${i}` })) };
     expect(lerConceitos(JSON.stringify(seis))).toBeNull();
+  });
+});
+
+describe("complementos", () => {
+  const ficha = "Losartana bloqueia o receptor AT1";
+  const um = (item: string) => JSON.stringify({ itens: [item] });
+  const corpo = { tarefa: "complementos", nota: { texto: ficha }, relacionadas: [], aceitos: ["cloudflare"] };
+
+  it("aceita pergunta e lacuna", () => {
+    expect(lerComplementos(um("Qual é o efeito de bloquear o AT1?"), ficha)).toHaveLength(1);
+    expect(lerComplementos(um("Faltou registrar o mecanismo"), ficha)).toHaveLength(1);
+  });
+
+  it("recusa afirmação, número novo, lei e conduta", () => {
+    for (const ruim of [
+      "A losartana reduz a pressão",
+      "Faltou registrar que a dose é alta",
+      "A dose de 50 mg foi anotada?",
+      "O que diz a lei sobre isso?",
+      "O paciente deve suspender o uso?",
+      "Isso baixa a pressão. Por quê?",
+    ]) {
+      expect(lerComplementos(um(ruim), ficha)).toBeNull();
+    }
+  });
+
+  it("limita tamanho e quantidade", () => {
+    expect(montarPedido({ ...corpo, nota: { texto: "a".repeat(601) } })).toBeNull();
+    expect(montarPedido({ ...corpo, relacionadas: Array(6).fill("x") })).toBeNull();
+    expect(lerComplementos(JSON.stringify({ itens: Array(4).fill("Por quê?") }), ficha)).toBeNull();
+  });
+
+  it("11º pedido do dia: nada é enviado e o limite geral é devolvido", async () => {
+    cota.reservar.mockImplementation(async (id: string) => !id.startsWith("complementos:"));
+    const r = await chamar(corpo);
+    expect(r.corpo).toEqual({ erro: "limite-complementos" });
+    expect(buscar).not.toHaveBeenCalled();
+    expect(cota.concluir).toHaveBeenCalledWith("conectar:u1", 25, 0);
   });
 });

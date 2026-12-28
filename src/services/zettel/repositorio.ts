@@ -1,7 +1,7 @@
 // Lê e grava só study_note_analises e study_note_links. Toda consulta filtra user_id.
 // Este arquivo nunca toca nas anotações.
 import { persistirAnalise, persistirLigacao } from '@/lib/notas/zettelkasten_persist';
-import { CONCEITO_RECUSADO, idLink, type AnaliseSalva, type LinkSalvo } from '@/lib/zettel/analise';
+import { CONCEITO_RECUSADO, NAO_REPETIDA, idLink, type AnaliseSalva, type LinkSalvo } from '@/lib/zettel/analise';
 
 async function banco(): Promise<any> {
   const { getDb } = await import('@/lib/db');
@@ -41,7 +41,8 @@ export async function gravarAnalise(analise: AnaliseSalva, sugestoes: LinkSalvo[
 
 type Decisao =
   | { link: LinkSalvo; estado: 'aceita' | 'recusada'; hashA: string; hashB: string }
-  | { notaId: string; conceito: string };
+  | { notaId: string; conceito: string }
+  | { naoRepetida: [string, string] };
 
 /** Só é chamada por clique da usuária. Devolve o id gravado, para desfazer. */
 export async function gravarDecisao(userId: string, decisao: Decisao): Promise<string> {
@@ -57,6 +58,14 @@ export async function gravarDecisao(userId: string, decisao: Decisao): Promise<s
       nota_a, nota_b, tipo, conceito: '', estado: decisao.estado,
       justificativa: decisao.estado === 'aceita' ? (decisao.link.justificativa ?? null) : null,
       hash_a: decisao.hashA, hash_b: decisao.hashB,
+    };
+  } else if ('naoRepetida' in decisao) {
+    const [nota_a, nota_b] = [...decisao.naoRepetida].sort();
+    linha = {
+      ...base,
+      // o 6º valor separa este id do id de "aceitar/recusar" do mesmo par
+      id: await idLink(userId, nota_a!, nota_b!, 'decisao', NAO_REPETIDA, NAO_REPETIDA),
+      nota_a: nota_a!, nota_b: nota_b!, tipo: NAO_REPETIDA, conceito: '', estado: 'recusada',
     };
   } else {
     linha = {

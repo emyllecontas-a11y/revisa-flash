@@ -7,12 +7,16 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { extrairTituloNota } from '@/lib/notas/zettelkasten';
 import { conceitosDaFicha, ligacoesVisiveis, type LigacaoVisivel } from '@/lib/zettel/analise';
+import { juntarRepetidas } from '@/lib/zettel/repetidas';
 import type { StudyNote } from '@/services/notas/tipos';
-import { analisarFicha, type ResultadoAnalise } from '@/services/zettel/analisar';
+import { analisarFicha, ehFicha, type ResultadoAnalise } from '@/services/zettel/analisar';
+import { escolherRelacionadas } from '@/services/zettel/complementos';
 import { emPausa, lerAceite, pausarAteAmanha } from '@/services/zettel/consentimento';
 import { desfazerDecisao, gravarDecisao } from '@/services/zettel/repositorio';
 import { ChipDeConceito } from './ChipDeConceito';
 import { ConsentimentoIa } from './ConsentimentoIa';
+import { PainelComplementos } from './PainelComplementos';
+import { PainelRepetidas } from './PainelRepetidas';
 import { useConexoes } from './useConexoes';
 import { useIaDasNotas } from './useIaDasNotas';
 
@@ -28,6 +32,7 @@ function mensagemDe(r: ResultadoAnalise): string {
     desligada: 'A IA está desligada.',
     consentimento: 'Ligue a chave acima para usar a IA.',
     limite_diario: SEM_COTA,
+    limite_complementos: SEM_COTA,
     muitas: 'Muitos pedidos seguidos. Espere um minuto.',
     sem_internet: 'Sem internet. Suas anotações continuam salvas.',
     erro: 'A IA não respondeu direito. Nada foi alterado.',
@@ -38,10 +43,13 @@ export function PainelConexoesIa({
   userId,
   nota,
   textoNaoSalvo,
+  ligadasNoAparelho = [],
 }: {
   userId: string;
   nota: StudyNote;
   textoNaoSalvo: boolean;
+  /** Ids ligados sem IA (vizinhança), para o contexto de "O que falta". */
+  ligadasNoAparelho?: string[];
 }) {
   const dados = useConexoes(userId);
   const { ligada } = useIaDasNotas(userId);
@@ -49,7 +57,12 @@ export function PainelConexoesIa({
   const [aviso, setAviso] = useState('');
 
   const conceitos = conceitosDaFicha(nota.id, dados.analises, dados.links, dados.hashes);
-  const ligacoes = ligacoesVisiveis(nota.id, dados.links, dados.hashes);
+  const visiveis = ligacoesVisiveis(nota.id, dados.links, dados.hashes);
+  // Repetidas têm painel próprio
+  const ligacoes = visiveis.filter((l) => l.tipo !== 'possivel_duplicata');
+  const fichas = dados.notas.filter((n) => n.user_id === userId && ehFicha(n));
+  const repetidas = juntarRepetidas(nota, fichas, dados.links, dados.hashes);
+  const relacionadas = escolherRelacionadas(nota, fichas, [...ligacoes.map((l) => l.outraId), ...ligadasNoAparelho]);
 
   const analisar = async () => {
     if (emPausa(userId)) return setAviso(SEM_COTA);
@@ -91,6 +104,16 @@ export function PainelConexoesIa({
   const tituloDe = (id: string) => extrairTituloNota(dados.notas.find((n) => n.id === id)?.texto ?? '', id);
 
   return (
+    <>
+    {(!dados.carregando || dados.erro) && (
+      <PainelRepetidas
+        userId={userId}
+        nota={nota}
+        notas={fichas}
+        repetidas={repetidas}
+        textoNaoSalvo={textoNaoSalvo}
+      />
+    )}
     <section className="space-y-3 rounded-lg border border-border/80 bg-card p-4 text-xs" aria-label="Conexões com IA">
       <h2 className="flex items-center gap-2 border-b border-border/40 pb-2 font-semibold text-foreground">
         <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -111,6 +134,14 @@ export function PainelConexoesIa({
             {analisando ? 'Analisando...' : 'Analisar esta anotação'}
           </Button>
           {textoNaoSalvo && <p className="text-muted-foreground">Salve as alterações antes de analisar.</p>}
+          {!dados.carregando && (
+            <PainelComplementos
+              userId={userId}
+              nota={nota}
+              relacionadas={relacionadas}
+              textoNaoSalvo={textoNaoSalvo}
+            />
+          )}
         </>
       )}
 
@@ -174,5 +205,6 @@ export function PainelConexoesIa({
         </>
       )}
     </section>
+    </>
   );
 }
