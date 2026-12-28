@@ -10,6 +10,7 @@ import {
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { PainelProvedoresIa } from "@/components/ia/PainelProvedoresIa";
 import { ConsentimentoIa } from "@/components/cerebro/conexoes/ConsentimentoIa";
+import { ChaveEstendido } from "@/components/assistente/ChaveEstendido";
 import { useRecursosDesktop } from "@/hooks/useRecursosDesktop";
 import { useAppUser } from "@/contexts/UserContext";
 import { useClerk } from "@clerk/react";
@@ -1154,6 +1155,7 @@ export default function ConfigPage() {
         {desktop && user?.id && (
           <Section id="ia-notas" title="IA nas anotações" color={getCardColor(1)}>
             <ConsentimentoIa userId={user.id} comApagar />
+            <ChaveEstendido userId={user.id} />
           </Section>
         )}
 

@@ -21,7 +21,7 @@ export interface Assuntos {
   topicos: { id: string; name: string; discipline_id: string }[];
 }
 
-async function carregarAssuntos(userId: string): Promise<Assuntos> {
+export async function carregarAssuntos(userId: string): Promise<Assuntos> {
   const { getDb } = await import('@/lib/db');
   const db: any = await getDb();
   const ler = async (colecao: string) =>

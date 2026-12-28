@@ -70,5 +70,11 @@ export function useContextoAtual(userId: string) {
     [userId, imediato],
   );
 
-  return { capturar, imediato };
+  /** Nomes da disciplina e do tópico em uso, para o assistente. */
+  const pistas = useCallback((): PistasDeContexto | null => {
+    const { tela, sessao, origin } = ref.current;
+    return tela ?? pistasDaSessao(sessao, origin);
+  }, []);
+
+  return { capturar, imediato, pistas };
 }

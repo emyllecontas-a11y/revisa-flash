@@ -4,7 +4,12 @@ import { useNavigate } from 'react-router-dom';
 import { PainelAssistente, type EstadoAssistente, type ProximaAtividade } from './PainelAssistente';
 import { useDitadoVoz } from '@/hooks/useDitadoVoz';
 import { conteudoDaAnotacao, interpretarComando } from '@/lib/assistente/interpretarComando';
-import { executarIntencao } from '@/services/assistente/executarIntencao';
+import { carregarAssuntos, executarIntencao } from '@/services/assistente/executarIntencao';
+import { carregarResumoDoDia } from '@/services/resumoDoDiaService';
+import { entenderComIA } from '@/services/assistente/entenderComIA';
+import { entenderComContexto, type PedidoRico } from '@/services/assistente/entenderComContexto';
+import { montarContextoDaTela } from '@/services/assistente/contextoDaTela';
+import { ConfirmacaoRica } from './ConfirmacaoRica';
 import { calar, falar } from '@/lib/falar';
 import type { Opcao } from '@/lib/assistente/tipos';
 import { useContextoAtual } from '@/contexts/ContextoEstudoContext';
@@ -62,6 +67,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
   const [anotacao, setAnotacao] = useState<AnotacaoCriada | null>(null);
   const [falhaAoSalvar, setFalhaAoSalvar] = useState<{ texto: string; origem: OrigemAnotacao } | null>(null);
   const [perguntando, setPerguntando] = useState(false);
+  const [rico, setRico] = useState<{ frase: string; pedido: PedidoRico; nota: string | null } | null>(null);
   const perguntandoRef = useRef(false);
   const perguntar = (valor: boolean) => {
     perguntandoRef.current = valor;
@@ -93,6 +99,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
     setAnotacao(null);
     setFalhaAoSalvar(null);
     setReorganizacao(null);
+    setRico(null);
   };
 
   const anotar = async (texto: string, origem: OrigemAnotacao) => {
@@ -144,8 +151,35 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
     setTranscricao(frase);
     setEstado('carregando-dados');
     try {
-      const r = await executarIntencao(frase, userId);
+      let achado: PedidoRico | null = null;
+      // Só chega à IA o que os comandos fixos não reconheceram
+      const r = await executarIntencao(frase, userId, {
+        resumo: carregarResumoDoDia,
+        assuntos: carregarAssuntos,
+        entender: async (dita) => {
+          const tela = contexto.pistas();
+          const p = await entenderComContexto(userId, dita, montarContextoDaTela(window.location.pathname, {
+            disciplina: tela?.disciplinaNome,
+            topico: tela?.topicoNome,
+            subtopico: tela?.subtopicoNome,
+            aula: {},
+          }));
+          if (p && 'intencao' in p) {
+            achado = p;
+            return null;
+          }
+          return p ?? entenderComIA(dita);
+        },
+      });
       if (pedido !== pedidoRef.current) return;
+      const estendido = achado as PedidoRico | null;
+      if (estendido) {
+        const ficha = window.location.pathname.match(/^\/cerebro\/nota\/([^/]+)/)?.[1] ?? null;
+        setRico({ frase, pedido: estendido, nota: ficha });
+        setEstado('parado');
+        dizer(estendido.intencao === 'anexar_a_nota' ? 'Veja o texto antes de anexar.' : 'Confira na tela.');
+        return;
+      }
       if (r.fechar) return onFechar();
       setProximas(r.proximas ?? []);
       setOpcoes(r.opcoes ?? []);
@@ -243,6 +277,16 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
         pontuar={anotacao.origem === 'voz' && pontuarComIA && avisoIAVisto}
       />
     </>
+  ) : rico ? (
+    <ConfirmacaoRica
+      key={rico.frase}
+      userId={userId}
+      frase={rico.frase}
+      pedido={rico.pedido}
+      notaAberta={rico.nota}
+      onNovaDuvida={(texto) => salvarAnotacao(userId, texto, 'digitado', contexto.capturar, ['duvida'])}
+      onDescartar={() => setRico(null)}
+    />
   ) : reorganizacao ? (
     <ReorganizarDisciplina key={reorganizacao.n} userId={userId} pedido={reorganizacao.pedido} />
   ) : undefined;
