@@ -40,8 +40,6 @@ export interface PainelAssistenteProps {
   onOpcao: (id: string) => void;
   mudo: boolean;
   onAlternarSom: () => void;
-  vozOffline: "oculta" | "baixar" | "baixando" | "desligada" | "ligada";
-  onVozOffline: () => void;
   estado: EstadoAssistente;
   transcricao: string;
   resposta: string;
@@ -69,8 +67,6 @@ export function PainelAssistente({
   onOpcao,
   mudo,
   onAlternarSom,
-  vozOffline,
-  onVozOffline,
   estado,
   transcricao,
   resposta,
@@ -385,20 +381,6 @@ export function PainelAssistente({
             )}
           </button>
         </div>
-        {vozOffline !== "oculta" && (
-          <button
-            type="button"
-            onClick={onVozOffline}
-            disabled={vozOffline === "baixando"}
-            aria-pressed={vozOffline === "ligada"}
-            className="mt-2 text-xs text-foreground/55 hover:text-foreground disabled:opacity-60"
-          >
-            {vozOffline === "baixar" && "Baixar voz offline neste computador"}
-            {vozOffline === "baixando" && "Baixando voz offline..."}
-            {vozOffline === "desligada" && "Voz offline neste computador: desligada"}
-            {vozOffline === "ligada" && "Voz offline neste computador: ligada"}
-          </button>
-        )}
       </form>
     </aside>
   );

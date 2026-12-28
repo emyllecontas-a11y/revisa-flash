@@ -2,6 +2,7 @@
 import { interpretarComando, nomeParaEstudar, normalizarFrase, telaPedida } from '@/lib/assistente/interpretarComando';
 import { fraseDoResumo, nadaPendente } from '@/lib/assistente/frasesDoResumo';
 import type { Opcao } from '@/lib/assistente/tipos';
+import { entenderComIA, type Entendimento } from '@/services/assistente/entenderComIA';
 import { carregarResumoDoDia, type ResumoDoDia } from '@/services/resumoDoDiaService';
 
 export interface Resposta {
@@ -50,7 +51,11 @@ const responder = (texto: string, extra: Partial<Resposta> = {}): Resposta => ({
 export async function executarIntencao(
   frase: string,
   userId: string,
-  fontes = { resumo: carregarResumoDoDia, assuntos: carregarAssuntos },
+  fontes: {
+    resumo: typeof carregarResumoDoDia;
+    assuntos: typeof carregarAssuntos;
+    entender?: (frase: string) => Promise<Entendimento>;
+  } = { resumo: carregarResumoDoDia, assuntos: carregarAssuntos, entender: entenderComIA },
 ): Promise<Resposta> {
   const naoEntendi: Resposta = { estado: 'nao-entendido', texto: 'Não entendi essa frase.' };
   switch (interpretarComando(frase)) {
@@ -81,7 +86,12 @@ export async function executarIntencao(
       if (nadaPendente(resumo)) return { estado: 'nada-pendente', texto: 'Nada pendente para hoje.', navegarPara };
       return responder(fraseDoResumo(resumo, agora), { proximas: resumo.proximas, navegarPara });
     }
-    default:
-      return naoEntendi;
+    default: {
+      const entendido = await fontes.entender?.(frase);
+      if (!entendido) return naoEntendi;
+      if ('aviso' in entendido) return responder(entendido.aviso);
+      // Uma vez só: o comando volta pelos padrões fixos, sem chamar a IA de novo
+      return executarIntencao(entendido.comando, userId, { ...fontes, entender: undefined });
+    }
   }
 }

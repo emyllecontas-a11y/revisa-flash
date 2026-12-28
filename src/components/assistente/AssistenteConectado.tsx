@@ -6,7 +6,6 @@ import { useDitadoVoz } from '@/hooks/useDitadoVoz';
 import { conteudoDaAnotacao, interpretarComando } from '@/lib/assistente/interpretarComando';
 import { executarIntencao } from '@/services/assistente/executarIntencao';
 import { calar, falar } from '@/lib/falar';
-import { useVozOffline } from '@/hooks/useVozOffline';
 import type { Opcao } from '@/lib/assistente/tipos';
 import { useContextoAtual } from '@/contexts/ContextoEstudoContext';
 import { usePontuarComIA } from '@/lib/preferenciaPontuacao';
@@ -52,7 +51,6 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
   const [mudo, setMudo] = useState(() => ler(CHAVE_MUDO));
   const mudoRef = useRef(mudo);
   const navegar = useNavigate();
-  const offlineVoz = useVozOffline();
   const contexto = useContextoAtual(userId);
   const [pontuarComIA, salvarPontuarComIA] = usePontuarComIA();
   const [avisoIAVisto, setAvisoIAVisto] = useState(() => ler(CHAVE_AVISO_IA));
@@ -164,7 +162,6 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
 
   const voz = useDitadoVoz({
     modo: 'comando',
-    local: offlineVoz.ligada,
     onTexto: ({ final, parcial }) => {
       faladoRef.current = final || parcial;
       setTranscricao(faladoRef.current);
@@ -260,8 +257,6 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
         gravar(CHAVE_MUDO, !mudo);
         calar();
       }}
-      vozOffline={offlineVoz.situacao}
-      onVozOffline={offlineVoz.acionar}
       estado={estado}
       transcricao={transcricao}
       resposta={resposta}
