@@ -113,6 +113,9 @@ export function OccurrenceModal({
     if (!isOpen) setIsStartDialogOpen(false);
   }, [isOpen]);
 
+  // Precisa ficar antes do return abaixo: o React exige a mesma ordem em toda exibição
+  const { perguntar, dialogo } = useDataEstudo();
+
   if (!isOpen || !event) return null;
 
   const durationText = calculateDurationText(startTime, endTime);
@@ -144,8 +147,6 @@ export function OccurrenceModal({
       onClose();
     }
   };
-
-  const { perguntar, dialogo } = useDataEstudo();
 
   const handleSave = async () => {
     try {
