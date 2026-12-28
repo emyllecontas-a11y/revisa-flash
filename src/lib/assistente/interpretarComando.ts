@@ -1,3 +1,4 @@
+import { marcadorFalado } from '@/lib/notas/marcadores';
 import type { Intencao } from './tipos';
 
 export function normalizarFrase(frase: string): string {
@@ -37,10 +38,17 @@ function limpar(frase: string): string {
 
 const ANOTAR = /^\s*(?:(?:ei|oi|olá|ola|por favor|pode)(?![\p{L}])[\s,]*)*(?:anotar|anota|anote)(?![\p{L}])(?:[\s,]+que(?![\p{L}]))?[\s,.:;–-]*([\s\S]*)$/iu;
 
+/** "Dúvida ..." sem "anotar" na frente também é anotação, se vier algo depois da palavra. */
+function anotacaoComMarcador(frase: string): string | null {
+  const limpa = normalizarFrase(frase);
+  if (!marcadorFalado(frase) || !limpa.includes(' ') || /^tarefa (de|para) hoje$/.test(limpa)) return null;
+  return frase.trim();
+}
+
 /** O que vem depois de "anotar (que)". null: não é pedido de anotação; '': falta dizer o quê. */
 export function conteudoDaAnotacao(frase: string): string | null {
   const achado = frase.match(ANOTAR);
-  if (!achado) return null;
+  if (!achado) return anotacaoComMarcador(frase);
   const resto = achado[1].trim();
   return /^(por favor)?[\s.!?]*$/i.test(resto) ? '' : resto;
 }

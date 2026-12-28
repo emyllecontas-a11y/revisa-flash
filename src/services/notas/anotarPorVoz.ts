@@ -1,4 +1,5 @@
 // "Anotar que ...": grava primeiro; assunto e pontuação vêm depois e nunca impedem o salvamento.
+import { marcadorFalado } from '@/lib/notas/marcadores';
 import type { Assunto, ContextoResolvido } from '@/lib/notas/reconhecerAssuntos';
 import { reconhecer } from '@/lib/notas/reconhecerAssuntos';
 import { formatarDitado } from '@/lib/ditadoVoz';
@@ -44,11 +45,12 @@ export async function salvarAnotacao(
   const texto = prepararTexto(bruto, origem);
   if (!texto) throw new Error('Anotação vazia');
   const dia = localDateStr();
+  const falado = marcadorFalado(texto);
   const id = await criarNota(userId, dia, await proximaOrdem(userId, dia), [], {
     texto,
     origem,
     texto_ditado: origem === 'voz' ? bruto : null,
-    marcadores,
+    marcadores: falado ? [...marcadores, falado] : marcadores,
   });
   try {
     const dicionario = await carregarDicionario(userId);

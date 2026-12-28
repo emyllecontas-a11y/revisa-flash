@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { conteudoDaAnotacao, interpretarComando } from '@/lib/assistente/interpretarComando';
+import { marcadorFalado } from '@/lib/notas/marcadores';
 
 const banco = vi.hoisted(() => ({ texto: '', excluida: false }));
 const pontuarTexto = vi.hoisted(() => vi.fn());
@@ -45,6 +46,32 @@ describe('prefixos de anotação', () => {
   it('não confunde outras frases', () => {
     expect(conteudoDaAnotacao('anotarei depois')).toBeNull();
     expect(conteudoDaAnotacao('abrir o calendário')).toBeNull();
+  });
+});
+
+describe('marcador falado', () => {
+  it.each([
+    ['dúvida quando usar o subjuntivo', 'duvida'],
+    ['Duvida: o que é particípio', 'duvida'],
+    ['Importante, decorar os irregulares', 'importante'],
+    ['errei a conjugação de pôr', 'errei'],
+    ['Tarefa: fazer exercícios', 'tarefa'],
+  ])('%s', (frase, marcador) => {
+    expect(marcadorFalado(frase)).toBe(marcador);
+    expect(interpretarComando(frase)).toBe('anotar');
+    expect(conteudoDaAnotacao(frase)).toBe(frase);
+  });
+  it('"anote dúvida ..." também marca', () => {
+    expect(marcadorFalado(conteudoDaAnotacao('anote dúvida sobre verbos')!)).toBe('duvida');
+  });
+  it.each(['sem dúvida o verbo concorda', 'dúvidas sobre verbos', 'tenho uma dúvida', 'importantes são os verbos'])('não marca: %s', (frase) => {
+    expect(marcadorFalado(frase)).toBeNull();
+    expect(conteudoDaAnotacao(frase)).toBeNull();
+  });
+  it('não toma o lugar de outros pedidos', () => {
+    expect(interpretarComando('tarefa de hoje')).not.toBe('anotar');
+    expect(interpretarComando('tarefas de hoje')).toBe('tarefas_hoje');
+    expect(conteudoDaAnotacao('dúvida')).toBeNull();
   });
 });
 

@@ -63,7 +63,7 @@ export async function executarIntencao(
     case 'cancelar':
       return responder('', { fechar: true });
     case 'ajuda':
-      return responder('Posso dizer o resumo do dia, abrir telas, começar as revisões, mostrar os atrasados, empurrar uma disciplina atrasada (diga "estou atrasada em" e o nome) e abrir uma disciplina ou um tópico para estudar e anotar o que você disser depois de "anotar que".');
+      return responder('Posso dizer o resumo do dia, abrir telas, começar as revisões, mostrar os atrasados, empurrar uma disciplina atrasada (diga "estou atrasada em" e o nome) e abrir uma disciplina ou um tópico para estudar e anotar o que você disser depois de "anotar que". Comece com "dúvida", "importante", "errei" ou "tarefa" para já marcar a anotação.');
     case 'revisar':
       return responder('Abrindo suas revisões.', { navegarPara: '/revisar' });
     case 'atrasados':

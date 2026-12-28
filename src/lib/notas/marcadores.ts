@@ -5,6 +5,15 @@ import type { Assunto } from './reconhecerAssuntos';
 export type Marcador = 'duvida' | 'errei' | 'importante' | 'tarefa';
 const TODOS: Marcador[] = ['duvida', 'errei', 'importante', 'tarefa'];
 
+const FALADO = /^\s*(d[úu]vida|importante|errei|tarefa)(?![\p{L}\p{N}])/iu;
+
+/** Marcador dito no começo da frase ("dúvida: ..."). No meio da frase não conta. */
+export function marcadorFalado(texto: string): Marcador | null {
+  const palavra = texto.match(FALADO)?.[1].toLowerCase();
+  if (!palavra) return null;
+  return palavra.endsWith('vida') ? 'duvida' : (palavra as Marcador);
+}
+
 /** Liga ou desliga. Ao desligar, limpa o estado; erro_id fica, para não enviar duas vezes. */
 export function alternarMarcador(nota: StudyNote, marcador: Marcador): Partial<StudyNote> {
   if (!nota.marcadores.includes(marcador)) return { marcadores: [...nota.marcadores, marcador] };
