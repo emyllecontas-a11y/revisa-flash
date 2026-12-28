@@ -1,14 +1,25 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Navigate, useParams, useNavigate } from 'react-router-dom';
 import { AppShell } from '@/components/app-shell';
 import { useAppUser } from '@/contexts/UserContext';
 import { lerNota, alterarNota, observarNotas } from '@/services/notas/notasRepositorio';
 import type { StudyNote } from '@/services/notas/tipos';
 import { PainelVizinhanca } from '@/components/cerebro/PainelVizinhanca';
 import { derivarConexoes, detectarDuplicatas } from '@/lib/notas/zettelkasten';
+import { PainelConexoesIa } from '@/components/cerebro/conexoes/PainelConexoesIa';
+import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
 import { ArrowLeft, Save, Calendar } from 'lucide-react';
 
 export default function NotaIndividualPage() {
+  const desktop = useRecursosDesktop();
+  const { id } = useParams<{ id: string }>();
+  const { user } = useAppUser();
+  if (!desktop) return <Navigate to="/" replace />;
+  // key: trocar de ficha ou de conta começa a tela do zero
+  return <Ficha key={`${user?.id}|${id}`} />;
+}
+
+function Ficha() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAppUser();
@@ -18,6 +29,7 @@ export default function NotaIndividualPage() {
   const [carregando, setCarregando] = useState(true);
   const [textoEditado, setTextoEditado] = useState('');
   const [salvando, setSalvando] = useState(false);
+  const ultimoTexto = useRef('');
 
   useEffect(() => {
     if (!user?.id || !id) return;
@@ -26,6 +38,7 @@ export default function NotaIndividualPage() {
     lerNota(user.id, id).then((n) => {
       if (!cancelado && n) {
         setNota(n);
+        ultimoTexto.current = n.texto;
         setTextoEditado(n.texto);
         setCarregando(false);
       } else if (!cancelado) {
@@ -53,7 +66,9 @@ export default function NotaIndividualPage() {
 
   const setCartaTextoSeNecessario = (textoServidor: string) => {
     // Só atualiza se o campo local estiver idêntico ao anterior para não sobrescrever digitação
-    setTextoEditado((prev) => (prev === nota?.texto ? textoServidor : prev));
+    const anterior = ultimoTexto.current;
+    ultimoTexto.current = textoServidor;
+    setTextoEditado((prev) => (prev === anterior ? textoServidor : prev));
   };
 
   const handleSalvar = async () => {
@@ -144,6 +159,9 @@ export default function NotaIndividualPage() {
           {/* Painel de Vizinhança (1 coluna) */}
           <div className="space-y-4">
             <PainelVizinhanca vizinhanca={vizinhanca} duplicatas={duplicatas} />
+            {user?.id && (
+              <PainelConexoesIa userId={user.id} nota={nota} textoNaoSalvo={textoEditado !== nota.texto} />
+            )}
           </div>
         </div>
       </div>

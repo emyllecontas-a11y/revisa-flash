@@ -6,6 +6,7 @@ import { AppShell } from '@/components/app-shell';
 import { ApelidosDoAssunto } from '@/components/cerebro/ApelidosDoAssunto';
 import { PaginaDoAssunto, type SecaoDoAssunto, type StatusDoAssunto } from '@/components/cerebro/PaginaDoAssunto';
 import { PerguntarIaConectado } from '@/components/cerebro/PerguntarIaConectado';
+import { ConceitosDoAssunto } from '@/components/cerebro/conexoes/ConceitosDoAssunto';
 import { useNotasDoDia } from '@/components/cerebro/useNotasDoDia';
 import { Button } from '@/components/ui/button';
 import { useAppUser } from '@/contexts/UserContext';
@@ -200,6 +201,9 @@ function Assunto_({ userId, tipo, id }: { userId: string; tipo: Tipo; id: string
             : []
         }
         onAbrirDiario={(dia) => navigate(`/cerebro?dia=${dia}`)}
+        conceitos={
+          assunto && <ConceitosDoAssunto userId={userId} assuntoId={assunto.id} notaIds={contaveis.map((n) => n.id)} />
+        }
         apelidos={
           assunto && (
             <ApelidosDoAssunto

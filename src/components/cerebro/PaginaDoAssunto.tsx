@@ -78,6 +78,8 @@ export interface PaginaDoAssuntoProps {
   onAbrirDiario: (dia: string) => void;
   /** Espaço para o componente ApelidosDoAssunto. */
   apelidos?: ReactNode;
+  /** Espaço para a seção "Conceitos deste assunto". */
+  conceitos?: ReactNode;
   /** Estado de erro: detalhe opcional. */
   mensagemErro?: string;
   onTentarDeNovo?: () => void;
@@ -344,6 +346,7 @@ export function PaginaDoAssunto({
   diasDeEstudo,
   onAbrirDiario,
   apelidos,
+  conceitos,
   mensagemErro,
   onTentarDeNovo,
   className,
@@ -613,6 +616,7 @@ export function PaginaDoAssunto({
 
         <aside className="min-w-0 space-y-4">
           <DiasEmQueEstudou dias={diasDeEstudo} onAbrirDiario={onAbrirDiario} />
+          {conceitos}
           {apelidos}
         </aside>
       </div>

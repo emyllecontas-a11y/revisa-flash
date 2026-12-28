@@ -1,8 +1,11 @@
 // Um bloco do diário: salva 0,8 s depois de parar, ao sair do campo e ao desmontar.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Network } from 'lucide-react';
 import { BlocoAnotacao } from './BlocoAnotacao';
 import { BotaoDitado } from '@/components/flashcards/BotaoDitado';
 import type { StudyNote } from '@/services/notas/tipos';
+import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
 
 interface Props {
   nota: StudyNote;
@@ -16,6 +19,7 @@ interface Props {
 }
 
 export function BlocoDoDiario({ nota, focar, aoFocar, salvar, criarDepois, excluir, vinculos, marcadores }: Props) {
+  const desktop = useRecursosDesktop(); // as fichas são só no computador
   const [valor, setValor] = useState(nota.texto);
   const campo = useRef<HTMLTextAreaElement>(null);
   const rascunho = useRef<string | null>(null); // texto ainda não gravado
@@ -59,7 +63,22 @@ export function BlocoDoDiario({ nota, focar, aoFocar, salvar, criarDepois, exclu
   return (
     <BlocoAnotacao
       ref={campo}
-      vinculos={vinculos}
+      vinculos={
+        desktop && valor.trim() ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {vinculos}
+            <Link
+              to={`/cerebro/nota/${nota.id}`}
+              className="inline-flex items-center gap-1 text-xs font-medium text-foreground/55 hover:text-primary"
+            >
+              <Network className="h-3.5 w-3.5" aria-hidden="true" />
+              Conexões
+            </Link>
+          </div>
+        ) : (
+          vinculos
+        )
+      }
       marcadores={marcadores}
       valor={valor}
       onChange={(e) => mudar(e.target.value)}

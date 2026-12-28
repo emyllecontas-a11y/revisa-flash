@@ -14,10 +14,27 @@ async function documentos(userId: string): Promise<any[]> {
   return listas.flat();
 }
 
-export async function apagarNotasLocais(userId: string) {
+// Ainda não sincronizam: ficam fora de TABELAS
+const TABELAS_ZETTEL = ['study_note_analises', 'study_note_links'] as const;
+
+/** Decisões (só ids) ficam no aparelho ao sair, porque ainda não há cópia no servidor. */
+async function apagarZettelLocal(userId: string, incluirDecisoes: boolean) {
+  const { getDb } = await import('@/lib/db');
+  const db: any = await getDb();
+  for (const t of TABELAS_ZETTEL) {
+    for (const doc of await db[t].find({ selector: { user_id: userId } }).exec()) {
+      if (incluirDecisoes || doc.registro !== 'decisao') await doc.remove();
+    }
+  }
+  localStorage.removeItem(`revisaflash_ia_notas_pausa_${userId}`);
+  if (incluirDecisoes) localStorage.removeItem(`revisaflash_ia_notas_${userId}`);
+}
+
+export async function apagarNotasLocais(userId: string, opcoes: { contaExcluida?: boolean } = {}) {
   cancelarSync();
   for (const doc of await documentos(userId)) await doc.remove();
   for (const t of TABELAS) localStorage.removeItem(chaveCursor(t, userId));
+  await apagarZettelLocal(userId, !!opcoes.contaExcluida);
 }
 
 const reais: FontesSaida = {
@@ -47,10 +64,12 @@ export async function prepararSaidaDasNotas(
 export async function exportarNotas(userId: string) {
   const { getDb } = await import('@/lib/db');
   const db: any = await getDb();
-  const [notas, apelidos] = await Promise.all(
-    TABELAS.map(async (t) => (await db[t].find({ selector: { user_id: userId } }).exec()).map((d: any) => d.toJSON())),
+  const [notas, apelidos, analises, links] = await Promise.all(
+    [...TABELAS, ...TABELAS_ZETTEL].map(async (t) =>
+      (await db[t].find({ selector: { user_id: userId } }).exec()).map((d: any) => d.toJSON()),
+    ),
   );
-  return { study_notes: notas, study_note_aliases: apelidos };
+  return { study_notes: notas, study_note_aliases: apelidos, study_note_analises: analises, study_note_links: links };
 }
 
 export async function apagarNotasDoServidor(userId: string): Promise<boolean> {

@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { PainelProvedoresIa } from "@/components/ia/PainelProvedoresIa";
+import { ConsentimentoIa } from "@/components/cerebro/conexoes/ConsentimentoIa";
+import { useRecursosDesktop } from "@/hooks/useRecursosDesktop";
 import { useAppUser } from "@/contexts/UserContext";
 import { useClerk } from "@clerk/react";
 import { getSupabaseWithToken } from "@/lib/supabaseClient";
@@ -35,6 +37,7 @@ const getCardColor = (i: number) => CARD_COLORS[i % CARD_COLORS.length];
 
 export default function ConfigPage() {
   const confirmDialog = useConfirm();
+  const desktop = useRecursosDesktop();
   const [tema, setTema] = useState<"escuro" | "claro">("escuro");
   const { user, isLoaded } = useAppUser();
   const { signOut } = useClerk();
@@ -551,7 +554,7 @@ export default function ConfigPage() {
     setMensagem("");
     try {
       if (await apagarNotasDoServidor(userId)) {
-        await apagarNotasLocais(userId);
+        await apagarNotasLocais(userId, { contaExcluida: true });
       } else {
         const continuar = await confirmDialog({
           title: "Anotações não apagadas",
@@ -1147,6 +1150,12 @@ export default function ConfigPage() {
             </p>
           </div>
         </Section>
+
+        {desktop && user?.id && (
+          <Section id="ia-notas" title="IA nas anotações" color={getCardColor(1)}>
+            <ConsentimentoIa userId={user.id} comApagar />
+          </Section>
+        )}
 
         <Section id="ia-admin" title="Administração de IA" color={getCardColor(6)}>
           <Dialog>
