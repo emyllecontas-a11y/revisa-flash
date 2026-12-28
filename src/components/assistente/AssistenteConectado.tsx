@@ -16,6 +16,7 @@ import { CartaoAnotacaoSalva } from './CartaoAnotacaoSalva';
 import { PerguntaAnotacao } from './PerguntaAnotacao';
 import { ReorganizarDisciplina, type PedidoDeReorganizacao } from './ReorganizarDisciplina';
 import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
+import { SeletorDeVoz } from './SeletorDeVoz';
 
 const CHAVE_AVISO = 'rf_assistente_aviso_voz';
 const CHAVE_MUDO = 'rf_assistente_mudo';
@@ -260,6 +261,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
         navegar(opcao.caminho);
       }}
       mudo={mudo}
+      controleDeVoz={desktop ? <SeletorDeVoz /> : undefined}
       onAlternarSom={() => {
         mudoRef.current = !mudo;
         setMudo(!mudo);

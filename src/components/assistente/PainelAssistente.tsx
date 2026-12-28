@@ -40,6 +40,8 @@ export interface PainelAssistenteProps {
   onOpcao: (id: string) => void;
   mudo: boolean;
   onAlternarSom: () => void;
+  /** Escolha da voz, abaixo do campo de texto. */
+  controleDeVoz?: React.ReactNode;
   estado: EstadoAssistente;
   transcricao: string;
   resposta: string;
@@ -67,6 +69,7 @@ export function PainelAssistente({
   onOpcao,
   mudo,
   onAlternarSom,
+  controleDeVoz,
   estado,
   transcricao,
   resposta,
@@ -381,6 +384,7 @@ export function PainelAssistente({
             )}
           </button>
         </div>
+        {controleDeVoz}
       </form>
     </aside>
   );

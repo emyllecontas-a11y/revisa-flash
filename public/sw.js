@@ -1,5 +1,5 @@
 // public/sw.js
-const CACHE_NAME = 'una-vox-v2';
+const CACHE_NAME = 'una-vox-v3';
 console.log('[SW] Cache version:', CACHE_NAME);
 const STATIC_ASSETS = [
   '/',
@@ -93,15 +93,21 @@ async function networkFirst(request) {
 
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
+  const url = new URL(request.url);
+  const imutavel = url.origin === self.location.origin && url.pathname.startsWith('/assets/');
+  // Arquivo que não existe mais volta como a página (HTML): isso nunca pode ser guardado nem usado
+  const paginaNoLugarDoArquivo = (r) => imutavel && (r.headers.get('content-type') || '').includes('text/html');
+
+  let cached = await cache.match(request);
+  if (cached && paginaNoLugarDoArquivo(cached)) {
+    await cache.delete(request);
+    cached = undefined;
+  }
 
   if (cached) {
     // Arquivos de /assets/ têm hash no nome: se o conteúdo muda, o NOME muda.
     // Logo, o que está em cache nunca fica desatualizado e não precisa ser
     // baixado de novo (antes, todo F5 rebaixava o app inteiro em segundo plano).
-    const url = new URL(request.url);
-    const imutavel = url.origin === self.location.origin && url.pathname.startsWith('/assets/');
-
     // Demais arquivos: revalida em segundo plano, sem travar a resposta.
     if (!imutavel) {
       fetch(request)
@@ -115,6 +121,7 @@ async function cacheFirst(request) {
 
   try {
     const response = await fetch(request);
+    if (response && paginaNoLugarDoArquivo(response)) return new Response('', { status: 404 });
     if (response && response.ok) await cache.put(request, response.clone());
     return response;
   } catch (err) {

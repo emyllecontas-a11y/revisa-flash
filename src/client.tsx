@@ -278,6 +278,21 @@ function AppWithAuth() {
   );
 }
 
+// Depois de uma publicação, a aba antiga pede arquivos que não existem mais: recarrega sozinha.
+// No máximo uma vez por minuto, para nunca ficar recarregando sem parar.
+window.addEventListener('vite:preloadError', (evento) => {
+  if (!navigator.onLine) return;
+  try {
+    const ultima = Number(sessionStorage.getItem('rf_recarregou') ?? 0);
+    if (Date.now() - ultima < 60_000) return;
+    sessionStorage.setItem('rf_recarregou', String(Date.now()));
+  } catch {
+    return;
+  }
+  evento.preventDefault();
+  window.location.reload();
+});
+
 if ('serviceWorker' in navigator) {
   const registerSW = async () => {
     try {
