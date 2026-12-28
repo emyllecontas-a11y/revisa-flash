@@ -19,7 +19,7 @@ export async function observarDia(userId: string, dia: string, aoMudar: (notas: 
   return () => sub.unsubscribe();
 }
 
-export type ConteudoInicial = Partial<Pick<StudyNote, 'texto' | 'texto_ditado' | 'origem'>>;
+export type ConteudoInicial = Partial<Pick<StudyNote, 'texto' | 'texto_ditado' | 'origem' | 'marcadores'>>;
 
 /** Ordem para um bloco novo, no fim do dia. */
 export async function proximaOrdem(userId: string, dia: string): Promise<number> {

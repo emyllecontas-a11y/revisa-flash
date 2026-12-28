@@ -30,6 +30,10 @@ import { CriarFlashcardAulaModal } from "../CriarFlashcardAulaModal";
 import { aulaEhNova, useAulasData } from "./AulasDataContext";
 import { AulasRedesignStyles } from "./AulasRedesignStyles";
 import { localizarAula, resumirTopicos } from "./topicosUtils";
+import { useAppUser } from "@/contexts/UserContext";
+import { useRecursosDesktop } from "@/hooks/useRecursosDesktop";
+import { BotaoModoAula } from "../aulas/modo-aula/BotaoModoAula";
+import { ModoAulaConectado } from "../aulas/modo-aula/ModoAulaConectado";
 
 const CHAVE_TEATRO = "revisaflash_aula_modo_teatro";
 
@@ -72,6 +76,10 @@ export function AulaDetalhe() {
   );
 
   const [flashcardAberto, setFlashcardAberto] = useState(false);
+  const { user } = useAppUser();
+  const desktop = useRecursosDesktop();
+  const [modoAulaAberto, setModoAulaAberto] = useState(false);
+  const painelModoAula = desktop && modoAulaAberto && Boolean(user?.id);
   const [offlineSource, setOfflineSource] = useState<{ aulaId: string; url: string | null } | null>(null);
   const materiaisRef = useRef<HTMLDivElement>(null);
   const playerBlocoRef = useRef<HTMLDivElement>(null);
@@ -323,16 +331,16 @@ export function AulaDetalhe() {
           ))}
         </div>
 
-        <div className={`mt-5 grid gap-5 sm:mt-6 sm:gap-6 ${teatro ? "" : "lg:grid-cols-[1fr_340px]"}`}>
+        <div className={`mt-5 grid gap-5 sm:mt-6 sm:gap-6 ${painelModoAula ? "grid-cols-[minmax(0,1fr)_360px]" : teatro ? "" : "lg:grid-cols-[1fr_340px]"}`}>
           <div
             ref={playerBlocoRef}
             // No modo teatro o player vira uma faixa preta de ponta a ponta do cartão
-            className={`min-w-0 scroll-mt-20 ${teatro ? "-mx-4 bg-black sm:-mx-6" : ""}`}
+            className={`min-w-0 scroll-mt-20 ${teatro && !painelModoAula ? "-mx-4 bg-black sm:-mx-6" : ""}`}
           >
             {offlineSource?.aulaId !== aula.id ? (
               <div
                 className="rfx-player relative mx-auto flex aspect-video w-full items-center justify-center"
-                style={teatro ? { width: "min(100%, calc((100dvh - 7rem) * 16 / 9))" } : undefined}
+                style={teatro && !painelModoAula ? { width: "min(100%, calc((100dvh - 7rem) * 16 / 9))" } : undefined}
                 aria-live="polite"
               >
                 <div className="flex flex-col items-center gap-3 text-foreground">
@@ -352,12 +360,30 @@ export function AulaDetalhe() {
                 autoPlay={tocarAutomatico}
                 offlineObjectUrl={offlineSource.url}
                 isOnline={isOnline}
-                teatro={teatro}
+                teatro={teatro && !painelModoAula}
                 onAlternarTeatro={alternarTeatro}
+              />
+            )}
+            {user?.id && (
+              <BotaoModoAula
+                className="mt-3"
+                aberto={painelModoAula}
+                onClick={() => setModoAulaAberto((a) => !a)}
               />
             )}
           </div>
 
+          {painelModoAula && user?.id ? (
+            <ModoAulaConectado
+              // Trocar de aula desliga o microfone e mostra as anotações da nova
+              key={aula.id}
+              userId={user.id}
+              aulaId={aula.id}
+              titulo={aula.titulo}
+              pistas={{ disciplinaNome: disciplina.nome, topicoNome: aula.assunto, subtopicoNome: aula.subassunto }}
+              onFechar={() => setModoAulaAberto(false)}
+            />
+          ) : (
           <aside className={teatro ? "lg:max-w-xl" : undefined}>
             <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-semibold text-foreground">
               <Video className="h-5 w-5 text-primary" /> Vídeo<sup className="text-xs text-muted-foreground">1</sup>
@@ -455,6 +481,7 @@ export function AulaDetalhe() {
               </button>
             </div>
           </aside>
+          )}
         </div>
 
         <div ref={materiaisRef} className="mt-6 scroll-mt-20">

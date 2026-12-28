@@ -39,6 +39,7 @@ export async function salvarAnotacao(
   bruto: string,
   origem: OrigemAnotacao,
   capturarContexto: (dicionario: Assunto[]) => Promise<ContextoResolvido | null>,
+  marcadores: string[] = [],
 ) {
   const texto = prepararTexto(bruto, origem);
   if (!texto) throw new Error('Anotação vazia');
@@ -47,6 +48,7 @@ export async function salvarAnotacao(
     texto,
     origem,
     texto_ditado: origem === 'voz' ? bruto : null,
+    marcadores,
   });
   try {
     const dicionario = await carregarDicionario(userId);

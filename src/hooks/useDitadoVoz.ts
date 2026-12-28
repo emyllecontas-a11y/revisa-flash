@@ -77,6 +77,8 @@ interface OpcoesDitado {
   modo?: "continuo" | "comando";
   /** Processa a voz no próprio computador (Chrome com o pacote instalado). */
   local?: boolean;
+  /** Continua ouvindo mesmo em silêncio longo, até a pessoa parar. */
+  semLimiteDeSilencio?: boolean;
 }
 
 /** Quantas sessões seguidas sem fala (cerca de 5-8 s cada) até o ditado desistir sozinho. */
@@ -84,7 +86,7 @@ const MAX_SESSOES_SEM_FALA = 5;
 /** Espera curta antes de reabrir a escuta quando o navegador a encerra sozinho. */
 const REINICIO_MS = 30;
 
-export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR", modo = "continuo", local = false }: OpcoesDitado) {
+export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR", modo = "continuo", local = false, semLimiteDeSilencio = false }: OpcoesDitado) {
   const [ouvindo, setOuvindo] = useState(false);
   const [suportado, setSuportado] = useState(false);
 
@@ -217,7 +219,7 @@ export function useDitadoVoz({ onTexto, onErro, onFim, idioma = "pt-BR", modo = 
           durou < 700 && !teveResultado && !erroDeRedeNaSessao ? falhasRapidasRef.current + 1 : 0;
 
         // Muito tempo em silêncio (várias sessões seguidas sem fala): encerra de vez.
-        if (semFalaSeguidasRef.current >= MAX_SESSOES_SEM_FALA) {
+        if (!semLimiteDeSilencio && semFalaSeguidasRef.current >= MAX_SESSOES_SEM_FALA) {
           querOuvirRef.current = false;
           liberarDitadoAtivo(abortar);
           setOuvindo(false);
