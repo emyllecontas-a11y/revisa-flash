@@ -14,6 +14,7 @@ import { mensagemConteudo } from "@/utils/avisoConteudo";
 import { localDateStr } from "@/utils/date";
 import { aulasDoDia, revisoesConcluidasNoDia } from "@/services/resumoDoDiaService";
 import type { StudyPlanEvent } from "@/types/study-plan";
+import { BotaoReagendar, PainelReagendar } from "@/components/ReagendarConteudo";
 
 interface Props<T> {
   userId: string | null;
@@ -31,9 +32,11 @@ const titulo = "mb-2 mt-4 text-xs font-semibold text-foreground/60";
 export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onMudou, onGerenciar }: Props<T>) {
   const toast = useToast();
   const hojeStr = localDateStr();
-  const { weekSchedule, atrasadas: conteudos } = useWeekSchedule(userId, segundaDe(new Date()));
+  const { weekSchedule, atrasadas: conteudos, datasPara } = useWeekSchedule(userId, segundaDe(new Date()));
   const { perguntar, dialogo } = useDataEstudo();
   const [salvando, setSalvando] = useState(false);
+  // Reagendar (só no computador): nada é salvo antes de "Confirmar"
+  const [reagendando, setReagendando] = useState<string | null>(null);
   const [limite, setLimite] = useState(lerLimite);
   // "?foco=atrasados": rola até os atrasados quando eles carregam
   const [params] = useSearchParams();
@@ -158,8 +161,11 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
         <>
           <p data-atrasados className={titulo}>Conteúdos atrasados ({conteudos.length})</p>
           <ul className="max-h-80 space-y-2 overflow-y-auto">
-            {conteudos.map((e) => (
-              <li key={`${e.sourceType}-${e.sourceId}-${e.date}`} className="rounded-xl bg-background/40 p-3">
+            {conteudos.map((e) => {
+              const chave = `${e.sourceType}-${e.sourceId}-${e.date}`;
+              const painelId = `reagendar-${chave}`;
+              return (
+              <li key={chave} className="rounded-xl bg-background/40 p-3">
                 <p className="truncate text-sm font-medium">{e.taskName}</p>
                 <p className="truncate text-[11px] text-foreground/50">
                   {(e.originalDate ?? e.date).split("-").reverse().join("/")}
@@ -168,9 +174,33 @@ export function OQueFazerHoje<T>({ userId, atrasadas, deHoje, renderRevisao, onM
                 <div className="mt-2 flex gap-2">
                   <button type="button" disabled={salvando} onClick={() => passar(e)} className={botao}>Passar para hoje</button>
                   <button type="button" disabled={salvando} onClick={() => alternar(e)} className={botao}>Já estudei</button>
+                  {desktop && (
+                    <BotaoReagendar
+                      aberto={reagendando === chave}
+                      painelId={painelId}
+                      disabled={salvando}
+                      onClick={() => setReagendando(reagendando === chave ? null : chave)}
+                    />
+                  )}
                 </div>
+                {desktop && reagendando === chave && (
+                  <PainelReagendar
+                    id={painelId}
+                    datas={datasPara(e)}
+                    salvando={salvando}
+                    onConfirmar={async ({ data, horario, fim }) => {
+                      await executar(async () => {
+                        await studyPlanService.moverParaData(userId!, e, data, { startTime: horario, endTime: fim });
+                        return `Atividade reagendada para ${data.split("-").reverse().join("/")} às ${horario}`;
+                      });
+                      setReagendando(null);
+                    }}
+                    onCancelar={() => setReagendando(null)}
+                  />
+                )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         </>
       )}

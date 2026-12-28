@@ -1396,37 +1396,49 @@ export async function setOccurrenceStatus(
 }
 
 /**
- * Passa uma atividade atrasada para hoje: cria um evento avulso de hoje e tira a do dia antigo.
+ * Muda uma atividade atrasada de dia: cria um evento avulso no novo dia e tira a do dia antigo.
  */
-export async function passarParaHoje(userId: string, event: StudyPlanEvent): Promise<void> {
+export async function moverParaData(
+  userId: string,
+  event: StudyPlanEvent,
+  data: string,
+  horario: { startTime: string; endTime: string } = event,
+): Promise<void> {
+  const { startTime, endTime } = horario;
   const db = await getDb();
-  const hoje = new Date();
-  const hojeStr = localDateStr(hoje);
-  const segunda = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - ((hoje.getDay() + 6) % 7));
+  const [ano, mes, dia] = data.split('-').map(Number);
+  const novoDia = new Date(ano, mes - 1, dia);
+  const segunda = new Date(ano, mes - 1, dia - ((novoDia.getDay() + 6) % 7));
   const anterior = await db.study_occurrences.findOne({
     selector: { user_id: userId, source_type: event.sourceType, source_id: event.sourceId, occurrence_date: event.date },
   }).exec();
 
   const extra = await createStudyExtraEvent({
     task_id: event.taskId,
-    weekdays: [hoje.getDay() as Weekday],
-    start_time: event.startTime,
-    end_time: event.endTime,
+    weekdays: [novoDia.getDay() as Weekday],
+    start_time: startTime,
+    end_time: endTime,
     week_starts: [localDateStr(segunda)],
   });
   await upsertOccurrenceOverride(
     userId,
     {
       ...event,
+      startTime,
+      endTime,
       sourceType: 'extra',
       sourceId: extra.id,
-      date: hojeStr,
+      date: data,
       status: 'pending',
       theme: marcarMovida(event.originalDate ?? event.date),
     },
     anterior?.get('override_theme') ? { override_theme: anterior.get('override_theme') } : {},
   );
   await upsertOccurrenceOverride(userId, event, { is_deleted: true });
+}
+
+export async function passarParaHoje(userId: string, event: StudyPlanEvent): Promise<void> {
+  await moverParaData(userId, event, localDateStr(new Date()));
 }
 
 /**
@@ -2071,6 +2083,7 @@ export const studyPlanService = {
   upsertOccurrenceOverride,
   setOccurrenceStatus,
   passarParaHoje,
+  moverParaData,
   deleteOccurrenceInstance,
   resetOccurrenceOverride,
 

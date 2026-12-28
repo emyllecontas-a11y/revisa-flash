@@ -9,6 +9,8 @@ import {
   subscribeStudyPlanPauses,
 } from "@/services/studyPlanService";
 import { listarAtrasadas } from "@/utils/atividadeAtrasada";
+import { sugerirDatas } from "@/utils/datasTranquilas";
+import type { StudyPlanEvent } from "@/types/study-plan";
 import { generateWeekSchedule, type GenerateWeekScheduleInput, type WeekSchedule } from "@/utils/generateWeekSchedule";
 import type {
   StudyWeeklyBlock,
@@ -181,5 +183,17 @@ export function useWeekSchedule(userId: string | null, weekStart: string) {
     );
   }, [userId, isLoading, blocks, extras, timelines, tasks, occurrences, pauses, topics, lessons, planStart]);
 
-  return { weekSchedule, isLoading, reload, planStart, atrasadas };
+  const datasPara = useCallback(
+    (atividade: StudyPlanEvent) => {
+      if (!userId || isLoading) return [];
+      const topicsMap = new Map(topics.map((t) => [t.id, t.name]));
+      return sugerirDatas(
+        { blocks, extras, timelines, tasks, occurrences, pauses, topics: topicsMap, lessons },
+        atividade,
+      );
+    },
+    [userId, isLoading, blocks, extras, timelines, tasks, occurrences, pauses, topics, lessons],
+  );
+
+  return { weekSchedule, isLoading, reload, planStart, atrasadas, datasPara };
 }
