@@ -430,7 +430,7 @@ export function CompartilhadosConteudo() {
             nomeOriginal: t.nome,
             arquivoIds: [a.id],
             topicoDestinoId: destino.topicoId ?? null,
-            nomeNovoTopico: destino.novoTopicoNome,
+            nomeNovoTopico: destino.nomeNovoTopico,
           }],
           (info) => setProgressoCopia(info)
         );

@@ -1,5 +1,7 @@
 import { useState, useEffect, FormEvent } from "react";
-import { useSignIn, useUser } from "@clerk/react";
+import { useUser } from "@clerk/react";
+// Comandos clássicos do Clerk (isLoaded, create, setActive): no pacote 6 eles ficam em "legacy"
+import { useSignIn } from "@clerk/react/legacy";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { useAppUser } from "@/contexts/UserContext";
 import { UnaVoxLogo } from "@/components/UnaVoxLogo";
@@ -72,12 +74,12 @@ export default function LoginPage() {
   // Estados para segundo fator (Device Trust / MFA)
   const [step, setStep] = useState<"password" | "second_factor">("password");
   const [secondFactorCode, setSecondFactorCode] = useState("");
-  const [secondFactorStrategy, setSecondFactorStrategy] = useState<"email_code">("email_code");
+  const [secondFactorStrategy, setSecondFactorStrategy] = useState<"email_code" | "phone_code" | "totp">("email_code");
   const [codeSent, setCodeSent] = useState(false);
   const [secondFactorLoading, setSecondFactorLoading] = useState(false);
 
   const handleGoogleLogin = async () => {
-    if (!isLoaded || !signIn) return;
+    if (!clerkIsLoaded || !signIn) return;
     setError(null);
     setGoogleLoading(true);
     try {
@@ -95,7 +97,7 @@ export default function LoginPage() {
   // Handler para o primeiro fator (senha)
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isLoaded || !signIn) return;
+    if (!clerkIsLoaded || !signIn) return;
     setError(null);
 
     if (!email.trim() || !password) {
@@ -111,61 +113,29 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      // Clerk v6 headless flow:
-      // 1. create({ identifier }) — inicia o sign-in
-      // 2. selectFirstFactor('password') — seleciona password como fator
-      // 3. password({ password }) — verifica a senha
-      // 4. Se status === 'complete', finalize() cria a sessão
-      // 5. Se status === 'needs_client_trust' ou 'needs_second_factor', preparar segundo fator
-      await signIn.create({
-        identifier: email.trim(),
-      });
+      const tentativa = await signIn.create({ identifier: email.trim(), password });
 
-      await signIn.selectFirstFactor("password");
-
-      await signIn.password({
-        password,
-      });
-
-      // Se status for 'complete', finaliza direto
-      if (signIn?.status === "complete") {
-        const finalizeResult = await signIn.finalize();
-        if (finalizeResult.status === "complete") {
-          await setActive({ session: finalizeResult.createdSessionId });
-          navigate(redirectParam, { replace: true });
-          return;
-        }
+      if (tentativa.status === "complete") {
+        await setActive({ session: tentativa.createdSessionId });
+        navigate(redirectParam, { replace: true });
+        return;
       }
 
-      // Status 'needs_client_trust' = Device Trust (dispositivo novo/desconhecido)
-      // Status 'needs_second_factor' = MFA do usuário (2FA habilitado)
-      // Ambos exigem segundo fator. O Clerk v6 expõe supportedSecondFactors no secondFactorVerification.
-      if (signIn?.status === "needs_client_trust" || signIn?.status === "needs_second_factor") {
-        // Verifica quais fatores de segundo fator estão disponíveis
-        const supportedFactors = signIn?.secondFactorVerification?.supportedSecondFactors || [];
-
-        // Preferir email_code se disponível (Device Trust usa email_code por padrão)
-        const hasEmailCode = supportedFactors.includes("email_code");
-        const hasPhoneCode = supportedFactors.includes("phone_code");
-        const hasAuthenticator = supportedFactors.includes("totp");
-
-        let chosenStrategy: "email_code" | "phone_code" | "totp" = "email_code";
-        if (hasEmailCode) chosenStrategy = "email_code";
-        else if (hasPhoneCode) chosenStrategy = "phone_code";
-        else if (hasAuthenticator) chosenStrategy = "totp";
-
-        setSecondFactorStrategy(chosenStrategy);
-
-        // Prepara o segundo fator (envia o código)
-        await signIn.prepareSecondFactor({ strategy: chosenStrategy });
-
+      // Aparelho novo (needs_client_trust) ou verificação em duas etapas: pede um código
+      const estado = tentativa.status as string;
+      if (estado === "needs_client_trust" || estado === "needs_second_factor") {
+        const fatores = (tentativa.supportedSecondFactors ?? []).map((f) => f.strategy as string);
+        const estrategia = (["email_code", "phone_code", "totp"] as const).find((f) => fatores.includes(f)) ?? "email_code";
+        setSecondFactorStrategy(estrategia);
+        // Aplicativo autenticador não envia código
+        if (estrategia !== "totp") await signIn.prepareSecondFactor({ strategy: estrategia });
         setCodeSent(true);
         setStep("second_factor");
         return;
       }
 
       // Outros status não-completos
-      setError(`Não foi possível concluir o login (Status: ${signIn?.status || "desconhecido"}).`);
+      setError(`Não foi possível concluir o login (Status: ${tentativa.status || "desconhecido"}).`);
     } catch (err: any) {
       // Tratamento específico: "You're already signed in" — usuário já tem sessão ativa
       const clerkErrors = err?.errors;
@@ -215,7 +185,7 @@ export default function LoginPage() {
   // Handler para o segundo fator (código por e-mail/telefone/TOTP)
   const handleSecondFactorSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!isLoaded || !signIn) return;
+    if (!clerkIsLoaded || !signIn) return;
     setError(null);
 
     if (!secondFactorCode.trim()) {
@@ -225,44 +195,20 @@ export default function LoginPage() {
 
     setSecondFactorLoading(true);
     try {
-      await signIn.attemptSecondFactor({
+      // Código errado ou vencido cai no catch abaixo
+      const tentativa = await signIn.attemptSecondFactor({
         strategy: secondFactorStrategy,
         code: secondFactorCode.trim(),
       });
 
-      // Se o segundo fator foi verificado com sucesso, finaliza a sessão
-      if (signIn?.status === "complete") {
-        const finalizeResult = await signIn.finalize();
-        if (finalizeResult.status === "complete") {
-          await setActive({ session: finalizeResult.createdSessionId });
-          navigate(redirectParam, { replace: true });
-          return;
-        }
-      }
-
-      // Se ainda precisa de segundo fator (ex: código errado, expirou, ou precisa de outro fator)
-      if (signIn?.status === "needs_second_factor" || signIn?.status === "needs_client_trust") {
-        // Verifica se houve erro específico no segundo fator
-        const secondFactorError = signIn?.secondFactorVerification?.error;
-        if (secondFactorError) {
-          if (
-            secondFactorError.code === "form_code_incorrect" ||
-            secondFactorError.code === "form_code_expired"
-          ) {
-            setError("Código incorreto ou expirado. Tente novamente.");
-            setSecondFactorCode("");
-            setSecondFactorLoading(false);
-            return;
-          }
-        }
-
-        setError("Não foi possível verificar o código. Tente novamente.");
-        setSecondFactorCode("");
+      if (tentativa.status === "complete") {
+        await setActive({ session: tentativa.createdSessionId });
+        navigate(redirectParam, { replace: true });
         return;
       }
 
-      // Outros status não-completos
-      setError(`Não foi possível concluir o login (Status: ${signIn?.status || "desconhecido"}).`);
+      setError("Não foi possível verificar o código. Tente novamente.");
+      setSecondFactorCode("");
     } catch (err: any) {
       const clerkError = err?.errors?.[0];
       const errorCode = clerkError?.code;
@@ -288,11 +234,11 @@ export default function LoginPage() {
 
   // Reenviar código do segundo fator
   const handleResendCode = async () => {
-    if (!isLoaded || !signIn) return;
+    if (!clerkIsLoaded || !signIn) return;
     setError(null);
     setSecondFactorLoading(true);
     try {
-      await signIn.prepareSecondFactor({ strategy: secondFactorStrategy });
+      if (secondFactorStrategy !== "totp") await signIn.prepareSecondFactor({ strategy: secondFactorStrategy });
       setCodeSent(true);
       setError(null);
     } catch (err: any) {

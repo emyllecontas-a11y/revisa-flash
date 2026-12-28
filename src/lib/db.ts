@@ -1,3 +1,4 @@
+import { buscarTudo } from './buscarTudo';
 import { studyNoteSchema, studyNoteAliasSchema } from '@/services/notas/esquemas';
 // src/lib/db.ts
 import { createRxDatabase, RxDatabase } from 'rxdb';
@@ -1633,11 +1634,11 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
         if (rpcError) { console.error(`❌ RPC user_settings:`, rpcError); houveErro = true; return; }
         supabaseData = data || [];
       } else if (name === 'decks') {
-        const { data, error: queryError } = await supabaseClient
+        const { data, error: queryError } = await buscarTudo(() => supabaseClient
           .from('decks')
           .select('*')
           .or(`user_id.eq.${userIdStr},shared_with.cs.{${userIdStr}}`)
-          .gte('updated_at', pullFrom);
+          .gte('updated_at', pullFrom));
         if (queryError) { console.error(`❌ Pull ${name}:`, queryError); houveErro = true; return; }
         supabaseData = data || [];
       } else if (name === 'listas_questoes') {
@@ -1655,20 +1656,20 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
           };
           const chunks = chunkArray(listaIds, 100);
           for (const chunk of chunks) {
-            const { data, error: queryError } = await supabaseClient
+            const { data, error: queryError } = await buscarTudo(() => supabaseClient
               .from('listas_questoes')
               .select('*')
-              .in('lista_id', chunk);
+              .in('lista_id', chunk));
             if (queryError) { console.error(`❌ Pull ${name} (chunk):`, queryError); houveErro = true; continue; }
             if (data) supabaseData.push(...data);
           }
         }
       } else {
-        const { data, error: queryError } = await supabaseClient
+        const { data, error: queryError } = await buscarTudo(() => supabaseClient
           .from(name)
           .select('*')
           .eq('user_id', userIdStr)
-          .gte('updated_at', pullFrom);
+          .gte('updated_at', pullFrom));
         if (queryError) { console.error(`❌ Pull ${name}:`, queryError); houveErro = true; return; }
         supabaseData = data || [];
       }
@@ -1750,11 +1751,11 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       const collection = database.collections.files;
       if (collection) {
         const pullFrom = emptyCollections.has('files') ? '1970-01-01T00:00:00Z' : lastSyncGlobal;
-        const { data, error } = await supabaseClient
+        const { data, error } = await buscarTudo(() => supabaseClient
           .from('files')
           .select('*')
           .eq('user_id', userIdStr)
-          .gte('created_at', pullFrom);
+          .gte('created_at', pullFrom));
         if (error) {
           console.error('❌ Pull files:', error);
           houveErro = true;
@@ -1853,10 +1854,10 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
 
     {
       const collection = database.collections.resultados_lista;
-      const { data, error } = await supabaseClient
+      const { data, error } = await buscarTudo(() => supabaseClient
         .from('resultados_lista')
         .select('*')
-        .eq('user_id', userIdStr);
+        .eq('user_id', userIdStr));
       if (error) { console.error('❌ Pull resultados_lista:', error); houveErro = true; }
       else if (data) {
         let atualizados = 0;
@@ -1888,10 +1889,10 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
 
     {
       const collection = database.collections.resultados_simulado;
-      const { data, error } = await supabaseClient
+      const { data, error } = await buscarTudo(() => supabaseClient
         .from('resultados_simulado')
         .select('*')
-        .eq('user_id', userIdStr);
+        .eq('user_id', userIdStr));
       if (error) { console.error('❌ Pull resultados_simulado:', error); houveErro = true; }
       else if (data) {
         let atualizados = 0;
@@ -1937,10 +1938,10 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
         };
         const chunks = chunkArray(cadernoIds, 100);
         for (const chunk of chunks) {
-          const { data, error } = await supabaseClient
+          const { data, error } = await buscarTudo(() => supabaseClient
             .from('caderno_questoes')
             .select('*')
-            .in('caderno_id', chunk);
+            .in('caderno_id', chunk));
           if (error) { console.error('❌ Pull caderno_questoes (chunk):', error); houveErro = true; continue; }
           if (!data) continue;
           for (const doc of data) {
@@ -1980,10 +1981,10 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
         };
         const chunks = chunkArray(listaIds, 100);
         for (const chunk of chunks) {
-          const { data, error } = await supabaseClient
+          const { data, error } = await buscarTudo(() => supabaseClient
             .from('listas_questoes')
             .select('*')
-            .in('lista_id', chunk);
+            .in('lista_id', chunk));
           if (error) { console.error('❌ Pull listas_questoes (chunk):', error); houveErro = true; continue; }
           if (!data) continue;
           for (const doc of data) {
@@ -2067,12 +2068,12 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       };
       const simuladosCollection = database.collections.simulados;
       const pullFrom = emptyCollections.has('simulados') ? '1970-01-01T00:00:00Z' : lastSyncGlobal;
-      const { data: simData, error: simErr } = await supabaseClient
+      const { data: simData, error: simErr } = await buscarTudo(() => supabaseClient
         .from('simulados')
         .select('*')
         .eq('created_by', userIdStr)
         .eq('isdeleted', false)
-        .gte('updated_at', pullFrom);
+        .gte('updated_at', pullFrom));
       if (!simErr && simData) {
         for (const doc of simData) {
           const existing = await simuladosCollection.findOne({ selector: { id: doc.id } }).exec();
@@ -2095,11 +2096,11 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       if (simIds.length > 0) {
         const simIdChunks = chunkArray(simIds, 100);
         for (const chunk of simIdChunks) {
-          const { data: qData, error: qErr } = await supabaseClient
+          const { data: qData, error: qErr } = await buscarTudo(() => supabaseClient
             .from('questoes')
             .select('*')
             .in('simulado_id', chunk)
-            .eq('isdeleted', false);
+            .eq('isdeleted', false));
           if (qErr) { console.error('❌ Pull questoes (chunk):', qErr); houveErro = true; continue; }
           if (!qData) continue;
           for (const doc of qData) {
@@ -2114,11 +2115,11 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
         if (qIds.length > 0) {
           const qIdChunks = chunkArray(qIds, 100);
           for (const chunk of qIdChunks) {
-            const { data: aData, error: aErr } = await supabaseClient
+            const { data: aData, error: aErr } = await buscarTudo(() => supabaseClient
               .from('alternativas')
               .select('*')
               .in('questao_id', chunk)
-              .eq('isdeleted', false);
+              .eq('isdeleted', false));
             if (aErr) { console.error('❌ Pull alternativas (chunk):', aErr); houveErro = true; continue; }
             if (!aData) continue;
             for (const doc of aData) {
@@ -2156,11 +2157,11 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       if (deckIds.length > 0) {
         const sessionsPullFrom = emptyCollections.has('study_sessions')
           ? '1970-01-01T00:00:00Z' : lastSyncGlobal;
-        const { data: sessionsData, error } = await supabaseClient
+        const { data: sessionsData, error } = await buscarTudo(() => supabaseClient
           .from('study_sessions')
           .select('*')
           .in('deckId', deckIds)
-          .gte('updated_at', sessionsPullFrom);
+          .gte('updated_at', sessionsPullFrom));
         if (error) { console.error('❌ Pull study_sessions:', error); houveErro = true; }
         else if (sessionsData && sessionsData.length > 0) {
           const collection = database.collections.study_sessions;
