@@ -5,6 +5,7 @@ import { Plus } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { ApelidosDoAssunto } from '@/components/cerebro/ApelidosDoAssunto';
 import { PaginaDoAssunto, type SecaoDoAssunto, type StatusDoAssunto } from '@/components/cerebro/PaginaDoAssunto';
+import { PerguntarIaConectado } from '@/components/cerebro/PerguntarIaConectado';
 import { useNotasDoDia } from '@/components/cerebro/useNotasDoDia';
 import { Button } from '@/components/ui/button';
 import { useAppUser } from '@/contexts/UserContext';
@@ -163,14 +164,21 @@ function Assunto_({ userId, tipo, id }: { userId: string; tipo: Tipo; id: string
         }
         novaAnotacao={
           assunto && (
-            <Button
-              type="button"
-              onClick={() => void notas.criar()}
-              className="rounded-xl font-semibold shadow-none"
-            >
-              <Plus aria-hidden="true" />
-              Anotar neste assunto
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                onClick={() => void notas.criar()}
+                className="rounded-xl font-semibold shadow-none"
+              >
+                <Plus aria-hidden="true" />
+                Anotar neste assunto
+              </Button>
+              <PerguntarIaConectado
+                nomeDoAssunto={assunto.nome}
+                notas={contaveis}
+                carregando={notas.carregando}
+              />
+            </div>
           )
         }
         duvidas={aba(abas.duvidas)}
