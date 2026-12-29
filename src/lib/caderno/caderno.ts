@@ -7,6 +7,7 @@ const CARACTERES_POR_LOTE = 8000;
 const CARACTERES_POR_PEDACO = 1400;
 
 export interface Pedaco {
+  id: string;
   numero: number;
   dia: string;
   texto: string;
@@ -52,7 +53,7 @@ export function montarLotes(notas: StudyNote[]) {
         atual = [];
         total = 0;
       }
-      atual.push({ numero: atual.length + 1, dia: n.dia, texto });
+      atual.push({ id: n.id, numero: atual.length + 1, dia: n.dia, texto });
       total += texto.length;
     }
   }
@@ -103,3 +104,12 @@ export function numerosNaoAnotados(caderno: string, notas: StudyNote[]): string[
   const semNumeracao = caderno.replace(/^(\s*(?:#+\s*)?)\d+[.)]\s+/gm, '$1');
   return [...new Set(numeros(semNumeracao).filter((n) => !anotados.has(n)))];
 }
+
+const marcaDaNota = (n: StudyNote) => assinaturaDasNotas([n]);
+
+/** Anotações que ainda não entraram no caderno, ou que mudaram depois. */
+export const notasNovas = (notas: StudyNote[], incluidas: Record<string, string>) =>
+  validas(notas).filter((n) => incluidas[n.id] !== marcaDaNota(n));
+
+export const marcarIncluidas = (notas: StudyNote[]): Record<string, string> =>
+  Object.fromEntries(validas(notas).map((n) => [n.id, marcaDaNota(n)]));

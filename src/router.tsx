@@ -168,6 +168,10 @@ export const router = createBrowserRouter([
         lazy: protegida(() => import("./routes/configuracoes")),
       },
       {
+        path: "/caderno/:tipo/:id",
+        lazy: protegida(() => import("./routes/caderno")),
+      },
+      {
         path: "/cerebro",
         lazy: protegida(() => import("./routes/cerebro")),
       },
