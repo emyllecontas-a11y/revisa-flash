@@ -7,9 +7,13 @@ import { useToast } from '@/hooks/useToast';
 import { mensagemErroDitado } from '@/lib/ditadoVoz';
 import { marcaDaAula, trechoNovo } from '@/lib/modoAula/trechoNovo';
 import { resolverContexto, type PistasDeContexto } from '@/lib/notas/reconhecerAssuntos';
+import { montarContextoDaTela } from '@/services/assistente/contextoDaTela';
+import { lerAceiteVoz } from '@/services/assistente/entenderComContexto';
+import { criarEsperaDePausa, interpretarNaAula } from '@/services/assistente/modoAssistenteAula';
 import { pontuarAnotacao, salvarAnotacao } from '@/services/notas/anotarPorVoz';
 import { alterarNota, observarNotas } from '@/services/notas/notasRepositorio';
 import type { StudyNote } from '@/services/notas/tipos';
+import { CartaoAssistenteAula, type CartaoDaAula } from './CartaoAssistenteAula';
 import { PainelModoAula, type SituacaoModoAula } from './PainelModoAula';
 
 const CHAVE_AVISO_IA = 'rf_assistente_aviso_ia';
@@ -68,13 +72,63 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
   const salvarRef = useRef(salvar);
   salvarRef.current = salvar;
 
+  // Assistente na aula: cada pausa longa vira um pedido. Nada dele é gravado sem clique,
+  // e o que não for reconhecido vira anotação.
+  const [disponivel] = useState(() => lerAceiteVoz(userId).length > 0);
+  const [ligado, setLigado] = useState(false);
+  const [pensando, setPensando] = useState(false);
+  const [cartao, setCartao] = useState<CartaoDaAula | null>(null);
+  const [recado, setRecado] = useState('');
+  const ligadoRef = useRef(false);
+  /** Há um pedido sendo entendido ou um cartão aberto: a fala volta a ser anotação. */
+  const ocupadoRef = useRef(false);
+  const pendenteRef = useRef('');
+  const vivoRef = useRef(true);
+  const pedidoRef = useRef(0);
+
+  const pedirRef = useRef<(frase: string) => void>(() => {});
+  pedirRef.current = (frase) => {
+    if (!vivoRef.current) return salvarRef.current(frase);
+    ocupadoRef.current = true;
+    pendenteRef.current = frase;
+    setPensando(true);
+    setRecado('');
+    const notaAnterior = notas[notas.length - 1]?.id ?? null;
+    const contexto = montarContextoDaTela(window.location.pathname, {
+      disciplina: pistas.disciplinaNome,
+      topico: pistas.topicoNome,
+      subtopico: pistas.subtopicoNome,
+      aula: {},
+    });
+    void interpretarNaAula(userId, frase, contexto).then((r) => {
+      // Painel fechado no meio: a frase já foi salva na saída
+      if (!vivoRef.current) return;
+      pendenteRef.current = '';
+      setPensando(false);
+      if ('pedido' in r) {
+        setCartao({ n: ++pedidoRef.current, frase, pedido: r.pedido, notaAnterior });
+      } else {
+        ocupadoRef.current = false;
+        salvarRef.current(frase);
+        setRecado(r.aviso);
+      }
+    });
+  };
+  const [espera] = useState(() => criarEsperaDePausa((frase) => pedirRef.current(frase)));
+
+  const fecharCartao = () => {
+    ocupadoRef.current = false;
+    setCartao(null);
+  };
+
   const voz = useDitadoVoz({
     modo: 'continuo',
     semLimiteDeSilencio: true,
     onTexto: ({ final, parcial: provisorio }) => {
       const novo = trechoNovo(final, salvoRef.current);
       salvoRef.current = final;
-      if (novo) salvarRef.current(novo);
+      if (ligadoRef.current && !ocupadoRef.current) espera.ouvir(novo, provisorio);
+      else if (novo) salvarRef.current(novo);
       parcialRef.current = provisorio;
       setParcial(provisorio);
     },
@@ -83,6 +137,8 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
       else if (mensagem === mensagemErroDitado('network')) setSemInternet(true);
       else toast.error(mensagem);
     },
+    // Parou o microfone (botão ou Espaço): envia o pedido sem esperar a pausa
+    onFim: () => espera.enviar(),
   });
 
   useEffect(() => {
@@ -110,13 +166,17 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
   }, []);
 
   // Fechou o painel ou trocou de aula no meio de uma frase: guarda o que já tinha sido reconhecido
-  useEffect(
-    () => () => {
-      if (parcialRef.current.trim()) salvarRef.current(parcialRef.current);
+  useEffect(() => {
+    vivoRef.current = true;
+    return () => {
+      vivoRef.current = false;
+      for (const texto of [pendenteRef.current, espera.retirar(), parcialRef.current]) {
+        if (texto.trim()) salvarRef.current(texto);
+      }
+      pendenteRef.current = '';
       parcialRef.current = '';
-    },
-    [],
-  );
+    };
+  }, [espera]);
 
   const fecharAviso = () => {
     try {
@@ -186,6 +246,30 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
     };
   }, [podeUsarEspaco]);
 
+  const alternarAssistente = () => {
+    setRecado('');
+    if (ligadoRef.current) {
+      ligadoRef.current = false;
+      setLigado(false);
+      // Frase pela metade ao desligar vira anotação
+      const resto = espera.retirar();
+      if (resto) salvar(resto);
+      return;
+    }
+    ligadoRef.current = true;
+    setLigado(true);
+    // Pausa o vídeo e liga o microfone, para o áudio da aula não entrar no pedido
+    if (!voz.ouvindo) espacoRef.current();
+  };
+
+  const situacaoDoAssistente = pensando
+    ? 'Entendendo seu pedido...'
+    : cartao
+      ? 'Confira o cartão. Enquanto ele estiver aberto, o que você falar vira anotação.'
+      : ligado
+        ? recado || 'Assistente ligado: fale o pedido e faça uma pausa.'
+        : recado;
+
   const tentarDeNovo = () => {
     const pendentes = naoSalvosRef.current.splice(0);
     setErroAoSalvar(false);
@@ -237,6 +321,27 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
       onEditarAnotacao={(id, texto) => void mudar(id, { texto })}
       onExcluirAnotacao={(id) => void mudar(id, { is_deleted: true })}
       onTentarSalvarDeNovo={tentarDeNovo}
+      assistente={{
+        disponivel,
+        ligado,
+        situacao: situacaoDoAssistente,
+        onAlternar: alternarAssistente,
+        cartao: cartao ? (
+          <CartaoAssistenteAula
+            key={cartao.n}
+            userId={userId}
+            cartao={cartao}
+            onNovaNota={(texto, marcadores = []) =>
+              salvarAnotacao(userId, texto, 'digitado', async (dic) => resolverContexto(pistas, dic), [marca, ...marcadores])
+            }
+            onSalvarFrase={() => {
+              salvar(cartao.frase);
+              fecharCartao();
+            }}
+            onFechar={fecharCartao}
+          />
+        ) : null,
+      }}
     />
   );
 }

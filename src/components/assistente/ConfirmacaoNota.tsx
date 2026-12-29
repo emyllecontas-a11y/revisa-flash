@@ -11,6 +11,8 @@ interface Props {
   conceito: string | null;
   /** As telas de nota só existem no computador. */
   podeAbrir: boolean;
+  /** No Modo aula não se troca de tela: a nota fica na lista da aula. */
+  semSairDaAula?: boolean;
   onCriar: (texto: string) => Promise<{ id: string }>;
   onAbrir: (id: string) => void;
   onDescartar: () => void;
@@ -18,7 +20,7 @@ interface Props {
 
 const CAMPO = 'w-full rounded-md border border-border bg-background p-2 text-sm text-foreground';
 
-export function ConfirmacaoNota({ userId, intencao, conceito, podeAbrir, onCriar, onAbrir, onDescartar }: Props) {
+export function ConfirmacaoNota({ userId, intencao, conceito, podeAbrir, semSairDaAula, onCriar, onAbrir, onDescartar }: Props) {
   const [assunto, setAssunto] = useState(conceito ?? '');
   const [notas, setNotas] = useState<StudyNote[] | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -40,7 +42,9 @@ export function ConfirmacaoNota({ userId, intencao, conceito, podeAbrir, onCriar
   if (criada) {
     return (
       <p className="text-sm text-foreground" role="status">
-        {podeAbrir ? 'Nota criada.' : 'Nota criada. Para escrever na tela dela, use o computador.'}
+        {semSairDaAula
+          ? 'Nota criada. Ela está nas anotações desta aula, onde você pode editar.'
+          : podeAbrir ? 'Nota criada.' : 'Nota criada. Para escrever na tela dela, use o computador.'}
       </p>
     );
   }
@@ -82,7 +86,11 @@ export function ConfirmacaoNota({ userId, intencao, conceito, podeAbrir, onCriar
               </li>
             ))}
           </ul>
-          {!podeAbrir && <p className="text-xs text-muted-foreground">Para abrir a nota, use o computador.</p>}
+          {!podeAbrir && (
+            <p className="text-xs text-muted-foreground">
+              {semSairDaAula ? 'Depois da aula, você pode abri-la no diário.' : 'Para abrir a nota, use o computador.'}
+            </p>
+          )}
         </>
       )}
       {intencao === 'abrir_nota_existente' && notas && assunto.trim() && !parecidas.length && (

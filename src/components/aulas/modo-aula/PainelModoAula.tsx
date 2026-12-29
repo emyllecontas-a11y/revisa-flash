@@ -9,6 +9,7 @@ import {
   MonitorX,
   Pencil,
   RotateCw,
+  Sparkles,
   Square,
   Trash2,
   WifiOff,
@@ -67,6 +68,16 @@ export interface PainelModoAulaProps {
   onTentarSalvarDeNovo?: () => void;
 
   className?: string;
+
+  /** Assistente dentro da aula. Sem isto, o painel fica como antes. */
+  assistente?: {
+    /** A chave "Assistente de voz estendido" está ligada. */
+    disponivel: boolean;
+    ligado: boolean;
+    situacao: string;
+    onAlternar: () => void;
+    cartao?: ReactNode;
+  };
 }
 
 type Tom = "neutro" | "ativo" | "atencao" | "erro";
@@ -288,6 +299,7 @@ export function PainelModoAula({
   onExcluirAnotacao,
   onTentarSalvarDeNovo,
   className,
+  assistente,
 }: PainelModoAulaProps) {
   const desktop = useRecursosDesktop();
   const idTitulo = useId();
@@ -404,6 +416,32 @@ export function PainelModoAula({
           </Button>
         )}
 
+        {assistente &&
+          (assistente.disponivel ? (
+            <div className="space-y-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                aria-pressed={assistente.ligado}
+                onClick={assistente.onAlternar}
+                disabled={!assistente.ligado && !ouvindo && !info.podeComecar}
+                className={cn(CLASSE_BOTAO_CONTORNO, "w-full", assistente.ligado && "border-primary/50 bg-primary/10 text-primary")}
+              >
+                <Sparkles aria-hidden="true" />
+                {assistente.ligado ? "Voltar a só anotar" : "Falar com o assistente"}
+              </Button>
+              {assistente.situacao && (
+                <p role="status" className="text-xs leading-relaxed text-foreground/65">
+                  {assistente.situacao}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="text-[11px] leading-relaxed text-foreground/55">
+              Para falar com o assistente aqui, ligue o “Assistente de voz estendido” em Configurações.
+            </p>
+          ))}
+
         {ouvindo && (
           <div className="rounded-xl border border-dashed border-primary/40 bg-primary/5 px-3 py-2.5">
             <p className={CLASSE_ROTULO}>Reconhecendo agora</p>
@@ -421,6 +459,7 @@ export function PainelModoAula({
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {aviso && <div className="px-4 pt-3">{aviso}</div>}
+        {assistente?.cartao && <div className="max-h-[45dvh] shrink-0 overflow-y-auto px-4 pt-3">{assistente.cartao}</div>}
         <div className="flex items-center justify-between px-4 pb-2 pt-3">
           <h3 className={CLASSE_ROTULO}>Anotações desta aula</h3>
           {anotacoes.length > 0 && (
