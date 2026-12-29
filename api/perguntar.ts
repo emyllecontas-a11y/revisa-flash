@@ -54,6 +54,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const usuario = await extrairUsuarioReq(req);
   if (!usuario) return res.status(401).json({ erro: "login" });
+  // Trava geral das IAs. Só o valor "desligado" bloqueia.
+  if (process.env.IA_GATEWAY?.trim() === "desligado") return res.status(503).json({ erro: "nao-configurado" });
   if (excedeuLimite(usuario, LIMITE_POR_MINUTO)) return res.status(429).json({ erro: "muitas" });
 
   const mensagem = montarMensagem(req.body);
