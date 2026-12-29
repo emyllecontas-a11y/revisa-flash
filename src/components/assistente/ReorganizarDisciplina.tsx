@@ -44,6 +44,7 @@ export function ReorganizarDisciplina({ userId, pedido }: { userId: string; pedi
   const [quando, setQuando] = useState<string | null>(null);
   const [situacao, setSituacao] = useState<"livre" | "salvando" | "pronto" | "desfeito">("livre");
   const [erro, setErro] = useState("");
+  const [falha, setFalha] = useState<{ detalhe: string; parcial: boolean } | null>(null);
 
   useEffect(() => {
     if (pedido.desfazer) return;
@@ -84,6 +85,22 @@ export function ReorganizarDisciplina({ userId, pedido }: { userId: string; pedi
     return (
       <Cartao titulo="Desfeito">
         <p className="text-xs text-foreground/70">O cronograma voltou como estava.</p>
+      </Cartao>
+    );
+  }
+  if (falha) {
+    return (
+      <Cartao titulo="Não consegui reorganizar">
+        <p className="text-xs text-foreground/70">
+          {falha.parcial ? "Só uma parte foi salva. Desfaça para voltar ao que era." : "Nada foi alterado no seu plano."}
+        </p>
+        <p className="mt-2 break-words text-[11px] text-destructive">Detalhe: {falha.detalhe}</p>
+        {erro && <p className="mt-2 text-xs text-destructive">{erro}</p>}
+        {falha.parcial && (
+          <button type="button" className={cn(botao, "mt-3")} onClick={() => { setFalha(null); void desfazer(); }}>
+            Desfazer
+          </button>
+        )}
       </Cartao>
     );
   }
@@ -177,12 +194,16 @@ export function ReorganizarDisciplina({ userId, pedido }: { userId: string; pedi
 
   const confirmar = async () => {
     setSituacao("salvando");
+    const antes = ultimoEmpurrao(userId)?.quando;
     try {
       await aplicarEmpurrao(userId, previa);
       setSituacao("pronto");
-    } catch {
-      setErro("Não consegui salvar tudo. Use o botão abaixo para voltar ao que era.");
-      setSituacao("pronto");
+    } catch (e) {
+      const { name, message } = e as Error;
+      // Registro novo = alguma coisa chegou a ser gravada nesta tentativa
+      const depois = ultimoEmpurrao(userId)?.quando;
+      setFalha({ detalhe: `${name}: ${message}`.slice(0, 300), parcial: !!depois && depois !== antes });
+      setSituacao("livre");
     }
   };
 

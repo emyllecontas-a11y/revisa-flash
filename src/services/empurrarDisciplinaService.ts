@@ -17,8 +17,23 @@ export interface Registro {
 
 const chave = (userId: string) => `rf_empurrao:${userId}`;
 
+/** Usado quando o armazenamento do navegador está cheio: o "Desfazer" vale até fechar a página. */
+const naMemoria = new Map<string, string>();
+
+function guardarRegistro(userId: string, registro: Registro) {
+  const texto = JSON.stringify(registro);
+  try {
+    localStorage.setItem(chave(userId), texto);
+    naMemoria.delete(userId);
+  } catch {
+    naMemoria.set(userId, texto);
+  }
+}
+
 export function ultimoEmpurrao(userId: string): Registro | null {
   try {
+    const guardado = naMemoria.get(userId);
+    if (guardado) return JSON.parse(guardado);
     return JSON.parse(localStorage.getItem(chave(userId)) ?? 'null');
   } catch {
     return null;
@@ -38,10 +53,9 @@ export async function aplicarEmpurrao(userId: string, plano: Empurrao): Promise<
   const db: any = await getDb();
   const registro: Registro = { disciplina: plano.disciplina, quando: new Date().toISOString(), mudancas: [] };
   // Anota antes de cada gravação: se falhar no meio, dá para desfazer o que já foi.
-  // Sem como anotar, nada é gravado (o erro sobe).
   const anotar = (m: Mudanca) => {
     registro.mudancas.push(m);
-    localStorage.setItem(chave(userId), JSON.stringify(registro));
+    guardarRegistro(userId, registro);
   };
   const agora = new Date().toISOString();
 
@@ -88,6 +102,8 @@ export async function aplicarEmpurrao(userId: string, plano: Empurrao): Promise<
     const gravada = await upsertOccurrenceOverride(userId, e, { is_deleted: true });
     anotar({ tabela: 'study_occurrences', id: gravada.id, antes, depois: { isDeleted: true } });
   }
+
+  if (!registro.mudancas.length) throw new Error('Nenhum item do plano foi encontrado para mudar');
 }
 
 /** 'mudou' = o cronograma foi alterado depois; nada é desfeito. */
@@ -114,6 +130,7 @@ export async function desfazerEmpurrao(userId: string): Promise<'ok' | 'nada' | 
     const volta = m.antes ?? { isDeleted: m.tabela !== 'study_occurrences' };
     await alterar(doc, m.tabela, volta);
   }
+  naMemoria.delete(userId);
   localStorage.removeItem(chave(userId));
   return 'ok';
 }
