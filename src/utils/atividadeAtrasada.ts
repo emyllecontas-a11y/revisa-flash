@@ -1,6 +1,7 @@
 // Atividades planejadas que ficaram para trás, e a marca das que foram passadas para outro dia.
 import { generateWeekSchedule, type GenerateWeekScheduleInput } from '@/utils/generateWeekSchedule';
 import { localDateStr } from '@/utils/date';
+import { ehLembrete } from '@/utils/pausa';
 import type { StudyPlanEvent } from '@/types/study-plan';
 
 // A marca vai no campo "theme" da ocorrência, que o app não usa para exibir nada.
@@ -29,7 +30,7 @@ export function listarAtrasadas(
       if (d.date < limite || d.date >= hojeStr) continue;
       lista.push(
         ...[...d.morning, ...d.afternoon, ...d.evening].filter(
-          (e) => e.status === 'pending' && e.activityType !== 'break',
+          (e) => e.status === 'pending' && !ehLembrete(e.activityType, e.taskName),
         ),
       );
     }

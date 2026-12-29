@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aplicarEmpurrao, ultimoEmpurrao } from './empurrarDisciplinaService';
 
-const aula = { id: 'l1', date: '2026-12-08' };
+const aula = { id: 'l1', user_id: 'u1', date: '2026-12-08' };
 const doc = { toJSON: () => ({ ...aula }), patch: async (c: object) => void Object.assign(aula, c) };
 vi.mock('@/lib/db', () => ({
   getDb: async () => ({
-    study_daily_lessons: { findOne: ({ selector }: any) => ({ exec: async () => (selector.id === 'l1' ? doc : null) }) },
+    study_daily_lessons: { findOne: (id: string) => ({ exec: async () => (id === 'l1' ? doc : null) }) },
   }),
 }));
 vi.mock('@/services/queueService', () => ({ enqueueOperation: async () => {} }));

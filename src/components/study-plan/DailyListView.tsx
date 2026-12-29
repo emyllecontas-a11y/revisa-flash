@@ -1,4 +1,5 @@
 import React, { useMemo } from "react";
+import { ehLembrete } from "@/utils/pausa";
 import {
   ChevronLeft,
   ChevronRight,
@@ -151,7 +152,8 @@ export function DailyListView({
     );
   }
 
-  const totalEvents = daysWithEvents.reduce((sum, day) => sum + day.allEvents.length, 0);
+  const atividades = (eventos: StudyPlanEvent[]) => eventos.filter((e) => !ehLembrete(e.activityType, e.taskName)).length;
+  const totalEvents = daysWithEvents.reduce((sum, day) => sum + atividades(day.allEvents), 0);
 
   return (
     <div className="study-plan-scope">
@@ -190,6 +192,7 @@ export function DailyListView({
           <div className="font-display text-xl font-bold">
             {daysWithEvents.reduce((sum, day) => {
               return sum + day.allEvents.reduce((s, e) => {
+                if (ehLembrete(e.activityType, e.taskName)) return s;
                 const [sh, sm] = e.startTime.split(":").map(Number);
                 const [eh, em] = e.endTime.split(":").map(Number);
                 let startMin = sh * 60 + sm;
@@ -250,7 +253,7 @@ export function DailyListView({
                     )}
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    {day.allEvents.length} ocorrência{day.allEvents.length !== 1 ? "s" : ""}
+                    {atividades(day.allEvents)} ocorrência{atividades(day.allEvents) !== 1 ? "s" : ""}
                   </span>
                 </div>
               </div>
@@ -259,9 +262,10 @@ export function DailyListView({
               {hasEvents ? (
                 <div className="p-2 space-y-2">
                   {day.allEvents.map((event, eventIdx) => {
-                    const isDone = event.status === "done";
-                    const isMissed = event.status === "missed";
-                    const isOverdue = event.date < todayStr && event.status === "pending" && (!planStart || event.date >= planStart);
+                    const lembrete = ehLembrete(event.activityType, event.taskName);
+                    const isDone = !lembrete && event.status === "done";
+                    const isMissed = !lembrete && event.status === "missed";
+                    const isOverdue = !lembrete && event.date < todayStr && event.status === "pending" && (!planStart || event.date >= planStart);
 
                     return (
                       <div
@@ -276,6 +280,7 @@ export function DailyListView({
                       >
                         {/* Checkbox + Task Name */}
                         <div className="flex items-start justify-between gap-2">
+                          {!lembrete && (
                           <button
                             type="button"
                             onClick={(e) => onToggleStatus(e, event)}
@@ -288,6 +293,7 @@ export function DailyListView({
                               <Square className="h-5 w-5 text-white/70 hover:text-white" />
                             )}
                           </button>
+                          )}
 
                           <div className={`font-semibold leading-tight flex-1 truncate ${isDone ? "line-through opacity-90" : ""}`}>
                             {event.taskName}

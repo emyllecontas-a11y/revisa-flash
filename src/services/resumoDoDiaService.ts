@@ -2,6 +2,7 @@
 import { atrasadasPorItem, semRepetidas, type RevisaoBase } from '@/utils/reagendarRevisoes';
 import { generateWeekSchedule, type GenerateWeekScheduleInput, type WeekSchedule } from '@/utils/generateWeekSchedule';
 import { listarAtrasadas } from '@/utils/atividadeAtrasada';
+import { ehLembrete } from '@/utils/pausa';
 import { cotaAtrasadas, lerLimite } from '@/utils/limiteRevisoes';
 import { localDateStr } from '@/utils/date';
 import { tarefasDoDia } from '@/lib/notas/marcadores';
@@ -17,7 +18,7 @@ export function separarRevisoes<T extends RevisaoBase>(lista: T[], chave: (r: T)
 
 export function aulasDoDia(semana: WeekSchedule | null, dia: string) {
   const d = semana?.days.find((x) => x.date === dia);
-  return d ? [...d.morning, ...d.afternoon, ...d.evening].filter((e) => e.activityType !== 'break') : [];
+  return d ? [...d.morning, ...d.afternoon, ...d.evening].filter((e) => !ehLembrete(e.activityType, e.taskName)) : [];
 }
 
 export function revisoesConcluidasNoDia<T extends { chave: string; quando: string }>(registros: T[], dia: string): T[] {

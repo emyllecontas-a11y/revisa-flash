@@ -2,6 +2,7 @@
 // "Plano de hoje": mostra as atividades e os assuntos/aulas do dia a partir da aba
 // Calendário → Plano de Estudos (a mesma fonte da Rotina semanal).
 
+import { ehLembrete, ehPausa } from "@/utils/pausa";
 import { useDataEstudo } from "@/components/study-plan/useDataEstudo";
 import { useState } from "react";
 import { CheckCircle2, Circle, CalendarCheck, Settings } from "lucide-react";
@@ -33,7 +34,9 @@ export function PlanoDiaCard({ data, titulo, onAbrirGerenciamento }: { data?: st
 
   const dia = weekSchedule?.days.find((d) => d.date === dataISO);
   const eventos: StudyPlanEvent[] = dia ? [...dia.morning, ...dia.afternoon, ...dia.evening] : [];
-  const estudos = eventos.filter((e) => e.activityType !== "break");
+  const estudos = eventos.filter((e) => !ehLembrete(e.activityType, e.taskName));
+  // Revisão e questões gerais aparecem só como aviso (pausas continuam fora deste cartão)
+  const lembretes = eventos.filter((e) => ehLembrete(e.activityType, e.taskName) && !ehPausa(e.activityType, e.taskName));
   const feitas = estudos.filter((e) => e.status === "done").length;
 
   const alternar = async (event: StudyPlanEvent) => {
@@ -74,7 +77,7 @@ export function PlanoDiaCard({ data, titulo, onAbrirGerenciamento }: { data?: st
 
       {isLoading ? (
         <p className="py-4 text-center text-xs text-foreground/40">Carregando plano…</p>
-      ) : estudos.length === 0 ? (
+      ) : estudos.length === 0 && lembretes.length === 0 ? (
         <div className="py-2 text-center">
           <p className="mb-3 text-sm text-foreground/55">Nada planejado para este dia.</p>
           <button type="button" onClick={onAbrirGerenciamento} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90">Abrir plano de estudos</button>
@@ -101,6 +104,11 @@ export function PlanoDiaCard({ data, titulo, onAbrirGerenciamento }: { data?: st
               </li>
             );
           })}
+          {lembretes.map((e) => (
+            <li key={e.id} className="px-3 py-1 text-xs text-foreground/55">
+              {e.startTime}–{e.endTime} · {e.taskName}
+            </li>
+          ))}
         </ul>
       )}
     </div>

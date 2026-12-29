@@ -8,8 +8,10 @@ const banco = new Proxy(
   {},
   {
     get: (_a, nome: string) => ({
-      findOne: ({ selector }: any) => ({
+      // Aceita findOne(id) e findOne({ selector }), como o RxDB
+      findOne: (q: any) => ({
         exec: async () => {
+          const selector = typeof q === 'string' ? { id: q } : q.selector;
           const l = (tabelas[nome] ?? []).find((x) => casa(x, selector));
           return l ? doc(l) : null;
         },

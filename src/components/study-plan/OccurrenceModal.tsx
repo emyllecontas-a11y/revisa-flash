@@ -1,4 +1,5 @@
 import { useDataEstudo } from "@/components/study-plan/useDataEstudo";
+import { ehLembrete } from "@/utils/pausa";
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -305,6 +306,7 @@ export function OccurrenceModal({
         </div>
 
         {/* Situação (Status Segmented Control) */}
+        {!ehLembrete(event.activityType, event.taskName) && (
         <div className="mb-5">
           <label className="block text-xs font-medium text-muted-foreground mb-2">
             Situação (somente nesta data)
@@ -350,6 +352,8 @@ export function OccurrenceModal({
             </button>
           </div>
         </div>
+        )}
+
 
         {/* Escopo da Edição */}
         <div className="mb-5">

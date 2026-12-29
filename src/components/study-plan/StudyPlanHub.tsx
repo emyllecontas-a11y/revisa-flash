@@ -1,4 +1,5 @@
 import { useDataEstudo } from "@/components/study-plan/useDataEstudo";
+import { ehLembrete } from "@/utils/pausa";
 import React, { useState, useMemo, useEffect } from "react";
 import {
   ChevronLeft,
@@ -286,6 +287,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
         let startMin = sh * 60 + sm;
         let endMin = eh * 60 + em;
         if (endMin <= startMin) endMin += 24 * 60;
+        if (ehLembrete(event.activityType, event.taskName)) return;
         totalMinutes += endMin - startMin;
         totalEvents++;
         if (event.theme) themesSet.add(event.theme);
@@ -603,9 +605,10 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
                           </div>
                         ) : (
                           events.map((event, eventIdx) => {
-                          const isDone = event.status === "done";
-                          const isMissed = event.status === "missed";
-                          const isOverdue = event.date < todayStr && event.status === "pending" && (!planStart || event.date >= planStart);
+                          const lembrete = ehLembrete(event.activityType, event.taskName);
+                          const isDone = !lembrete && event.status === "done";
+                          const isMissed = !lembrete && event.status === "missed";
+                          const isOverdue = !lembrete && event.date < todayStr && event.status === "pending" && (!planStart || event.date >= planStart);
                           return (
                             <div
                               key={eventIdx}
@@ -624,6 +627,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
                             >
                               {/* Checkbox + Task Name */}
                               <div className="flex items-start justify-between gap-1">
+                                {!lembrete && (
                                 <button
                                   type="button"
                                   onClick={(e) => handleToggleStatus(e, event)}
@@ -636,6 +640,7 @@ export function StudyPlanHub({ userId }: StudyPlanHubProps) {
                                     <Square className="h-4 w-4 text-white/70 hover:text-white" />
                                   )}
                                 </button>
+                                )}
                                 <div className={`font-semibold text-xs leading-tight flex-1 truncate ${isDone ? "line-through opacity-90" : ""}`}>
                                   {event.taskName}
                                 </div>

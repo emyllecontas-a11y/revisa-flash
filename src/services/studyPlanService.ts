@@ -4,6 +4,7 @@
 
 import { comDesfazer, desfazer } from './desfazerService';
 import { marcarMovida } from '@/utils/atividadeAtrasada';
+import { ehLembrete } from '@/utils/pausa';
 import type { StudyPlanEvent } from '@/types/study-plan';
 import { getDb } from '@/lib/db';
 import { enqueueOperation } from './queueService';
@@ -1931,7 +1932,8 @@ export async function getStudyStatistics(
       pausesList
     );
 
-    if (suppressed) continue;
+    // Lembrete de horário não entra no planejado (senão derruba a aderência)
+    if (suppressed || ehLembrete(occ.task_activity_type, occ.task_name)) continue;
 
     // Calcular duração da ocorrência
     const [sh, sm] = occ.start_time.split(':').map(Number);
