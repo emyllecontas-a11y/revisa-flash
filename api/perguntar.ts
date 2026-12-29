@@ -30,7 +30,7 @@ interface Anotacao {
 }
 
 function montarMensagem(corpo: unknown): string | null {
-  const { assunto, pergunta, anotacoes } = (corpo ?? {}) as Record<string, unknown>;
+  const { tarefa, assunto, pergunta, anotacoes } = (corpo ?? {}) as Record<string, unknown>;
   if (typeof assunto !== "string" || typeof pergunta !== "string" || !Array.isArray(anotacoes)) return null;
   if (!pergunta.trim() || pergunta.length > LIMITE_PERGUNTA || assunto.length > 300) return null;
   if (!anotacoes.length || anotacoes.length > LIMITE_ANOTACOES) return null;
@@ -39,9 +39,10 @@ function montarMensagem(corpo: unknown): string | null {
   for (const a of anotacoes as Anotacao[]) {
     if (!a || typeof a.texto !== "string" || typeof a.numero !== "number") return null;
     total += a.texto.length;
-    linhas.push(`[${a.numero}] (${String(a.dia).slice(0, 10)}) ${a.texto}`);
+    linhas.push(tarefa === "caderno" ? `- ${a.texto}` : `[${a.numero}] (${String(a.dia).slice(0, 10)}) ${a.texto}`);
   }
   if (total > LIMITE_CARACTERES) return null;
+  if (tarefa === "caderno") return `Assunto: ${assunto}\n\nAnotações:\n${linhas.join("\n")}`;
   return `Assunto: ${assunto}\n\nAnotações:\n${linhas.join("\n")}\n\nPergunta: ${pergunta.trim()}`;
 }
 
@@ -61,7 +62,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mensagem = montarMensagem(req.body);
   if (!mensagem) return res.status(400).json({ erro: "pedido" });
 
-  const resultado = await executarIa("perguntar", mensagem, "cloudflare", MODELO);
+  const funcionalidade = (req.body as { tarefa?: unknown })?.tarefa === "caderno" ? "caderno" : "perguntar";
+  const resultado = await executarIa(funcionalidade, mensagem, "cloudflare", MODELO);
 
   if (resultado.sucesso) {
     return res.status(200).json({ texto: resultado.texto });

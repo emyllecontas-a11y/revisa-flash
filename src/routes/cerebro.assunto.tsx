@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
+import { CadernoDoAssunto } from '@/components/cerebro/caderno/CadernoDoAssunto';
 import { ApelidosDoAssunto } from '@/components/cerebro/ApelidosDoAssunto';
 import { PaginaDoAssunto, type SecaoDoAssunto, type StatusDoAssunto } from '@/components/cerebro/PaginaDoAssunto';
 import { PerguntarIaConectado } from '@/components/cerebro/PerguntarIaConectado';
@@ -176,6 +177,7 @@ function Assunto_({ userId, tipo, id }: { userId: string; tipo: Tipo; id: string
                 <Plus aria-hidden="true" />
                 Anotar neste assunto
               </Button>
+              <CadernoDoAssunto tipo={tipo} id={id} nome={assunto.nome} className="h-9 rounded-xl px-4 text-sm" />
               <PerguntarIaConectado
                 nomeDoAssunto={assunto.nome}
                 notas={contaveis}
