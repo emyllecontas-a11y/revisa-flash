@@ -15,6 +15,7 @@ import { BotaoAtalhosMesa } from '@/components/AtalhosMesa';
 import { botaoIcone } from '@/components/ControlesQuestao';
 import { mudarCaneta, useCaneta } from '@/lib/ferramentaCaneta';
 import { CORES_NEON, corComOpacidade, escurecerCor, useOpacidadeGrifo } from '@/lib/coresGrifo';
+import { SENTIDO_DO_GRIFO } from '@/lib/grifos';
 
 import { setupPdfWorker } from '@/lib/pdfWorker';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -82,7 +83,12 @@ const ZOOM_MAX = 3;
 const ZOOM_STEP = 0.25;
 
 // Paleta neon única do app (src/lib/coresGrifo.ts). A opacidade do grifo vem do seletor (useOpacidadeGrifo).
-const CORES_GRIFO: Record<string, { label: string; dot: string }> = CORES_NEON;
+const CORES_GRIFO: Record<string, { label: string; dot: string }> = Object.fromEntries(
+  Object.entries(SENTIDO_DO_GRIFO).map(([chave, s]) => [
+    chave,
+    { dot: CORES_NEON[chave as keyof typeof CORES_NEON].dot, label: `${s.cor}: ${s.sentido}` },
+  ]),
+);
 
 // Cores do modo Caneta: as dos grifos mais o preto
 const CORES_CANETA = {

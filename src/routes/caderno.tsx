@@ -11,6 +11,10 @@ import {
   assinaturaDasNotas, juntarCadernos, marcarIncluidas, montarLotes, notasNovas, numerosNaoAnotados,
 } from '@/lib/caderno/caderno';
 import { acrescentar } from '@/lib/caderno/folha';
+import { CardsDosGrifos } from '@/components/cerebro/caderno/CardsDosGrifos';
+import { CORES_NEON, type ChaveCor } from '@/lib/coresGrifo';
+import { SENTIDO_DO_GRIFO } from '@/lib/grifos';
+import { carregarGrifos } from '@/services/grifosDoAssunto';
 import {
   carregarCaderno, gravarLocal, salvarCaderno, type AlvoDoCaderno, type CadernoSalvo,
 } from '@/services/cadernoDoAssuntoService';
@@ -74,6 +78,10 @@ const EM_BRANCO: CadernoSalvo = { conteudo: '', assinatura: '', incluidas: {}, a
 function Caderno({ alvo }: { alvo: AlvoDoCaderno }) {
   const navigate = useNavigate();
   const assunto = useAssunto(alvo);
+  const [grifos, setGrifos] = useState<StudyNote[]>([]);
+  useEffect(() => {
+    carregarGrifos(alvo).then(setGrifos).catch((e) => console.warn('[caderno] grifos:', e));
+  }, []);
   // A referência tem sempre o texto mais novo; "versao" manda redesenhar a folha
   const atual = useRef<CadernoSalvo>(EM_BRANCO);
   const [carga, setCarga] = useState<'carregando' | 'pronto' | 'falhou'>('carregando');
@@ -153,11 +161,12 @@ function Caderno({ alvo }: { alvo: AlvoDoCaderno }) {
   const { nome, notas } = assunto;
   const temTexto = !!atual.current.conteudo.trim();
   const novas = notasNovas(notas, atual.current.incluidas ?? {});
-  const suspeitos = temTexto ? numerosNaoAnotados(atual.current.conteudo, notas) : [];
+  const suspeitos = temTexto ? numerosNaoAnotados(atual.current.conteudo, [...notas, ...grifos]) : [];
+  const grifosNovos = notasNovas(grifos, atual.current.incluidas ?? {});
 
-  const organizar = async (doZero: boolean) => {
+  const organizar = async (doZero: boolean, origem: StudyNote[] = novas) => {
     if (doZero && temTexto && !window.confirm('Refazer do zero apaga o que você escreveu ou mudou neste caderno. Continuar?')) return;
-    const quais = doZero ? notas : novas;
+    const quais = doZero ? [...notas, ...grifos] : origem;
     const { lotes, fora: sobrou } = montarLotes(quais);
     if (!lotes.length) return;
     const pedido = new AbortController();
@@ -225,7 +234,12 @@ function Caderno({ alvo }: { alvo: AlvoDoCaderno }) {
             {progresso || (temTexto ? `Trazer anotações novas (${novas.length})` : `Organizar minhas anotações (${novas.length})`)}
           </Button>
         )}
-        {temTexto && notas.length > 0 && (
+        {grifosNovos.length > 0 && (
+          <Button type="button" variant="outline" onClick={() => void organizar(false, grifosNovos)} disabled={!!progresso}>
+            <Sparkles aria-hidden="true" /> {progresso || `Trazer grifos dos PDFs (${grifosNovos.length})`}
+          </Button>
+        )}
+        {temTexto && notas.length + grifos.length > 0 && (
           <Button type="button" variant="outline" size="sm" onClick={() => void organizar(true)} disabled={!!progresso}>
             <RotateCcw aria-hidden="true" /> Refazer do zero
           </Button>
@@ -236,8 +250,17 @@ function Caderno({ alvo }: { alvo: AlvoDoCaderno }) {
           </Button>
         )}
       </div>
+      <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        {Object.entries(SENTIDO_DO_GRIFO).map(([chave, s]) => (
+          <span key={chave} className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: CORES_NEON[chave as ChaveCor].dot }} />
+            {s.cor}: {s.sentido}
+          </span>
+        ))}
+      </p>
+      {grifos.length > 0 && <CardsDosGrifos userId={alvo.userId} assunto={nome} grifos={grifos} />}
       <p className="text-xs text-muted-foreground">
-        Organizado por IA, confira. Ao organizar, as anotações vão para a Cloudflare: não inclua dados de pacientes.
+        Organizado por IA, confira. Ao organizar, as anotações e os grifos vão para a Cloudflare: não inclua dados de pacientes.
       </p>
       {erro && <p role="alert" className="text-sm text-destructive">{erro}</p>}
       {fora > 0 && <p className="text-sm text-warning">{fora} trechos não couberam. Clique de novo em "Trazer anotações novas".</p>}

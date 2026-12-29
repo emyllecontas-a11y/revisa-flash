@@ -15,7 +15,7 @@ async function obterTokenClerk(): Promise<string | null> {
 }
 
 export async function perguntarIa(
-  dados: { tarefa?: 'caderno'; assunto: string; pergunta: string; anotacoes: { numero: number; dia: string; texto: string }[] },
+  dados: { tarefa?: 'caderno' | 'cards_grifos'; assunto: string; pergunta: string; anotacoes: { numero: number; dia: string; texto: string }[] },
   cancelar: AbortSignal,
 ): Promise<RespostaDaPergunta> {
   const token = await obterTokenClerk();

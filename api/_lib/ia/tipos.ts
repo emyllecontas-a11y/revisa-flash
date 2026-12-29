@@ -2,7 +2,7 @@
 
 export type ProvedorIa = "cloudflare" | "gemini" | "openrouter" | "groq";
 
-export type FuncionalidadeIa = "entender" | "perguntar" | "pontuar" | "conceitos" | "relacoes" | "complementos" | "entender_rico" | "sugerir_cards" | "caderno";
+export type FuncionalidadeIa = "entender" | "perguntar" | "pontuar" | "conceitos" | "relacoes" | "complementos" | "entender_rico" | "sugerir_cards" | "caderno" | "cards_grifos";
 
 export type CodigoErroIa =
   | "limite_curto"

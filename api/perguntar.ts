@@ -39,10 +39,10 @@ function montarMensagem(corpo: unknown): string | null {
   for (const a of anotacoes as Anotacao[]) {
     if (!a || typeof a.texto !== "string" || typeof a.numero !== "number") return null;
     total += a.texto.length;
-    linhas.push(tarefa === "caderno" ? `- ${a.texto}` : `[${a.numero}] (${String(a.dia).slice(0, 10)}) ${a.texto}`);
+    linhas.push(tarefa === "caderno" || tarefa === "cards_grifos" ? `- ${a.texto}` : `[${a.numero}] (${String(a.dia).slice(0, 10)}) ${a.texto}`);
   }
   if (total > LIMITE_CARACTERES) return null;
-  if (tarefa === "caderno") return `Assunto: ${assunto}\n\nAnotações:\n${linhas.join("\n")}`;
+  if (tarefa === "caderno" || tarefa === "cards_grifos") return `Assunto: ${assunto}\n\nAnotações:\n${linhas.join("\n")}`;
   return `Assunto: ${assunto}\n\nAnotações:\n${linhas.join("\n")}\n\nPergunta: ${pergunta.trim()}`;
 }
 
@@ -62,7 +62,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const mensagem = montarMensagem(req.body);
   if (!mensagem) return res.status(400).json({ erro: "pedido" });
 
-  const funcionalidade = (req.body as { tarefa?: unknown })?.tarefa === "caderno" ? "caderno" : "perguntar";
+  const tarefa = (req.body as { tarefa?: unknown })?.tarefa;
+  const funcionalidade = tarefa === "caderno" || tarefa === "cards_grifos" ? tarefa : "perguntar";
   const resultado = await executarIa(funcionalidade, mensagem, "cloudflare", MODELO);
 
   if (resultado.sucesso) {
