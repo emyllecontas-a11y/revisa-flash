@@ -29,3 +29,41 @@ describe('repetidas', () => {
     expect(temDiferencaImportante('o rim filtra', 'o rim faz filtração')).toBe(false);
   });
 });
+
+describe('repetidas sem IA', () => {
+  const comparar = (x: string, y: string) =>
+    juntarRepetidas({ id: 'a', texto: x }, [{ id: 'a', texto: x }, { id: 'b', texto: y }], [], new Map());
+
+  it('idêntica ignora acento, caixa e pontuação, mesmo em texto curto', () => {
+    expect(comparar('Néfron: unidade do rim.', 'nefron unidade do rim')).toMatchObject([
+      { origem: 'identica', haDiferenca: false },
+    ]);
+  });
+
+  it('letra grega e seta não viram texto idêntico', () => {
+    expect(comparar('receptor α', 'receptor β')).toEqual([]);
+    expect(comparar('renina ↑', 'renina ↓')).toEqual([]);
+  });
+
+  it('com menos de 6 palavras, só a idêntica', () => {
+    expect(comparar('o rim filtra o sangue', 'o rim filtra o sangue bem')).toEqual([]);
+  });
+
+  it('marca como parecida a partir de 0,8 de trincas', () => {
+    const frase = 'o néfron é a unidade funcional do rim';
+    expect(comparar(frase, `${frase} humano`)).toMatchObject([{ origem: 'parecida' }]);
+  });
+
+  it('não marca quando só as palavras coincidem', () => {
+    expect(comparar('o rim filtra o sangue e produz urina', 'o rim produz urina e filtra o sangue')).toEqual([]);
+  });
+
+  it('não trata negação como idêntica e avisa a diferença', () => {
+    expect(comparar('aumenta a pressão', 'não aumenta a pressão')).toEqual([]);
+    const inicio = 'quando a pressão cai o rim libera renina que converte o angiotensinogênio em '
+      + 'angiotensina um e depois a enzima conversora forma angiotensina dois que contrai os vasos e';
+    expect(comparar(`${inicio} aumenta a resistência`, `${inicio} não aumenta a resistência`)).toMatchObject([
+      { origem: 'parecida', haDiferenca: true },
+    ]);
+  });
+});
