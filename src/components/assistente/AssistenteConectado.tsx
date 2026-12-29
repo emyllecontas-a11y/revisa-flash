@@ -7,9 +7,12 @@ import { conteudoDaAnotacao, interpretarComando } from '@/lib/assistente/interpr
 import { carregarAssuntos, executarIntencao } from '@/services/assistente/executarIntencao';
 import { carregarResumoDoDia } from '@/services/resumoDoDiaService';
 import { entenderComIA } from '@/services/assistente/entenderComIA';
-import { entenderComContexto, type PedidoRico } from '@/services/assistente/entenderComContexto';
+import { entenderComContexto, lerAceiteVoz, recusar, type PedidoRico } from '@/services/assistente/entenderComContexto';
 import { montarContextoDaTela } from '@/services/assistente/contextoDaTela';
 import { ConfirmacaoRica } from './ConfirmacaoRica';
+import { ConfirmacaoErro } from './ConfirmacaoErro';
+import { ConfirmacaoNota } from './ConfirmacaoNota';
+import { ehMotivoDeErro } from '@/services/assistente/intencoesV3';
 import { calar, falar } from '@/lib/falar';
 import type { Opcao } from '@/lib/assistente/tipos';
 import { useContextoAtual } from '@/contexts/ContextoEstudoContext';
@@ -67,7 +70,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
   const [anotacao, setAnotacao] = useState<AnotacaoCriada | null>(null);
   const [falhaAoSalvar, setFalhaAoSalvar] = useState<{ texto: string; origem: OrigemAnotacao } | null>(null);
   const [perguntando, setPerguntando] = useState(false);
-  const [rico, setRico] = useState<{ frase: string; pedido: PedidoRico; nota: string | null } | null>(null);
+  const [rico, setRico] = useState<{ n: number; frase: string; pedido: PedidoRico; nota: string | null } | null>(null);
   const perguntandoRef = useRef(false);
   const perguntar = (valor: boolean) => {
     perguntandoRef.current = valor;
@@ -123,6 +126,17 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
   };
 
   const responder = async (frase: string, origem: OrigemAnotacao = 'digitado') => {
+    // Com o estendido ligado, "errei ..." abre o cartão do erro (sem IA e sem gravar nada)
+    if (!perguntandoRef.current && ehMotivoDeErro(frase) && lerAceiteVoz(userId).length) {
+      const n = ++pedidoRef.current;
+      calar();
+      limpar();
+      setTranscricao(frase);
+      setRico({ n, frase, pedido: { intencao: 'motivo_erro', conceito: null, justificativa: null }, nota: null });
+      setEstado('parado');
+      dizer('Confira na tela.');
+      return;
+    }
     const conteudo = conteudoDaAnotacao(frase);
     if (perguntandoRef.current) {
       if (interpretarComando(frase) === 'cancelar') return cancelarPergunta();
@@ -175,7 +189,7 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
       const estendido = achado as PedidoRico | null;
       if (estendido) {
         const ficha = window.location.pathname.match(/^\/cerebro\/nota\/([^/]+)/)?.[1] ?? null;
-        setRico({ frase, pedido: estendido, nota: ficha });
+        setRico({ n: pedido, frase, pedido: estendido, nota: ficha });
         setEstado('parado');
         dizer(estendido.intencao === 'anexar_a_nota' ? 'Veja o texto antes de anexar.' : 'Confira na tela.');
         return;
@@ -277,9 +291,34 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
         pontuar={anotacao.origem === 'voz' && pontuarComIA && avisoIAVisto}
       />
     </>
+  ) : rico?.pedido.intencao === 'motivo_erro' ? (
+    <ConfirmacaoErro
+      key={rico.n}
+      userId={userId}
+      frase={rico.frase}
+      conceito={rico.pedido.conceito}
+      onDescartar={() => {
+        recusar(userId, rico.frase);
+        setRico(null);
+      }}
+    />
+  ) : rico?.pedido.intencao === 'criar_nota_conceito' || rico?.pedido.intencao === 'abrir_nota_existente' ? (
+    <ConfirmacaoNota
+      key={rico.n}
+      userId={userId}
+      intencao={rico.pedido.intencao}
+      conceito={rico.pedido.conceito}
+      podeAbrir={desktop}
+      onCriar={(texto) => salvarAnotacao(userId, texto, 'digitado', contexto.capturar)}
+      onAbrir={(id) => navegar(`/cerebro/nota/${id}`)}
+      onDescartar={() => {
+        recusar(userId, rico.frase);
+        setRico(null);
+      }}
+    />
   ) : rico ? (
     <ConfirmacaoRica
-      key={rico.frase}
+      key={rico.n}
       userId={userId}
       frase={rico.frase}
       pedido={rico.pedido}

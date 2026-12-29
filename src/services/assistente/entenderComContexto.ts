@@ -1,11 +1,16 @@
 // Assistente estendido: aceite, chamada a /api/entender com o contexto e cache em memória.
 import type { ContextoDaTela } from './contextoDaTela';
 
-export type Intencao = 'duvida' | 'pesquisar_depois' | 'anexar_a_nota';
+export type Intencao =
+  | 'duvida' | 'pesquisar_depois' | 'anexar_a_nota'
+  | 'motivo_erro' | 'criar_nota_conceito' | 'abrir_nota_existente';
 export interface PedidoRico { intencao: Intencao; conceito: string | null; justificativa: string | null }
 export type Rico = PedidoRico | { aviso: string } | null;
 
-const INTENCOES: string[] = ['duvida', 'pesquisar_depois', 'anexar_a_nota'];
+const INTENCOES: string[] = [
+  'duvida', 'pesquisar_depois', 'anexar_a_nota',
+  'motivo_erro', 'criar_nota_conceito', 'abrir_nota_existente',
+];
 const DEZ_MIN = 600_000;
 const chave = (userId: string) => `revisaflash_voz_estendido_${userId}`;
 const cache = new Map<string, { quando: number; pedido: PedidoRico }>();

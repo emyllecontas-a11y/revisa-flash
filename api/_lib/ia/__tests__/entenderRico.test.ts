@@ -19,6 +19,12 @@ describe("entender_rico", () => {
     expect(lerRico("não é json", "")).toBeNull();
   });
 
+  it("aceita as intenções da V3", () => {
+    for (const i of ["motivo_erro", "criar_nota_conceito", "abrir_nota_existente"]) {
+      expect(lerRico(`{"intencao":"${i}"}`, "")?.intencao).toBe(i);
+    }
+  });
+
   it("descarta conceito inventado", () => {
     const resposta = '{"intencao":"pesquisar_depois","conceito":"Hipertensão"}';
     expect(lerRico(resposta, "pesquisar hipertensao")?.conceito).toBe("Hipertensão");

@@ -80,6 +80,9 @@ Intenções permitidas:
 - "duvida": ela diz que tem uma dúvida
 - "pesquisar_depois": ela quer pesquisar ou estudar melhor um assunto depois
 - "anexar_a_nota": ela pede para acrescentar uma informação à anotação dela
+- "motivo_erro": ela explica por que errou ou diz que confundiu uma coisa com outra
+- "criar_nota_conceito": ela pede para criar uma nota sobre um assunto
+- "abrir_nota_existente": ela pede para abrir ou achar uma nota que já tem
 - "sem_acao": qualquer outro pedido, negação ou incerteza
 "conceito" é o assunto citado na frase ou no contexto, com as mesmas palavras, ou null. Nunca invente.
 "justificativa" tem no máximo 120 caracteres.

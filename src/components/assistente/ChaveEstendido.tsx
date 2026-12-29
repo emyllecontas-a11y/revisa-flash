@@ -23,7 +23,7 @@ export function ChaveEstendido({ userId }: { userId: string }) {
     <div className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
       <p className="font-semibold text-foreground">Assistente de voz estendido</p>
       <p className="text-foreground/60">
-        Entende dúvida, pesquisar depois e anexar à nota. Quando ligado, a frase dita e um resumo curto da tela
+        Entende dúvida, pesquisar depois, anexar à nota, motivo do erro, criar e abrir nota. Quando ligado, a frase dita e um resumo curto da tela
         (disciplina e tópico) são enviados à IA da Cloudflare. Nada é salvo sem a sua aprovação.
       </p>
       <Button type="button" size="sm" variant="outline" aria-pressed={ligado} onClick={() => void alternar()}>

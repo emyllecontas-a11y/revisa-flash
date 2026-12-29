@@ -1,6 +1,9 @@
 // Pedido e resposta da tarefa entender_rico. Funções puras: nada é registrado.
 
-export const INTENCOES = ["duvida", "pesquisar_depois", "anexar_a_nota", "sem_acao"] as const;
+export const INTENCOES = [
+  "duvida", "pesquisar_depois", "anexar_a_nota",
+  "motivo_erro", "criar_nota_conceito", "abrir_nota_existente", "sem_acao",
+] as const;
 
 const CAMPOS: Record<string, Record<string, number>> = {
   aula: { disciplina: 80, topico: 80, subtopico: 80, titulo_aula: 80, trecho_atual: 400 },
