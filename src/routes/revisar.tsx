@@ -6,6 +6,7 @@ import { Plus } from 'lucide-react';
 import { AppShell } from '@/components/app-shell';
 import { useNotasDoDia } from '@/components/cerebro/useNotasDoDia';
 import { RevisaoView, type NivelDeRevisao } from '@/components/revisao/RevisaoView';
+import { ResumoDaRevisao } from '@/components/revisao/ResumoDaRevisao';
 import { Button } from '@/components/ui/button';
 import { useRegistrarContextoDeTela } from '@/contexts/ContextoEstudoContext';
 import { useAppUser } from '@/contexts/UserContext';
@@ -225,6 +226,9 @@ function Revisar({ userId }: { userId: string }) {
         onTentarDeNovo={() => void carregar()}
         resumo={{ concluidas: concluidas.map(resumido), puladas: puladas.map(resumido) }}
       />
+      {atual && revelada === atual.id && (
+        <ResumoDaRevisao key={atual.id} assunto={`${atual.discipline}: ${atual.topicName}`} notas={doAssunto} />
+      )}
       {atual && revelada === atual.id && (
         <PainelNotasRelacionadas
           key={atual.id}
