@@ -6,13 +6,14 @@ import { useDitadoVoz } from '@/hooks/useDitadoVoz';
 import { ehAtalhoDoMicrofone } from '@/lib/assistente/atalhos';
 import { useToast } from '@/hooks/useToast';
 import { mensagemErroDitado } from '@/lib/ditadoVoz';
+import { criarBlocoDeFala } from '@/lib/modoAula/blocoDeFala';
 import { marcaDaAula, trechoNovo } from '@/lib/modoAula/trechoNovo';
 import { resolverContexto, type PistasDeContexto } from '@/lib/notas/reconhecerAssuntos';
 import { montarContextoDaTela } from '@/services/assistente/contextoDaTela';
 import { lerAceiteVoz } from '@/services/assistente/entenderComContexto';
 import { criarEsperaDePausa, interpretarNaAula } from '@/services/assistente/modoAssistenteAula';
-import { pontuarAnotacao, salvarAnotacao } from '@/services/notas/anotarPorVoz';
-import { alterarNota, observarNotas } from '@/services/notas/notasRepositorio';
+import { acrescentarNaAnotacao, pontuarAnotacao, salvarAnotacao } from '@/services/notas/anotarPorVoz';
+import { alterarNota, lerNota, observarNotas } from '@/services/notas/notasRepositorio';
 import type { StudyNote } from '@/services/notas/tipos';
 import { CartaoAssistenteAula, type CartaoDaAula } from './CartaoAssistenteAula';
 import { PainelModoAula, type SituacaoModoAula } from './PainelModoAula';
@@ -55,19 +56,24 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
   const salvoRef = useRef('');
   const parcialRef = useRef('');
   const naoSalvosRef = useRef<string[]>([]);
-  const filaRef = useRef<Promise<unknown>>(Promise.resolve());
+  // Falas seguidas viram uma anotação só; a pontuação roda quando ela termina
+  const [bloco] = useState(() =>
+    criarBlocoDeFala({
+      criar: async (bruto) =>
+        (await salvarAnotacao(userId, bruto, 'voz', async (dic) => resolverContexto(pistas, dic), [marca])).id,
+      acrescentar: (id, bruto) =>
+        acrescentarNaAnotacao(userId, id, bruto, async (dic) => resolverContexto(pistas, dic)),
+      encerrar: (id) => {
+        if (!pontuarRef.current) return;
+        void lerNota(userId, id).then((n) => n && pontuarAnotacao(userId, id, n.texto)).catch(() => {});
+      },
+    }),
+  );
 
-  // Um salvamento por vez, para as anotações ficarem na ordem em que foram faladas
   const salvar = (bruto: string) => {
-    filaRef.current = filaRef.current.then(async () => {
-      try {
-        const nota = await salvarAnotacao(userId, bruto, 'voz', async (dic) => resolverContexto(pistas, dic), [marca]);
-        // Não espera a IA: a anotação já está salva como foi falada
-        if (pontuarRef.current) void pontuarAnotacao(userId, nota.id, nota.texto);
-      } catch {
-        naoSalvosRef.current.push(bruto);
-        setErroAoSalvar(true);
-      }
+    void bloco.falar(bruto).catch(() => {
+      naoSalvosRef.current.push(bruto);
+      setErroAoSalvar(true);
     });
   };
   const salvarRef = useRef(salvar);
@@ -130,6 +136,7 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
       salvoRef.current = final;
       if (ligadoRef.current && !ocupadoRef.current) espera.ouvir(novo, provisorio);
       else if (novo) salvarRef.current(novo);
+      bloco.atividade(provisorio);
       parcialRef.current = provisorio;
       setParcial(provisorio);
     },
@@ -139,7 +146,10 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
       else toast.error(mensagem);
     },
     // Parou o microfone (botão ou Espaço): envia o pedido sem esperar a pausa
-    onFim: () => espera.enviar(),
+    onFim: () => {
+      espera.enviar();
+      void bloco.fechar();
+    },
   });
 
   useEffect(() => {
@@ -174,10 +184,11 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
       for (const texto of [pendenteRef.current, espera.retirar(), parcialRef.current]) {
         if (texto.trim()) salvarRef.current(texto);
       }
+      void bloco.fechar();
       pendenteRef.current = '';
       parcialRef.current = '';
     };
-  }, [espera]);
+  }, [espera, bloco]);
 
   const fecharAviso = () => {
     try {
@@ -192,6 +203,7 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
     salvoRef.current = '';
     parcialRef.current = '';
     setParcial('');
+    void bloco.fechar();
     voz.iniciar();
   };
 

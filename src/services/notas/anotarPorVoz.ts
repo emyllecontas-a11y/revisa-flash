@@ -62,6 +62,31 @@ export async function salvarAnotacao(
   return { id, dia, texto, origem };
 }
 
+/** Continua a mesma anotação. Devolve falso se ela foi apagada. */
+export async function acrescentarNaAnotacao(
+  userId: string,
+  id: string,
+  bruto: string,
+  capturarContexto: (dicionario: Assunto[]) => Promise<ContextoResolvido | null>,
+): Promise<boolean> {
+  if (!(await lerNota(userId, id))) return false;
+  const trecho = formatarDitado(bruto).trim();
+  if (!trecho) return true;
+  // Lê o texto gravado agora: uma correção feita à mão não se perde
+  await alterarNota(userId, id, (n) => ({
+    texto: /^[,.;:!?]/.test(trecho) || !n.texto ? n.texto + trecho : `${n.texto} ${trecho}`,
+    texto_ditado: n.texto_ditado ? `${n.texto_ditado} ${bruto}` : bruto,
+  }));
+  try {
+    const dicionario = await carregarDicionario(userId);
+    const contexto = await capturarContexto(dicionario);
+    await alterarVinculos(userId, id, (n) => ({ vinculos: reconhecer(n.texto, dicionario, contexto, n.vinculos_rejeitados) }));
+  } catch {
+    // o texto já está salvo
+  }
+  return true;
+}
+
 export type ResultadoDaPontuacao = 'pontuada' | 'como-falada' | 'nenhum';
 
 /** Só troca o texto se ninguém mexeu nele desde que foi salvo. */
