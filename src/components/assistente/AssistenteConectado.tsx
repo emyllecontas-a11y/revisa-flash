@@ -11,6 +11,8 @@ import { entenderComContexto, lerAceiteVoz, recusar, type PedidoRico } from '@/s
 import { montarContextoDaTela } from '@/services/assistente/contextoDaTela';
 import { ConfirmacaoRica } from './ConfirmacaoRica';
 import { ConfirmacaoErro } from './ConfirmacaoErro';
+import { ConfirmacaoErroQuestao } from './ConfirmacaoErroQuestao';
+import { questaoNaTela, type QuestaoNaTela } from '@/services/assistente/questaoNaTela';
 import { ConfirmacaoNota } from './ConfirmacaoNota';
 import { ConfirmacaoLigacao } from './ConfirmacaoLigacao';
 import { ehMotivoDeErro } from '@/services/assistente/intencoesV3';
@@ -81,6 +83,7 @@ export function AssistenteConectado({
   const [falhaAoSalvar, setFalhaAoSalvar] = useState<{ texto: string; origem: OrigemAnotacao } | null>(null);
   const [perguntando, setPerguntando] = useState(false);
   const [rico, setRico] = useState<{ n: number; frase: string; pedido: PedidoRico; nota: string | null } | null>(null);
+  const [erroDeQuestao, setErroDeQuestao] = useState<{ n: number; frase: string; questao: QuestaoNaTela } | null>(null);
   const perguntandoRef = useRef(false);
   const perguntar = (valor: boolean) => {
     perguntandoRef.current = valor;
@@ -113,6 +116,7 @@ export function AssistenteConectado({
     setFalhaAoSalvar(null);
     setReorganizacao(null);
     setRico(null);
+    setErroDeQuestao(null);
   };
 
   const anotar = async (texto: string, origem: OrigemAnotacao) => {
@@ -136,6 +140,18 @@ export function AssistenteConectado({
   };
 
   const responder = async (frase: string, origem: OrigemAnotacao = 'digitado') => {
+    // Questão respondida na tela: "errei ..." já vem preenchido (sem IA)
+    const questao = questaoNaTela();
+    if (!perguntandoRef.current && questao && ehMotivoDeErro(frase)) {
+      const n = ++pedidoRef.current;
+      calar();
+      limpar();
+      setTranscricao(frase);
+      setErroDeQuestao({ n, frase, questao });
+      setEstado('parado');
+      dizer('Confira na tela.');
+      return;
+    }
     // Com o estendido ligado, "errei ..." abre o cartão do erro (sem IA e sem gravar nada)
     if (!perguntandoRef.current && ehMotivoDeErro(frase) && lerAceiteVoz(userId).length) {
       const n = ++pedidoRef.current;
@@ -318,6 +334,14 @@ export function AssistenteConectado({
         pontuar={anotacao.origem === 'voz' && pontuarComIA && avisoIAVisto}
       />
     </>
+  ) : erroDeQuestao ? (
+    <ConfirmacaoErroQuestao
+      key={erroDeQuestao.n}
+      userId={userId}
+      frase={erroDeQuestao.frase}
+      questao={erroDeQuestao.questao}
+      onDescartar={() => setErroDeQuestao(null)}
+    />
   ) : rico?.pedido.intencao === 'motivo_erro' ? (
     <ConfirmacaoErro
       key={rico.n}

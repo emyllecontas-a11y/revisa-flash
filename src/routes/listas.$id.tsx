@@ -1,4 +1,5 @@
 // src/routes/listas.$id.tsx
+import { useQuestaoNaTela } from '@/services/assistente/questaoNaTela';
 import { PainelNotasRelacionadas } from '@/components/integracoes/PainelNotasRelacionadas';
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
@@ -427,6 +428,10 @@ export default function ListaPlayerPage() {
   // ============================================================
   // ATALHOS
   // ============================================================
+  const questaoDaVez = lista?.questoes[idx];
+  const respostaDaVez = questaoDaVez ? respostas[questaoDaVez.numero] : undefined;
+  useQuestaoNaTela(fase === "correcao" || (fase === "resolvendo" && respostaDaVez) ? questaoDaVez : null, respostaDaVez);
+
   useEffect(() => {
     if (fase !== "resolvendo" || !lista) return;
 

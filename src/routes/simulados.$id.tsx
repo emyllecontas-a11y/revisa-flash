@@ -1,4 +1,5 @@
 // src/routes/simulados.$id.tsx
+import { useQuestaoNaTela } from '@/services/assistente/questaoNaTela';
 import { PainelNotasRelacionadas } from '@/components/integracoes/PainelNotasRelacionadas';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { AvisoSemInternet } from "@/components/AvisoSemInternet";
@@ -139,6 +140,8 @@ export default function SimuladoPlayerPage() {
   const [painel, setPainel] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
   const [resultadoSalvo, setResultadoSalvo] = useState<any>(null);
+  const questaoDaVez = fase === "correcao" ? simulado?.questoes?.[idx] : null;
+  useQuestaoNaTela(questaoDaVez, questaoDaVez ? (resultadoSalvo?.respostas || progresso.respostas)[questaoDaVez.numero] : null);
 
   const [anotacoes, setAnotacoes] = useState<Map<string, AnotacaoQuestao[]>>(new Map());
 

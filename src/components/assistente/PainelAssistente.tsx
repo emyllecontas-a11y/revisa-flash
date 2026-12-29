@@ -94,7 +94,7 @@ export function PainelAssistente({
     <aside
       id="painel-assistente"
       aria-label="Assistente"
-      className="fixed right-0 top-[68px] z-40 flex h-[calc(100dvh-68px)] w-full flex-col overflow-hidden border-l border-border bg-background shadow-elevated sm:w-[390px]"
+      className="fixed right-0 top-[68px] z-[110] flex h-[calc(100dvh-68px)] w-full flex-col overflow-hidden border-l border-border bg-background shadow-elevated sm:w-[390px]"
     >
       <header className="flex h-16 shrink-0 items-center justify-between border-b border-border px-4">
         <div className="flex min-w-0 items-center gap-3">

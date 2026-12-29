@@ -1,3 +1,4 @@
+import { useQuestaoNaTela } from '@/services/assistente/questaoNaTela';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { QuestaoComCaneta } from "@/components/QuadroCaneta";
 import { salvarTentativaAvulsa, type QuestaoBanco, buscarComentarioSobDemanda } from "@/services/bancoQuestoesService";
@@ -69,6 +70,7 @@ export function BancoPlayerInline({ userId, questoes, startIndex = 0, resumoFilt
   const eliminadasAtuais = eliminadas[idx] || [];
   const respostaConfirmada = questaoAtual ? respostasConfirmadas[questaoAtual.id] : null;
   const selecionadaAtual = respostaConfirmada || selecionada;
+  useQuestaoNaTela(respondida ? questaoAtual : null, respostaConfirmada);
 
   // ===== 4. useMemo =====
   const alternativasView = useMemo(() => {

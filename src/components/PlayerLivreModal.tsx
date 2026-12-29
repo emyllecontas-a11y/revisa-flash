@@ -1,4 +1,5 @@
 // src/components/PlayerLivreModal.tsx
+import { useQuestaoNaTela } from '@/services/assistente/questaoNaTela';
 import { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { QuestaoComCaneta } from "@/components/QuadroCaneta";
@@ -51,6 +52,7 @@ export function PlayerLivreModal({ userId, questoes, onClose, cadernoId }: Props
 
   const questaoAtual = questoesSorteio[idx];
   const respondida = questaoAtual ? !!respostasConfirmadas[questaoAtual.id] : false;
+  useQuestaoNaTela(fase === "jogando" && respondida ? questaoAtual : null, questaoAtual ? respostasConfirmadas[questaoAtual.id] : null);
 
   useEffect(() => {
     if (fase === "jogando" && !respondida) {
