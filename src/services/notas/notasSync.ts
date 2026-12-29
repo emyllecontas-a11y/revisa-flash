@@ -1,10 +1,14 @@
 // Liga o motor de sincronização ao RxDB e ao Supabase. Não usa pending_operations.
 import { sincronizarTabela, type Local, type Remoto } from './motorDeSync';
+import { localZettel, TABELAS_ZETTEL } from './syncZettel';
 import type { Sincronizavel } from './tipos';
 
 export const TABELAS = ['study_notes', 'study_note_aliases'] as const;
-export const chaveCursor = (tabela: string, userId: string) =>
-  tabela === 'study_notes' ? `revisaflash_notas_cursor_${userId}` : `revisaflash_notas_cursor_${userId}_apelidos`;
+const SUFIXOS: Record<string, string> = {
+  study_notes: '', study_note_aliases: '_apelidos', study_note_analises: '_analises', study_note_links: '_links',
+};
+/** Cada tabela tem o próprio marcador; se dividirem um, dados deixam de baixar. */
+export const chaveCursor = (tabela: string, userId: string) => `revisaflash_notas_cursor_${userId}${SUFIXOS[tabela]}`;
 
 export type EstadoSync = 'parado' | 'sincronizando' | 'ok' | 'falhou';
 let estado: EstadoSync = 'parado';
@@ -69,6 +73,20 @@ async function remotoDe(tabela: string): Promise<Remoto> {
   };
 }
 
+async function sincronizarUma(tabela: string, userId: string) {
+  const local = await localDe(tabela);
+  await sincronizarTabela({
+    userId,
+    local: (TABELAS_ZETTEL as readonly string[]).includes(tabela) ? localZettel(local) : local,
+    remoto: await remotoDe(tabela),
+    cursor: {
+      ler: () => localStorage.getItem(chaveCursor(tabela, userId)),
+      gravar: (v) => localStorage.setItem(chaveCursor(tabela, userId), v),
+    },
+    guardarCopia: tabela === 'study_notes',
+  });
+}
+
 let emAndamento: Promise<boolean> | null = null;
 
 /** Devolve false se falhou (sem internet, sem migração, sessão vencida). Nunca lança. */
@@ -76,17 +94,14 @@ export function sincronizarNotas(userId: string): Promise<boolean> {
   emAndamento ??= (async () => {
     mudar('sincronizando');
     try {
-      for (const tabela of TABELAS) {
-        await sincronizarTabela({
-          userId,
-          local: await localDe(tabela),
-          remoto: await remotoDe(tabela),
-          cursor: {
-            ler: () => localStorage.getItem(chaveCursor(tabela, userId)),
-            gravar: (v) => localStorage.setItem(chaveCursor(tabela, userId), v),
-          },
-          guardarCopia: tabela === 'study_notes',
-        });
+      for (const tabela of TABELAS) await sincronizarUma(tabela, userId);
+      // Ligações vêm depois: se falharem, as anotações já foram sincronizadas
+      for (const tabela of TABELAS_ZETTEL) {
+        try {
+          await sincronizarUma(tabela, userId);
+        } catch (e: any) {
+          console.warn('[ligações] sincronização falhou', e?.code ?? '');
+        }
       }
       mudar('ok');
       return true;

@@ -1,6 +1,7 @@
 // Lê e grava só study_note_analises e study_note_links. Toda consulta filtra user_id.
 // Este arquivo nunca toca nas anotações.
 import { persistirAnalise, persistirLigacao } from '@/lib/notas/zettelkasten_persist';
+import { agendarSync } from '@/services/notas/notasSync';
 import { CONCEITO_RECUSADO, NAO_REPETIDA, idLink, type AnaliseSalva, type LinkSalvo } from '@/lib/zettel/analise';
 
 async function banco(): Promise<any> {
@@ -37,6 +38,7 @@ export async function gravarAnalise(analise: AnaliseSalva, sugestoes: LinkSalvo[
   for (const s of sugestoes) await persistirLigacao(db, s);
   // A análise vai por último: sem ela, o mesmo texto pode ser reenviado
   await persistirAnalise(db, analise);
+  agendarSync(analise.user_id);
 }
 
 type Decisao =
@@ -75,18 +77,21 @@ export async function gravarDecisao(userId: string, decisao: Decisao): Promise<s
     };
   }
   await persistirLigacao(db, linha);
+  agendarSync(userId);
   return linha.id;
 }
 
 async function marcarExcluida(docs: any[]) {
   const agora = new Date().toISOString();
-  for (const doc of docs) await doc.incrementalPatch({ is_deleted: true, updated_at: agora });
+  for (const doc of docs) await doc.incrementalPatch({ is_deleted: true, updated_at: agora, server_updated_at: null });
 }
 
 export async function desfazerDecisao(userId: string, id: string) {
   const db = await banco();
   const doc = await db.study_note_links.findOne(id).exec();
-  if (doc && doc.user_id === userId) await marcarExcluida([doc]);
+  if (!doc || doc.user_id !== userId) return;
+  await marcarExcluida([doc]);
+  agendarSync(userId);
 }
 
 /** Apaga o que a IA gerou. As decisões da usuária ficam. */
@@ -95,4 +100,5 @@ export async function apagarSugestoes(userId: string) {
   await marcarExcluida(await db.study_note_analises.find({ selector: { user_id: userId } }).exec());
   const links = await db.study_note_links.find({ selector: { user_id: userId } }).exec();
   await marcarExcluida(links.filter((l: any) => l.registro === 'sugestao'));
+  agendarSync(userId);
 }

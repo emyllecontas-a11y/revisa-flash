@@ -1,5 +1,6 @@
 // Antes de sair da conta: envia o que falta e só apaga do aparelho o que já está no servidor.
 import { cancelarSync, chaveCursor, sincronizarNotas, TABELAS } from './notasSync';
+import { TABELAS_ZETTEL } from './syncZettel';
 
 export interface FontesSaida {
   sincronizar(userId: string): Promise<unknown>;
@@ -14,16 +15,21 @@ async function documentos(userId: string): Promise<any[]> {
   return listas.flat();
 }
 
-// Ainda não sincronizam: ficam fora de TABELAS
-const TABELAS_ZETTEL = ['study_note_analises', 'study_note_links'] as const;
+/** Decisões que ainda não foram enviadas. */
+async function decisoesPendentes(userId: string): Promise<number> {
+  const { getDb } = await import('@/lib/db');
+  const db: any = await getDb();
+  const links = await db.study_note_links.find({ selector: { user_id: userId } }).exec();
+  return links.filter((l: any) => l.registro === 'decisao' && !l.server_updated_at).length;
+}
 
-/** Decisões (só ids) ficam no aparelho ao sair, porque ainda não há cópia no servidor. */
+/** Ao sair, só fica no aparelho a decisão que ainda não tem cópia no servidor. */
 async function apagarZettelLocal(userId: string, incluirDecisoes: boolean) {
   const { getDb } = await import('@/lib/db');
   const db: any = await getDb();
   for (const t of TABELAS_ZETTEL) {
     for (const doc of await db[t].find({ selector: { user_id: userId } }).exec()) {
-      if (incluirDecisoes || doc.registro !== 'decisao') await doc.remove();
+      if (incluirDecisoes || doc.registro !== 'decisao' || doc.server_updated_at) await doc.remove();
     }
   }
   localStorage.removeItem(`revisaflash_ia_notas_pausa_${userId}`);
@@ -33,13 +39,14 @@ async function apagarZettelLocal(userId: string, incluirDecisoes: boolean) {
 export async function apagarNotasLocais(userId: string, opcoes: { contaExcluida?: boolean } = {}) {
   cancelarSync();
   for (const doc of await documentos(userId)) await doc.remove();
-  for (const t of TABELAS) localStorage.removeItem(chaveCursor(t, userId));
+  for (const t of [...TABELAS, ...TABELAS_ZETTEL]) localStorage.removeItem(chaveCursor(t, userId));
   await apagarZettelLocal(userId, !!opcoes.contaExcluida);
 }
 
 const reais: FontesSaida = {
   sincronizar: sincronizarNotas,
-  pendentes: async (userId) => (await documentos(userId)).filter((d) => d.pendente).length,
+  pendentes: async (userId) =>
+    (await documentos(userId)).filter((d) => d.pendente).length + (await decisoesPendentes(userId)),
   apagar: apagarNotasLocais,
 };
 
@@ -76,7 +83,7 @@ export async function apagarNotasDoServidor(userId: string): Promise<boolean> {
   try {
     const { getSupabaseWithToken } = await import('@/lib/supabaseClient');
     const sb = await getSupabaseWithToken();
-    for (const t of TABELAS) {
+    for (const t of [...TABELAS, ...TABELAS_ZETTEL]) {
       const { error } = await sb.from(t).delete().eq('user_id', userId);
       if (error) return false;
     }
