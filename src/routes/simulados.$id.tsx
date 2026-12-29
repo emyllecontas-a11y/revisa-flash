@@ -1,4 +1,5 @@
 // src/routes/simulados.$id.tsx
+import { PainelNotasRelacionadas } from '@/components/integracoes/PainelNotasRelacionadas';
 import { useState, useEffect, useCallback, useRef } from "react";
 import { AvisoSemInternet } from "@/components/AvisoSemInternet";
 import { gravarPosicaoPlayer, lerPosicaoPlayer, limparPosicaoPlayer } from "@/lib/sessaoPersistida";
@@ -768,6 +769,14 @@ export default function SimuladoPlayerPage() {
           onRemoverGrifo={handleRemoverGrifo}
           onTrocarCorGrifo={handleTrocarCorGrifo}
           grifarAtivo={true}
+        />
+
+        <PainelNotasRelacionadas
+          key={q.id}
+          userId={user?.id}
+          disciplinaNome={q.area}
+          texto={`${q.enunciado} ${q.comentario_geral ?? ''}`}
+          className="mt-4"
         />
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">

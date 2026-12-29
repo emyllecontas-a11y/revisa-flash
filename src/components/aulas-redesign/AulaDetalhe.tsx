@@ -1,6 +1,7 @@
 // src/components/aulas-redesign/AulaDetalhe.tsx
 // Tela 3 — página da aula: cabeçalho, ações, player real, vídeo/download e material de apoio.
 
+import { PainelNotasRelacionadas } from '@/components/integracoes/PainelNotasRelacionadas';
 import { useRegistrarContextoDeTela } from "@/contexts/ContextoEstudoContext";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -371,6 +372,14 @@ export function AulaDetalhe() {
                 onClick={() => setModoAulaAberto((a) => !a)}
               />
             )}
+            <PainelNotasRelacionadas
+              key={aula.id}
+              userId={user?.id}
+              disciplinaNome={disciplina.nome}
+              topicoNome={aula.assunto}
+              subtopicoNome={aula.subassunto}
+              className="mt-3"
+            />
           </div>
 
           {/* Sempre na mesma posição: ligar ou desligar o teatro não desliga o microfone */}

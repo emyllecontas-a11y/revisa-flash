@@ -1,3 +1,4 @@
+import { PainelNotasRelacionadas } from '@/components/integracoes/PainelNotasRelacionadas';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -224,6 +225,18 @@ function Revisar({ userId }: { userId: string }) {
         onTentarDeNovo={() => void carregar()}
         resumo={{ concluidas: concluidas.map(resumido), puladas: puladas.map(resumido) }}
       />
+      {atual && revelada === atual.id && (
+        <PainelNotasRelacionadas
+          key={atual.id}
+          userId={userId}
+          disciplinaNome={atual.discipline}
+          topicoNome={atual.kind === 'topico' ? atual.topicName : null}
+          subtopicoNome={atual.kind === 'subtopico' ? atual.topicName : null}
+          maximo={3}
+          ocultar={doAssunto.map((n) => n.id)}
+          className="mx-auto mt-4 w-full max-w-3xl"
+        />
+      )}
       {notas.dialogo}
     </>
   );

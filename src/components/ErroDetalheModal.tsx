@@ -2,6 +2,8 @@
 // Abre um erro do caderno com a questão completa: todas as alternativas,
 // a que a pessoa marcou, a correta e o comentário.
 
+import { PainelNotasRelacionadas } from '@/components/integracoes/PainelNotasRelacionadas';
+import { useAppUser } from '@/contexts/UserContext';
 import { useEffect, useState } from 'react';
 import { Pencil } from 'lucide-react';
 import { QuestaoDetalheModal } from '@/components/QuestaoDetalheModal';
@@ -50,6 +52,7 @@ interface Props {
 }
 
 export function ErroDetalheModal({ erro, onClose, onEditar }: Props) {
+  const userId = useAppUser().user?.id;
   const [estado, setEstado] = useState<{ questao: QuestaoCompleta | null; carregando: boolean }>({ questao: null, carregando: true });
 
   useEffect(() => {
@@ -79,6 +82,13 @@ export function ErroDetalheModal({ erro, onClose, onEditar }: Props) {
           {erro.comment && (
             <p className="whitespace-pre-wrap"><b>Minha anotação:</b> {erro.comment}</p>
           )}
+          <PainelNotasRelacionadas
+            userId={userId}
+            disciplinaId={erro.discipline_id}
+            topicoNome={erro.topic}
+            texto={`${textoSimples(erro.question)} ${erro.comment ?? ''}`}
+            erroId={erro.id}
+          />
           <button onClick={onEditar} className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-xs font-semibold hover:bg-surface-2">
             <Pencil className="h-3.5 w-3.5" /> Editar erro
           </button>
