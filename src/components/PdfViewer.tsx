@@ -16,6 +16,7 @@ import { botaoIcone } from '@/components/ControlesQuestao';
 import { mudarCaneta, useCaneta } from '@/lib/ferramentaCaneta';
 import { CORES_NEON, corComOpacidade, escurecerCor, useOpacidadeGrifo } from '@/lib/coresGrifo';
 import { SENTIDO_DO_GRIFO } from '@/lib/grifos';
+import { virarCard } from '@/services/cardsComIa';
 
 import { setupPdfWorker } from '@/lib/pdfWorker';
 import 'react-pdf/dist/Page/TextLayer.css';
@@ -618,6 +619,20 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
       mostrarToast('✓ Texto copiado');
     } catch (e) { console.warn('[Copiar] Erro:', e); }
   }, [selection, mostrarToast]);
+
+  const handleVirarCard = useCallback(async () => {
+    if (!selection || !fileId) return;
+    const trecho = selection.text;
+    window.getSelection()?.removeAllRanges();
+    setSelection(null);
+    mostrarToast('Criando card...');
+    try {
+      await virarCard(fileId, trecho);
+      mostrarToast('✓ Card na caixa de entrada');
+    } catch (e) {
+      mostrarToast((e as Error).message);
+    }
+  }, [selection, fileId, mostrarToast]);
 
   const handleAplicarGrifo = useCallback(async (cor: string) => {
     if (!selection) return;
@@ -2040,6 +2055,18 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
               <Copy className="h-3.5 w-3.5" />
               <span className="hidden xs:inline">Copiar</span>
             </button>
+
+            {fileId && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void handleVirarCard()}
+                className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 h-8 sm:h-7 text-xs sm:text-[11px] font-semibold text-primary hover:bg-primary/25 transition-colors"
+                title="Envia o trecho à IA (Cloudflare) e guarda o card na caixa de entrada"
+              >
+                Virar card
+              </button>
+            )}
 
             <div className="mx-1 h-5 sm:h-4 w-px bg-border" />
 

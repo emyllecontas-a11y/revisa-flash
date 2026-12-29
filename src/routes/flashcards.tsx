@@ -20,6 +20,7 @@ import { RfModal, StatTile } from "@/components/flashcards/RfModal";
 import { BotaoDitado } from "@/components/flashcards/BotaoDitado";
 import { compressAndUploadImage, deleteFlashcardImage, isValidImageFile } from "@/services/flashcardImageService";
 import { useAppUser } from "@/contexts/UserContext";
+import { CaixaDeCards } from "@/components/CaixaDeCards";
 import { NotasDoCard } from "@/components/integracoes/NotasDoCard";
 import { useToast } from "@/hooks/useToast";
 
@@ -1521,7 +1522,8 @@ export default function FlashcardsPage() {
             {errorMessage}
           </div>
         )}
-        <div className="-mt-4 mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        {userId && <CaixaDeCards userId={userId} />}
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <p className="max-w-xl text-sm text-foreground/55">
               Algoritmo de repetição espaçada FSRS. Cards são apresentados no momento ideal para fixar o conteúdo.
