@@ -19,8 +19,10 @@ async function documentos(userId: string): Promise<any[]> {
 async function decisoesPendentes(userId: string): Promise<number> {
   const { getDb } = await import('@/lib/db');
   const db: any = await getDb();
-  const links = await db.study_note_links.find({ selector: { user_id: userId } }).exec();
-  return links.filter((l: any) => l.registro === 'decisao' && !l.server_updated_at).length;
+  const listas = await Promise.all(
+    ['study_note_links', 'study_note_refs'].map((t) => db[t].find({ selector: { user_id: userId } }).exec()),
+  );
+  return listas.flat().filter((l: any) => l.registro === 'decisao' && !l.server_updated_at).length;
 }
 
 /** Ao sair, só fica no aparelho a decisão que ainda não tem cópia no servidor. */
@@ -71,12 +73,12 @@ export async function prepararSaidaDasNotas(
 export async function exportarNotas(userId: string) {
   const { getDb } = await import('@/lib/db');
   const db: any = await getDb();
-  const [notas, apelidos, analises, links] = await Promise.all(
+  const [notas, apelidos, analises, links, refs] = await Promise.all(
     [...TABELAS, ...TABELAS_ZETTEL].map(async (t) =>
       (await db[t].find({ selector: { user_id: userId } }).exec()).map((d: any) => d.toJSON()),
     ),
   );
-  return { study_notes: notas, study_note_aliases: apelidos, study_note_analises: analises, study_note_links: links };
+  return { study_notes: notas, study_note_aliases: apelidos, study_note_analises: analises, study_note_links: links, study_note_refs: refs };
 }
 
 export async function apagarNotasDoServidor(userId: string): Promise<boolean> {

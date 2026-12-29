@@ -20,6 +20,7 @@ import { RfModal, StatTile } from "@/components/flashcards/RfModal";
 import { BotaoDitado } from "@/components/flashcards/BotaoDitado";
 import { compressAndUploadImage, deleteFlashcardImage, isValidImageFile } from "@/services/flashcardImageService";
 import { useAppUser } from "@/contexts/UserContext";
+import { NotasDoCard } from "@/components/integracoes/NotasDoCard";
 import { useToast } from "@/hooks/useToast";
 
 // ============================================================
@@ -1465,6 +1466,12 @@ export default function FlashcardsPage() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
+                        <NotasDoCard
+                          userId={userId}
+                          card={card}
+                          disciplina={getDeckMeta(selectedDeckId || '').disciplina}
+                          topico={card.topico || meta.topico}
+                        />
                         <button
                           onClick={() => openEditModal(card)}
                           className="rfm-icon-btn"

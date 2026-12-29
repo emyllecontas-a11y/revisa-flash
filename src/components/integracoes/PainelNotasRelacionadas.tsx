@@ -1,4 +1,4 @@
-// "Notas deste assunto": só leitura. Só lê as anotações depois que o painel é aberto.
+// "Notas deste assunto". Com "vinculo", permite ligar (só por clique). Só lê as anotações depois que o painel é aberto.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { NotebookText } from 'lucide-react';
@@ -9,6 +9,8 @@ import { extrairTituloNota } from '@/lib/notas/zettelkasten';
 import { observarDicionario } from '@/services/notas/dicionarioDeAssuntos';
 import { observarNotas } from '@/services/notas/notasRepositorio';
 import type { StudyNote } from '@/services/notas/tipos';
+import type { AlvoDaRef } from '@/lib/integracoes/tipos';
+import { LigacoesDaNota } from './LigacoesDaNota';
 
 interface Props extends AssuntoDaTela {
   userId: string | null | undefined;
@@ -16,9 +18,12 @@ interface Props extends AssuntoDaTela {
   /** Notas que a tela já mostra. */
   ocultar?: string[];
   className?: string;
+  /** Card, erro ou questão: mostra os botões de ligar. */
+  vinculo?: AlvoDaRef;
+  inicialAberto?: boolean;
 }
 
-function Lista({ userId, maximo = 5, ocultar, ...tela }: Omit<Props, 'userId' | 'className'> & { userId: string }) {
+function Lista({ userId, maximo = 5, ocultar, vinculo, ...tela }: Omit<Props, 'userId' | 'className' | 'inicialAberto'> & { userId: string }) {
   const [notas, setNotas] = useState<StudyNote[] | null>(null);
   const [dicionario, setDicionario] = useState<Assunto[] | null>(null);
   const [erro, setErro] = useState(false);
@@ -43,6 +48,7 @@ function Lista({ userId, maximo = 5, ocultar, ...tela }: Omit<Props, 'userId' | 
   if (!notas || !dicionario) return <p role="status" className="text-muted-foreground">Procurando notas...</p>;
 
   const achadas = notasRelacionadas(userId, tela, notas, dicionario).filter((n) => !ocultar?.includes(n.id));
+  if (vinculo) return <LigacoesDaNota userId={userId} alvo={vinculo} sugeridas={achadas} notas={notas.filter((n) => n.user_id === userId)} />;
   if (!achadas.length) return <p className="text-muted-foreground">Nenhuma nota sobre este assunto ainda.</p>;
 
   return (
@@ -65,16 +71,16 @@ function Lista({ userId, maximo = 5, ocultar, ...tela }: Omit<Props, 'userId' | 
   );
 }
 
-export function PainelNotasRelacionadas({ userId, className = '', ...resto }: Props) {
+export function PainelNotasRelacionadas({ userId, className = '', inicialAberto = false, ...resto }: Props) {
   const desktop = useRecursosDesktop();
-  const [aberto, setAberto] = useState(false);
+  const [aberto, setAberto] = useState(inicialAberto);
   if (!desktop || !userId) return null;
 
   return (
-    <details className={`rounded-xl border border-border bg-surface p-3 text-sm ${className}`} onToggle={(e) => setAberto(e.currentTarget.open)}>
+    <details open={aberto} className={`rounded-xl border border-border bg-surface p-3 text-sm ${className}`} onToggle={(e) => setAberto(e.currentTarget.open)}>
       <summary className="cursor-pointer font-semibold">
         <NotebookText aria-hidden="true" className="mr-2 inline h-4 w-4 text-primary" />
-        Notas deste assunto
+        {resto.vinculo ? 'Notas relacionadas' : 'Notas deste assunto'}
       </summary>
       {aberto && (
         <div className="mt-2">

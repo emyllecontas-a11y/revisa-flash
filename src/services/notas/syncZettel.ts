@@ -3,7 +3,7 @@
 import type { Local } from './motorDeSync';
 import type { Sincronizavel } from './tipos';
 
-export const TABELAS_ZETTEL = ['study_note_analises', 'study_note_links'] as const;
+export const TABELAS_ZETTEL = ['study_note_analises', 'study_note_links', 'study_note_refs'] as const;
 
 /** updated_at faz o papel de revisão: se mudar durante o envio, a linha continua pendente. */
 const paraMotor = (d: any): Sincronizavel => ({

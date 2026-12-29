@@ -49,3 +49,26 @@ export const studyNoteAliasSchema = {
   properties: { ...comuns, tipo: texto, alvo_id: texto, apelido: texto },
   required: ['id', 'user_id'],
 } as const;
+
+/** Ligação da anotação com card, erro ou questão. */
+export const studyNoteRefSchema = {
+  version: 0,
+  primaryKey: 'id',
+  type: 'object',
+  properties: {
+    id: { type: 'string', maxLength: 64 },
+    user_id: { type: 'string' },
+    nota_id: { type: 'string' },
+    ref_tipo: { type: 'string' },
+    ref_id: { type: 'string' },
+    registro: { type: 'string' },
+    estado: { type: 'string' },
+    origem: { type: 'string' },
+    hash_nota: { type: ['string', 'null'] },
+    created_at: { type: 'string' },
+    updated_at: { type: 'string' },
+    server_updated_at: { type: ['string', 'null'] },
+    is_deleted: { type: 'boolean' },
+  },
+  required: ['id', 'user_id', 'nota_id', 'ref_tipo', 'ref_id', 'registro', 'estado'],
+};

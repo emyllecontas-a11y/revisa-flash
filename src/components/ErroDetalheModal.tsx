@@ -88,6 +88,7 @@ export function ErroDetalheModal({ erro, onClose, onEditar }: Props) {
             topicoNome={erro.topic}
             texto={`${textoSimples(erro.question)} ${erro.comment ?? ''}`}
             erroId={erro.id}
+            vinculo={{ tipo: 'erro', id: erro.id }}
           />
           <button onClick={onEditar} className="inline-flex items-center gap-1.5 rounded-full border border-border px-4 py-2 text-xs font-semibold hover:bg-surface-2">
             <Pencil className="h-3.5 w-3.5" /> Editar erro

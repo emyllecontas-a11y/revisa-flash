@@ -914,6 +914,7 @@ export default function ListaPlayerPage() {
           userId={user?.id}
           disciplinaNome={q.area}
           texto={`${q.enunciado} ${q.comentario_geral ?? ''}`}
+          vinculo={{ tipo: 'questao', id: q.id }}
           className="mt-4"
         />
 

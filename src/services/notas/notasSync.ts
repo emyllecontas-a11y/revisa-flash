@@ -6,6 +6,7 @@ import type { Sincronizavel } from './tipos';
 export const TABELAS = ['study_notes', 'study_note_aliases'] as const;
 const SUFIXOS: Record<string, string> = {
   study_notes: '', study_note_aliases: '_apelidos', study_note_analises: '_analises', study_note_links: '_links',
+  study_note_refs: '_refs',
 };
 /** Cada tabela tem o próprio marcador; se dividirem um, dados deixam de baixar. */
 export const chaveCursor = (tabela: string, userId: string) => `revisaflash_notas_cursor_${userId}${SUFIXOS[tabela]}`;

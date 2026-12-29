@@ -1,5 +1,5 @@
 import { buscarTudo } from './buscarTudo';
-import { studyNoteSchema, studyNoteAliasSchema } from '@/services/notas/esquemas';
+import { studyNoteSchema, studyNoteAliasSchema, studyNoteRefSchema } from '@/services/notas/esquemas';
 import { studyNoteAnaliseSchema, studyNoteLinkSchema } from '@/services/notas/esquemas_zettel';
 // src/lib/db.ts
 import { createRxDatabase, RxDatabase } from 'rxdb';
@@ -1486,6 +1486,7 @@ async function criarDb(): Promise<RxDatabase> {
       study_note_aliases: { schema: studyNoteAliasSchema },
       study_note_analises: { schema: studyNoteAnaliseSchema },
       study_note_links: { schema: studyNoteLinkSchema },
+      study_note_refs: { schema: studyNoteRefSchema },
     });
 
     console.log('✅ Banco local criado com sucesso (v16).');
