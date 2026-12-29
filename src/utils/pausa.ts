@@ -5,6 +5,8 @@ export const ehPausa = (tipo?: string | null, nome?: string | null): boolean =>
 
 export const ehLembrete = (tipo?: string | null, nome?: string | null): boolean =>
   ehPausa(tipo, nome) ||
+  // Simulado também é só lembrança
+  tipo === 'exam' || /\bsimulados?\b/i.test(nome ?? '') ||
   // "Revisão - Flashcard(s)" é só lembrança, seja qual for o tipo cadastrado
   /^revis[aã]o\s*[-–—:]\s*flash ?cards?$/i.test((nome ?? '').trim()) ||
   ((tipo === 'review' || tipo === 'questions') && /^(revis[aã]o|revis[oõ]es|quest[aã]o|quest[oõ]es)$/i.test((nome ?? '').trim()));
