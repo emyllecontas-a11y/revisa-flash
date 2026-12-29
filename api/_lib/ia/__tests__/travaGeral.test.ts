@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const executarIa = vi.hoisted(() => vi.fn(async () => ({ sucesso: true, texto: "ok" })));
 vi.mock("../executar.js", () => ({ executarIa }));
+vi.mock("../cotas.js", () => ({ reservarCota: async () => true }));
 vi.mock("../../auth.js", () => ({ extrairUsuarioReq: async () => "u1" }));
 
 import perguntar from "../../../perguntar.js";
 import pontuar from "../../../pontuar.js";
+import entender from "../../../entender.js";
 
-const corpo = { assunto: "Rim", pergunta: "O que filtra?", anotacoes: [{ numero: 1, dia: "2026-01-01", texto: "néfron" }], texto: "o rim filtra" };
+const corpo = { assunto: "Rim", pergunta: "O que filtra?", anotacoes: [{ numero: 1, dia: "2026-01-01", texto: "néfron" }], texto: "o rim filtra", frase: "o que tenho hoje" };
 
 async function chamar(handler: typeof pontuar) {
   const res = { codigo: 0, status(c: number) { this.codigo = c; return this; }, json() { return this; } };
@@ -15,7 +17,7 @@ async function chamar(handler: typeof pontuar) {
   return res.codigo;
 }
 
-describe("IA_GATEWAY em perguntar e pontuar", () => {
+describe("IA_GATEWAY em perguntar, pontuar e entender", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     executarIa.mockClear();
@@ -26,6 +28,7 @@ describe("IA_GATEWAY em perguntar e pontuar", () => {
     vi.stubEnv("IA_GATEWAY", "desligado");
     expect(await chamar(perguntar)).toBe(503);
     expect(await chamar(pontuar)).toBe(503);
+    expect(await chamar(entender)).toBe(503);
     expect(executarIa).not.toHaveBeenCalled();
   });
 
@@ -34,5 +37,6 @@ describe("IA_GATEWAY em perguntar e pontuar", () => {
     vi.stubEnv("IA_GATEWAY", "");
     expect(await chamar(perguntar)).toBe(200);
     expect(await chamar(pontuar)).toBe(200);
+    expect(await chamar(entender)).toBe(200);
   });
 });

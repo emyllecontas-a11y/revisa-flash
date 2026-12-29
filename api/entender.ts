@@ -40,6 +40,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ provedores: estendido ? ["cloudflare"] : [] });
   }
 
+  // Trava geral das IAs. Só o valor "desligado" bloqueia.
+  if (process.env.IA_GATEWAY?.trim() === "desligado") return res.status(503).json({ erro: "nao-configurado" });
+
   if (excedeuLimite(usuario, LIMITE_POR_MINUTO)) return res.status(429).json({ erro: "muitas" });
 
   if (corpo.tarefa === "rico") {
