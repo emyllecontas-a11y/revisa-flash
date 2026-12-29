@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X, Sparkles, Image, Trash2 } from "lucide-react";
 import { BotaoDitado } from "@/components/flashcards/BotaoDitado";
 import { useFlashcardContext } from "@/contexts/FlashcardContext";
 import { useToast } from "@/hooks/useToast";
+import { idDaColecaoNova } from "@/lib/colecaoNova";
 import { compressAndUploadImage, deleteFlashcardImage, isValidImageFile, formatFileSize } from "@/services/flashcardImageService";
 import { useAppUser } from "@/contexts/UserContext";
 
@@ -43,6 +44,18 @@ export function CriarFlashcardAulaModal({
   // Refs dos campos de texto (usadas pelo ditado por voz)
   const frontRef = useRef<HTMLTextAreaElement>(null);
   const backRef = useRef<HTMLTextAreaElement>(null);
+
+  // Coleção que acabou de ser criada e ainda não apareceu na lista
+  const esperaRef = useRef<{ idsAntes: Set<string>; nome: string } | null>(null);
+  useEffect(() => {
+    const espera = esperaRef.current;
+    if (!espera) return;
+    const id = idDaColecaoNova(espera.idsAntes, espera.nome, decks);
+    if (id) {
+      esperaRef.current = null;
+      setDeckId(id);
+    }
+  }, [decks]);
 
   if (!open) return null;
 
@@ -95,15 +108,15 @@ export function CriarFlashcardAulaModal({
 
   const handleCriarNovaColecao = async () => {
     if (!novoDeckNome.trim()) return;
+    // Anotado antes de criar: a lista pode atualizar durante a criação
+    esperaRef.current = { idsAntes: new Set(decks.map((d) => d.id)), nome: novoDeckNome.trim() };
     try {
       await createDeck(novoDeckNome.trim(), aulaDisciplina || "Aulas");
       toast.success("Baralho criado com sucesso!");
       setNovoDeckNome("");
       setShowNovaColecao(false);
-      if (decks.length > 0) {
-        setDeckId(decks[decks.length - 1].id);
-      }
     } catch (err) {
+      esperaRef.current = null;
       console.error(err);
       toast.error("Erro ao criar baralho");
     }
@@ -354,7 +367,10 @@ export function CriarFlashcardAulaModal({
             ) : (
               <select
                 value={deckId}
-                onChange={(e) => setDeckId(e.target.value)}
+                onChange={(e) => {
+                  esperaRef.current = null; // escolha manual vale mais
+                  setDeckId(e.target.value);
+                }}
                 className="w-full rounded-full border border-border bg-background px-4 py-3 text-sm text-foreground outline-none focus:border-primary transition-colors"
               >
                 {decks.length === 0 ? (
