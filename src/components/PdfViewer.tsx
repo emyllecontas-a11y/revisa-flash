@@ -10,6 +10,7 @@ import { ensureCached, getPdfBlob } from '@/services/pdfCache';
 import { useAppUser } from '@/contexts/UserContext';
 import { CamadaCaneta, type PontoTraco } from '@/components/CamadaCaneta';
 import { OpacidadeGrifo } from '@/components/OpacidadeGrifo';
+import { BotaoImagemPdf, ImagemNoPdf, type RetanguloImagem } from '@/components/ImagensNoPdf';
 import { PainelCaneta } from '@/components/PainelCaneta';
 import { BotaoAtalhosMesa } from '@/components/AtalhosMesa';
 import { botaoIcone } from '@/components/ControlesQuestao';
@@ -654,6 +655,17 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
     } catch (e) { console.error('[Grifos] Erro ao remover:', e); }
   }, []);
 
+  const handleMoverImagem = useCallback(async (id: string, r: RetanguloImagem) => {
+    try {
+      const now = new Date().toISOString();
+      const db = await getDb();
+      const doc = await db.collections.pdf_highlights.findOne({ selector: { id } }).exec();
+      if (doc) await doc.patch({ rects: [r], updated_at: now });
+      setHighlights(prev => prev.map(h => h.id === id ? { ...h, rects: [r], updated_at: now } : h));
+      await enqueueOperation('update', 'pdf_highlights', { id, rects: [r], updated_at: now });
+    } catch (e) { console.error('[Imagem] Erro ao mover:', e); }
+  }, []);
+
   const handleTrocarCor = useCallback(async (id: string, cor: string) => {
     try {
       const now = new Date().toISOString();
@@ -951,7 +963,7 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
     const x = (e.clientX - rect.left) / rect.width;
     const y = (e.clientY - rect.top) / rect.height;
 
-    const highlightsDaPagina = highlights.filter(h => h.page_number === pageNumber && !h.isDeleted);
+    const highlightsDaPagina = highlights.filter(h => h.page_number === pageNumber && !h.isDeleted && !(h.rects[0] as Partial<RetanguloImagem>)?.img);
     const clicked = highlightsDaPagina.find(h =>
       h.rects.some(r => x >= r.x1 && x <= r.x2 && y >= r.y1 && y <= r.y2)
     );
@@ -981,7 +993,7 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
     const x = (e.clientX - rect.left) / rect.width;
     const y = (e.clientY - rect.top) / rect.height;
 
-    const highlightsDaPagina = highlights.filter(h => h.page_number === pageNumber && !h.isDeleted);
+    const highlightsDaPagina = highlights.filter(h => h.page_number === pageNumber && !h.isDeleted && !(h.rects[0] as Partial<RetanguloImagem>)?.img);
     const found = highlightsDaPagina.find(h =>
       h.rects.some(r => x >= r.x1 && x <= r.x2 && y >= r.y1 && y <= r.y2)
     );
@@ -1392,6 +1404,13 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
             )}
 
             {fileId && (
+              <BotaoImagemPdf
+                className={botaoIcone(false)}
+                onNova={(r) => void aplicarMarcacao('[desenho]', [r], pageNumber, 'yellow')}
+              />
+            )}
+
+            {fileId && (
               <PainelCaneta
                 ferramenta={ferramenta}
                 cor={corCaneta}
@@ -1640,7 +1659,17 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                   onApagar={handleRemoverGrifo}
                 />
 
-                {highlightsDaPagina.filter((h) => !(h.rects[0] as PontoTraco | undefined)?.ink).map(h =>
+                {highlightsDaPagina.filter((h) => (h.rects[0] as Partial<RetanguloImagem> | undefined)?.img).map((h) => (
+                  <ImagemNoPdf
+                    key={h.id}
+                    rect={h.rects[0] as unknown as RetanguloImagem}
+                    bloqueada={!!ferramenta}
+                    onMudar={(r) => void handleMoverImagem(h.id, r)}
+                    onApagar={() => void handleRemoverGrifo(h.id)}
+                  />
+                ))}
+
+                {highlightsDaPagina.filter((h) => !(h.rects[0] as PontoTraco | undefined)?.ink && !(h.rects[0] as Partial<RetanguloImagem> | undefined)?.img).map(h =>
                   h.rects.map((rect, i) => {
                     const hasNote = notes.some(n => n.highlight_id === h.id && !n.isDeleted);
                     const isHovered = hoveredHighlight?.id === h.id;
