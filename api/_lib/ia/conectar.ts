@@ -34,14 +34,19 @@ export interface RelacaoIa {
   justificativa: string;
 }
 
-export type TarefaConectar = "conceitos" | "relacoes" | "complementos";
+export type TarefaConectar = "conceitos" | "relacoes" | "complementos" | "sugerir_cards";
+
+export interface CardSugerido {
+  frente: string;
+  verso: string;
+}
 
 export interface PedidoConectar {
   tarefa: TarefaConectar;
   mensagem: string;
   /** Quantidade de candidatas enviadas (0 em "conceitos"). */
   total: number;
-  /** Texto da ficha, para conferir a resposta de "complementos". */
+  /** Texto da ficha, para conferir a resposta de "complementos" e "sugerir_cards". */
   ficha?: string;
 }
 
@@ -54,6 +59,10 @@ const MAX_TEXTO_COMPLEMENTO = 600;
 const MAX_RELACIONADAS = 5;
 const MAX_ITENS = 3;
 const MAX_ITEM = 200;
+const MAX_FRENTES = 10;
+const MAX_FRENTE_EXISTENTE = 60;
+const MAX_FRENTE = 200;
+const MAX_VERSO = 400;
 
 // Gemini e OpenRouter ficam de fora para anotações (02_ZETTELKASTEN, seções 6 e 14).
 export const PROVEDORES_DE_NOTAS: readonly ProvedorIa[] = ["cloudflare", "groq"];
@@ -108,6 +117,20 @@ export function montarPedido(corpo: unknown): PedidoConectar | null {
       tarefa: "relacoes",
       total: limpas.length,
       mensagem: JSON.stringify({ ficha_nova: ficha, candidatas: limpas }),
+    };
+  }
+
+  if (c.tarefa === "sugerir_cards") {
+    const conceito = c.conceito ?? "";
+    if (typeof conceito !== "string" || conceito.length > MAX_NOME) return null;
+    const frentes = c.frentes ?? [];
+    if (!Array.isArray(frentes) || frentes.length > MAX_FRENTES) return null;
+    if (!frentes.every((f) => textoValido(f, MAX_FRENTE_EXISTENTE))) return null;
+    return {
+      tarefa: "sugerir_cards",
+      total: 0,
+      ficha,
+      mensagem: JSON.stringify({ ficha, conceito, frentes_existentes: frentes }),
     };
   }
 
@@ -212,6 +235,24 @@ export function lerComplementos(texto: string, ficha: string): string[] | null {
     const limpo = item.trim();
     if (!itemAceito(limpo, ficha)) return null;
     saida.push(limpo);
+  }
+  return saida;
+}
+
+/**
+ * null = saída inválida: nada é aproveitado.
+ * Um card com número que não está na ficha é descartado sozinho.
+ */
+export function lerSugestoes(texto: string, ficha: string): CardSugerido[] | null {
+  const lista = extrairJson(texto)?.cards;
+  if (!Array.isArray(lista) || lista.length > MAX_ITENS) return null;
+  const daFicha = new Set(comNumero(ficha));
+  const saida: CardSugerido[] = [];
+  for (const item of lista as Record<string, unknown>[]) {
+    const { frente, verso } = item ?? ({} as Record<string, unknown>);
+    if (!textoValido(frente, MAX_FRENTE) || !textoValido(verso, MAX_VERSO)) return null;
+    if (!comNumero(`${frente} ${verso}`).every((n) => daFicha.has(n))) continue;
+    saida.push({ frente: frente.trim(), verso: verso.trim() });
   }
   return saida;
 }

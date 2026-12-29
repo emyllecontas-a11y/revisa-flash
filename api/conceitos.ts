@@ -3,20 +3,30 @@
 // Conceitos e relações entre anotações. Desligado por padrão: só funciona com
 // IA_GATEWAY=ligado na Vercel. O texto das anotações nunca é registrado em log.
 //
-// Tarefas: "estado" (não chama IA), "conceitos", "relacoes" e "complementos".
+// Tarefas: "estado" (não chama IA), "conceitos", "relacoes", "complementos" e "sugerir_cards".
 
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { extrairUsuarioReq } from "./_lib/auth.js";
 import { excedeuLimite } from "./_lib/limiteUsuario.js";
 import { executarIa } from "./_lib/ia/executar.js";
 import { concluirCota, reservarCota } from "./_lib/ia/cotas.js";
-import { lerComplementos, lerConceitos, lerRelacoes, montarPedido, rotasDeNotas } from "./_lib/ia/conectar.js";
+import {
+  lerComplementos, lerConceitos, lerRelacoes, lerSugestoes, montarPedido, rotasDeNotas,
+} from "./_lib/ia/conectar.js";
 
 const LIMITE_POR_MINUTO = 8;
 // A cota padrão no banco é 1000 unidades por dia: 25 por chamada = 40 chamadas por usuária.
 const UNIDADES_POR_CHAMADA = 25;
 // "complementos" tem um segundo balde: 100 das 1000 unidades = 10 por dia.
 const UNIDADES_POR_COMPLEMENTO = 100;
+// "sugerir_cards": 50 das 1000 unidades = 20 por dia.
+const UNIDADES_POR_SUGESTAO = 50;
+
+/** Tarefas com um segundo limite diário, além do geral. */
+const LIMITES_PROPRIOS: Partial<Record<string, { balde: string; unidades: number; erro: string }>> = {
+  complementos: { balde: "complementos", unidades: UNIDADES_POR_COMPLEMENTO, erro: "limite-complementos" },
+  sugerir_cards: { balde: "cards", unidades: UNIDADES_POR_SUGESTAO, erro: "limite-cards" },
+};
 
 export const config = { maxDuration: 60 };
 
@@ -47,7 +57,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Só passa por provedores que a usuária aceitou
   const aceitos = Array.isArray(corpo.aceitos) ? corpo.aceitos : [];
-  const permitidas = rotas.filter((r) => aceitos.includes(r.provedor)).slice(0, 2);
+  // Sugestão de card só vai à Cloudflare: a política de dados das outras ainda não foi conferida
+  const permitidas = rotas
+    .filter((r) => aceitos.includes(r.provedor))
+    .filter((r) => pedido.tarefa !== "sugerir_cards" || r.provedor === "cloudflare")
+    .slice(0, 2);
   if (!permitidas.length) return res.status(403).json({ erro: "consentimento" });
 
   try {
@@ -55,13 +69,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!(await reservarCota(`conectar:${usuario}`, UNIDADES_POR_CHAMADA))) {
       return res.status(429).json({ erro: "limite-diario" });
     }
-    if (
-      pedido.tarefa === "complementos" &&
-      !(await reservarCota(`complementos:${usuario}`, UNIDADES_POR_COMPLEMENTO))
-    ) {
+    const proprio = LIMITES_PROPRIOS[pedido.tarefa];
+    if (proprio && !(await reservarCota(`${proprio.balde}:${usuario}`, proprio.unidades))) {
       // Nada será enviado: devolve a unidade do limite geral
       await concluirCota(`conectar:${usuario}`, UNIDADES_POR_CHAMADA, 0);
-      return res.status(429).json({ erro: "limite-complementos" });
+      return res.status(429).json({ erro: proprio.erro });
     }
   } catch {
     return res.status(503).json({ erro: "nao-configurado" });
@@ -76,7 +88,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ? lerConceitos(resultado.texto)
           : pedido.tarefa === "relacoes"
             ? lerRelacoes(resultado.texto, pedido.total)
-            : lerComplementos(resultado.texto, pedido.ficha ?? "");
+            : pedido.tarefa === "complementos"
+              ? lerComplementos(resultado.texto, pedido.ficha ?? "")
+              : lerSugestoes(resultado.texto, pedido.ficha ?? "");
       if (lido) return res.status(200).json({ resultado: lido });
       codigo = "saida";
       continue;

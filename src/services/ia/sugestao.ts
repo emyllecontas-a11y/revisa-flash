@@ -18,6 +18,7 @@ export type ErroConectar =
   | 'consentimento'
   | 'limite_diario'
   | 'limite_complementos'
+  | 'limite_cards'
   | 'muitas'
   | 'sem_internet'
   | 'erro';
@@ -40,7 +41,7 @@ async function obterTokenClerk(): Promise<string | null> {
 
 const semInternet = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
-async function chamar(corpo: object): Promise<Resposta<unknown>> {
+async function chamar(corpo: object, prazoMs = 60000): Promise<Resposta<unknown>> {
   if (semInternet()) return { tipo: 'erro', codigo: 'sem_internet' };
   const token = await obterTokenClerk();
   if (!token) return { tipo: 'erro', codigo: 'erro' };
@@ -49,7 +50,7 @@ async function chamar(corpo: object): Promise<Resposta<unknown>> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(corpo),
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(prazoMs),
     });
     const json = (await resposta.json().catch(() => ({}))) as { erro?: unknown };
     if (resposta.ok) return { tipo: 'ok', dados: json };
@@ -57,6 +58,7 @@ async function chamar(corpo: object): Promise<Resposta<unknown>> {
     if (json.erro === 'consentimento') return { tipo: 'erro', codigo: 'consentimento' };
     if (json.erro === 'limite-diario') return { tipo: 'erro', codigo: 'limite_diario' };
     if (json.erro === 'limite-complementos') return { tipo: 'erro', codigo: 'limite_complementos' };
+    if (json.erro === 'limite-cards') return { tipo: 'erro', codigo: 'limite_cards' };
     if (json.erro === 'muitas') return { tipo: 'erro', codigo: 'muitas' };
     return { tipo: 'erro', codigo: 'erro' };
   } catch {
@@ -72,8 +74,8 @@ export async function estadoDaIa(): Promise<EstadoDaIa> {
   return { ativo: dados?.ativo === true && provedores.length > 0, provedores };
 }
 
-async function lista<T>(corpo: object, valido: (item: any) => boolean): Promise<Resposta<T[]>> {
-  const r = await chamar(corpo);
+async function lista<T>(corpo: object, valido: (item: any) => boolean, prazoMs?: number): Promise<Resposta<T[]>> {
+  const r = await chamar(corpo, prazoMs);
   if (r.tipo === 'erro') return r;
   const resultado = (r.dados as { resultado?: unknown }).resultado;
   return Array.isArray(resultado) && resultado.every((i) => i && valido(i))
@@ -97,6 +99,18 @@ export const pedirComplementos = (texto: string, relacionadas: string[], aceitos
   lista<string>(
     { tarefa: 'complementos', nota: { texto }, relacionadas, aceitos },
     (i) => typeof i === 'string',
+  );
+
+export interface CardSugerido {
+  frente: string;
+  verso: string;
+}
+
+export const pedirSugestoesDeCards = (texto: string, conceito: string, frentes: string[], aceitos: string[]) =>
+  lista<CardSugerido>(
+    { tarefa: 'sugerir_cards', nota: { texto }, conceito, frentes, aceitos },
+    (i) => typeof i.frente === 'string' && typeof i.verso === 'string',
+    20000,
   );
 
 /** Mantida da Z2: devolve lista vazia em qualquer falha. */

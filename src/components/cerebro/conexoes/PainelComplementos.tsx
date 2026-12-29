@@ -19,6 +19,7 @@ const MENSAGENS: Record<ErroConectar, string> = {
   consentimento: 'Ligue a chave acima para usar a IA.',
   limite_diario: SEM_COTA,
   limite_complementos: 'Você já usou as 10 consultas de hoje. Nada foi cobrado.',
+  limite_cards: SEM_COTA,
   muitas: 'Muitos pedidos seguidos. Espere um minuto.',
   sem_internet: 'Sem internet. Suas anotações continuam salvas.',
   erro: 'A IA não respondeu direito. Nada foi alterado.',

@@ -10,6 +10,7 @@ import { rascunhoDoCard, subBaralhoDaNota } from '@/lib/integracoes/cardsRelacio
 import { conceitosDaFicha } from '@/lib/zettel/analise';
 import type { StudyNote } from '@/services/notas/tipos';
 import { PainelCardsRelacionados } from './PainelCardsRelacionados';
+import { SugestoesDeCards } from './SugestoesDeCards';
 
 interface Props {
   userId: string;
@@ -40,6 +41,16 @@ function Conteudo({ userId, nota, texto }: Props) {
           frenteInicial={rascunho.frente}
           versoInicial={rascunho.verso}
           topicoInicial={subBaralhoDaNota(nota, dados.dicionario)}
+        />
+      )}
+      {!dados.carregando && (
+        <SugestoesDeCards
+          userId={userId}
+          nota={nota}
+          textoNaoSalvo={texto !== nota.texto}
+          conceito={conceitos[0] ?? ''}
+          subBaralho={subBaralhoDaNota(nota, dados.dicionario)}
+          disciplina={disciplina}
         />
       )}
       <PainelCardsRelacionados userId={userId} alvo={{ tipo: 'nota', conceitos }} notas={[nota]} />

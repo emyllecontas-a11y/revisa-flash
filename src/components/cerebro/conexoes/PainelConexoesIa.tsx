@@ -33,6 +33,7 @@ function mensagemDe(r: ResultadoAnalise): string {
     consentimento: 'Ligue a chave acima para usar a IA.',
     limite_diario: SEM_COTA,
     limite_complementos: SEM_COTA,
+    limite_cards: SEM_COTA,
     muitas: 'Muitos pedidos seguidos. Espere um minuto.',
     sem_internet: 'Sem internet. Suas anotações continuam salvas.',
     erro: 'A IA não respondeu direito. Nada foi alterado.',
