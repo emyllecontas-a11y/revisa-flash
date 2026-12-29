@@ -83,6 +83,7 @@ Intenções permitidas:
 - "motivo_erro": ela explica por que errou ou diz que confundiu uma coisa com outra
 - "criar_nota_conceito": ela pede para criar uma nota sobre um assunto
 - "abrir_nota_existente": ela pede para abrir ou achar uma nota que já tem
+- "ligar_notas": ela diz que o assunto tem relação com outra anotação, ou pede para ligar anotações
 - "sem_acao": qualquer outro pedido, negação ou incerteza
 "conceito" é o assunto citado na frase ou no contexto, com as mesmas palavras, ou null. Nunca invente.
 "justificativa" tem no máximo 120 caracteres.

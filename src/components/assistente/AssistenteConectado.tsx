@@ -12,6 +12,7 @@ import { montarContextoDaTela } from '@/services/assistente/contextoDaTela';
 import { ConfirmacaoRica } from './ConfirmacaoRica';
 import { ConfirmacaoErro } from './ConfirmacaoErro';
 import { ConfirmacaoNota } from './ConfirmacaoNota';
+import { ConfirmacaoLigacao } from './ConfirmacaoLigacao';
 import { ehMotivoDeErro } from '@/services/assistente/intencoesV3';
 import { calar, falar } from '@/lib/falar';
 import type { Opcao } from '@/lib/assistente/tipos';
@@ -311,6 +312,17 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
       podeAbrir={desktop}
       onCriar={(texto) => salvarAnotacao(userId, texto, 'digitado', contexto.capturar)}
       onAbrir={(id) => navegar(`/cerebro/nota/${id}`)}
+      onDescartar={() => {
+        recusar(userId, rico.frase);
+        setRico(null);
+      }}
+    />
+  ) : rico?.pedido.intencao === 'ligar_notas' ? (
+    <ConfirmacaoLigacao
+      key={rico.n}
+      userId={userId}
+      conceito={rico.pedido.conceito}
+      notaAberta={rico.nota}
       onDescartar={() => {
         recusar(userId, rico.frase);
         setRico(null);

@@ -3,13 +3,13 @@ import type { ContextoDaTela } from './contextoDaTela';
 
 export type Intencao =
   | 'duvida' | 'pesquisar_depois' | 'anexar_a_nota'
-  | 'motivo_erro' | 'criar_nota_conceito' | 'abrir_nota_existente';
+  | 'motivo_erro' | 'criar_nota_conceito' | 'abrir_nota_existente' | 'ligar_notas';
 export interface PedidoRico { intencao: Intencao; conceito: string | null; justificativa: string | null }
 export type Rico = PedidoRico | { aviso: string } | null;
 
 const INTENCOES: string[] = [
   'duvida', 'pesquisar_depois', 'anexar_a_nota',
-  'motivo_erro', 'criar_nota_conceito', 'abrir_nota_existente',
+  'motivo_erro', 'criar_nota_conceito', 'abrir_nota_existente', 'ligar_notas',
 ];
 const DEZ_MIN = 600_000;
 const chave = (userId: string) => `revisaflash_voz_estendido_${userId}`;

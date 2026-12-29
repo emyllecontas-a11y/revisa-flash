@@ -20,7 +20,7 @@ describe("entender_rico", () => {
   });
 
   it("aceita as intenções da V3", () => {
-    for (const i of ["motivo_erro", "criar_nota_conceito", "abrir_nota_existente"]) {
+    for (const i of ["motivo_erro", "criar_nota_conceito", "abrir_nota_existente", "ligar_notas"]) {
       expect(lerRico(`{"intencao":"${i}"}`, "")?.intencao).toBe(i);
     }
   });

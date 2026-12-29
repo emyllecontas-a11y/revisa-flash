@@ -2,7 +2,8 @@
 
 export const INTENCOES = [
   "duvida", "pesquisar_depois", "anexar_a_nota",
-  "motivo_erro", "criar_nota_conceito", "abrir_nota_existente", "sem_acao",
+  "motivo_erro", "criar_nota_conceito", "abrir_nota_existente",
+  "ligar_notas", "sem_acao",
 ] as const;
 
 const CAMPOS: Record<string, Record<string, number>> = {
