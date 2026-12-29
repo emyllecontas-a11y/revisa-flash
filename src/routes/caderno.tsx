@@ -12,8 +12,6 @@ import {
 } from '@/lib/caderno/caderno';
 import { acrescentar } from '@/lib/caderno/folha';
 import { CardsDosGrifos } from '@/components/cerebro/caderno/CardsDosGrifos';
-import { CORES_NEON, type ChaveCor } from '@/lib/coresGrifo';
-import { SENTIDO_DO_GRIFO } from '@/lib/grifos';
 import { carregarGrifos } from '@/services/grifosDoAssunto';
 import {
   carregarCaderno, gravarLocal, salvarCaderno, type AlvoDoCaderno, type CadernoSalvo,
@@ -161,7 +159,7 @@ function Caderno({ alvo }: { alvo: AlvoDoCaderno }) {
   const { nome, notas } = assunto;
   const temTexto = !!atual.current.conteudo.trim();
   const novas = notasNovas(notas, atual.current.incluidas ?? {});
-  const suspeitos = temTexto ? numerosNaoAnotados(atual.current.conteudo, [...notas, ...grifos]) : [];
+  const suspeitos = temTexto ? numerosNaoAnotados(atual.current.conteudo.replace(/⟦img:[^⟧]*⟧|⟦#\w+:|⟦pagina⟧/g, ' '), [...notas, ...grifos]) : [];
   const grifosNovos = notasNovas(grifos, atual.current.incluidas ?? {});
 
   const organizar = async (doZero: boolean, origem: StudyNote[] = novas) => {
@@ -250,14 +248,6 @@ function Caderno({ alvo }: { alvo: AlvoDoCaderno }) {
           </Button>
         )}
       </div>
-      <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {Object.entries(SENTIDO_DO_GRIFO).map(([chave, s]) => (
-          <span key={chave} className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: CORES_NEON[chave as ChaveCor].dot }} />
-            {s.cor}: {s.sentido}
-          </span>
-        ))}
-      </p>
       {grifos.length > 0 && <CardsDosGrifos userId={alvo.userId} assunto={nome} grifos={grifos} />}
       <p className="text-xs text-muted-foreground">
         Organizado por IA, confira. Ao organizar, as anotações e os grifos vão para a Cloudflare: não inclua dados de pacientes.

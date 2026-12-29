@@ -7,13 +7,17 @@ export interface No {
   nodeName: string;
   textContent: string | null;
   childNodes: ArrayLike<No>;
+  getAttribute?: (nome: string) => string | null;
 }
 
 /** HTML escrito no texto aparece como letras, nunca como código. Links e imagens não são criados. */
 export function paraHtml(texto: string): string {
   const seguro = texto.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/!?\[([^\]]*)\]\(/g, '\\[$1\\](');
   const html = marked.parse(seguro, { async: false, breaks: true }) as string;
-  return html.replace(/<\/?(a|img)\b[^>]*>/gi, '');
+  return html
+    .replace(/<\/?(a|img)\b[^>]*>/gi, '')
+    .replace(/⟦img:(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)⟧/g, '<img src="$1" style="max-width:100%">')
+    .replace(/⟦(#[0-9a-f]{6}):([^⟦⟧]*)⟧/g, '<font color="$1">$2</font>');
 }
 
 const filhos = (no: No) => Array.from(no.childNodes);
@@ -27,7 +31,13 @@ function cercar(miolo: string, marca: string) {
 function emLinha(no: No): string {
   if (no.nodeType === 3) return (no.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\n/g, ' ').replace(/\*/g, '\\*');
   if (no.nodeName === 'BR') return '\n';
+  if (no.nodeName === 'IMG') {
+    const src = no.getAttribute?.('src') ?? '';
+    return src.startsWith('data:image/') ? `⟦img:${src}⟧` : '';
+  }
   const miolo = filhos(no).map(emLinha).join('');
+  const cor = no.nodeName === 'FONT' ? no.getAttribute?.('color') : null;
+  if (cor && miolo.trim()) return `⟦${cor.toLowerCase()}:${miolo}⟧`;
   if (no.nodeName === 'STRONG' || no.nodeName === 'B') return cercar(miolo, '**');
   if (no.nodeName === 'EM' || no.nodeName === 'I') return cercar(miolo, '*');
   return miolo;
@@ -113,3 +123,25 @@ export function acrescentar(atual: string, novo: string): string {
   }
   return linhas.join('\n');
 }
+
+const QUEBRA = '⟦pagina⟧';
+
+/** Divide o caderno em páginas: nas quebras salvas e quando passa de ~26 linhas. */
+export function paginar(texto: string): string[] {
+  return texto.split(QUEBRA).flatMap((parte) => {
+    const paginas: string[][] = [[]];
+    let linhas = 0;
+    for (const bloco of parte.trim().split(/\n{2,}/)) {
+      const tamanho = bloco.split('\n').reduce((s, l) => s + (l.startsWith('⟦img:') ? 10 : Math.ceil(l.length / 60) || 1), 1);
+      if (linhas && linhas + tamanho > 26) {
+        paginas.push([]);
+        linhas = 0;
+      }
+      paginas[paginas.length - 1].push(bloco);
+      linhas += tamanho;
+    }
+    return paginas.map((p) => p.join('\n\n'));
+  });
+}
+
+export const juntarPaginas = (paginas: string[]) => paginas.join(`\n\n${QUEBRA}\n\n`);

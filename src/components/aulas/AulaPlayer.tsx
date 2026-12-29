@@ -53,7 +53,8 @@ export function AulaPlayer({
   teatro = false,
   onAlternarTeatro,
 }: AulaPlayerProps) {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<Plyr | null>(null);
   const hasRestoredTime = useRef(false);
   const triedFallbackRef = useRef(false);
@@ -96,8 +97,16 @@ export function AulaPlayer({
 
   // Plyr: criado no efeito do elemento e destruído no cleanup (deps [aulaId]).
   useEffect(() => {
-    if (!videoRef.current) return;
-    const videoEl = videoRef.current;
+    // O vídeo é criado fora do React: o Plyr mexe no DOM e deixava o player antigo na tela
+    const host = hostRef.current;
+    if (!host || !fonteInicial.src) return;
+    const videoEl = document.createElement("video");
+    videoEl.src = fonteInicial.src;
+    videoEl.className = "w-full h-full";
+    videoEl.playsInline = true;
+    videoEl.controls = true;
+    host.replaceChildren(videoEl);
+    videoRef.current = videoEl;
     playerRef.current = new Plyr(videoEl, {
       controls: [
         "play-large",
@@ -119,6 +128,10 @@ export function AulaPlayer({
     return () => {
       playerRef.current?.destroy();
       playerRef.current = null;
+      videoEl.pause();
+      videoEl.removeAttribute("src");
+      host.replaceChildren();
+      videoRef.current = null;
     };
   }, [aulaId]);
 
@@ -221,16 +234,7 @@ export function AulaPlayer({
       style={teatro ? { width: "min(100%, calc((100dvh - 7rem) * 16 / 9))", margin: "0 auto" } : undefined}
     >
       <div className="rf-au-player relative aspect-video w-full overflow-hidden bg-black shadow-lg">
-        {fonteInicial.src ? (
-          <video
-            ref={videoRef}
-            src={fonteInicial.src}
-            className="w-full h-full"
-            playsInline
-            controls
-            key={aulaId}
-          />
-        ) : null}
+        <div ref={hostRef} className="h-full w-full" />
         {mensagem ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black">
             {playerMessage === "sem-internet" ? (

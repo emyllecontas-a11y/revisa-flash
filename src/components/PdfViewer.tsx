@@ -1418,6 +1418,17 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
               />
             )}
 
+            {fileId && (
+              <span className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                {Object.entries(SENTIDO_DO_GRIFO).map(([chave, s]) => (
+                  <span key={chave} className="inline-flex items-center gap-1">
+                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: CORES_NEON[chave as keyof typeof CORES_NEON].dot }} />
+                    {s.sentido}
+                  </span>
+                ))}
+              </span>
+            )}
+
             {fileId && <BotaoAtalhosMesa />}
 
             {fileId && (
@@ -1591,7 +1602,41 @@ export function PdfViewer({ url, fileId }: PdfViewerProps) {
                   suavizar={suavizar}
                   cores={CORES_CANETA}
                   opacidadeMarca={opacidadeGrifo}
-                  onNovo={(pontos) => aplicarMarcacao('[desenho]', pontos, pageNumber, corCaneta)}
+                  onNovo={(pontos) => {
+                    // Marca-texto da caneta/mesa passando sobre texto vira grifo de verdade
+                    const pagina = document.querySelector<HTMLElement>('.react-pdf__Page');
+                    if (pontos[0]?.ink === 'marca' && pagina) {
+                      const p = pagina.getBoundingClientRect();
+                      const xs = pontos.map((q) => p.left + q.x1 * p.width);
+                      const ys = pontos.map((q) => p.top + q.y1 * p.height);
+                      const folga = p.width * 0.008;
+                      const [x1, x2, y1, y2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys) - folga, Math.max(...ys) + folga];
+                      const range = document.createRange();
+                      const letra = document.createRange();
+                      const textos = document.createTreeWalker(pagina.querySelector('.react-pdf__Page__textContent') ?? pagina, NodeFilter.SHOW_TEXT);
+                      let achou = false;
+                      for (let n = textos.nextNode(); n; n = textos.nextNode()) {
+                        for (let i = 0; i < (n.textContent?.length ?? 0); i++) {
+                          letra.setStart(n, i);
+                          letra.setEnd(n, i + 1);
+                          const r = letra.getBoundingClientRect();
+                          const cx = r.left + r.width / 2;
+                          const cy = r.top + r.height / 2;
+                          if (cx < x1 || cx > x2 || cy < y1 || cy > y2) continue;
+                          if (!achou) range.setStart(n, i);
+                          range.setEnd(n, i + 1);
+                          achou = true;
+                        }
+                      }
+                      const texto = achou ? range.toString().trim() : '';
+                      const rects = texto ? extrairRectsDaSelecao(range, pagina) : [];
+                      if (rects.length) {
+                        void aplicarMarcacao(texto, rects, pageNumber, corCaneta in SENTIDO_DO_GRIFO ? corCaneta : 'yellow');
+                        return;
+                      }
+                    }
+                    void aplicarMarcacao('[desenho]', pontos, pageNumber, corCaneta);
+                  }}
                   onApagar={handleRemoverGrifo}
                 />
 
