@@ -11,15 +11,23 @@ interface CriarFlashcardAulaModalProps {
   onClose: () => void;
   aulaTitulo?: string;
   aulaDisciplina?: string;
+  /** Texto já preenchido (ex.: vindo de uma anotação). Só grava ao salvar. */
+  frenteInicial?: string;
+  versoInicial?: string;
+  /** Quando informado, o formulário mostra o campo Sub-baralho. */
+  topicoInicial?: string;
 }
 
-export function CriarFlashcardAulaModal({ open, onClose, aulaTitulo, aulaDisciplina }: CriarFlashcardAulaModalProps) {
+export function CriarFlashcardAulaModal({
+  open, onClose, aulaTitulo, aulaDisciplina, frenteInicial, versoInicial, topicoInicial,
+}: CriarFlashcardAulaModalProps) {
   const { decks, createDeck, addCard } = useFlashcardContext();
   const { userId } = useAppUser();
   const toast = useToast();
 
-  const [front, setFront] = useState(aulaTitulo ? `Resumo / Pergunta sobre: ${aulaTitulo}` : "");
-  const [back, setBack] = useState("");
+  const [front, setFront] = useState(frenteInicial ?? (aulaTitulo ? `Resumo / Pergunta sobre: ${aulaTitulo}` : ""));
+  const [back, setBack] = useState(versoInicial ?? "");
+  const [topico, setTopico] = useState(topicoInicial ?? "");
   const [deckId, setDeckId] = useState<string>(decks[0]?.id || "");
   const [showNovaColecao, setShowNovaColecao] = useState(false);
   const [novoDeckNome, setNovoDeckNome] = useState("");
@@ -159,7 +167,8 @@ export function CriarFlashcardAulaModal({ open, onClose, aulaTitulo, aulaDiscipl
       }
 
       // Salvar o card com as URLs das imagens
-      await addCard(targetDeckId, front.trim(), back.trim(), undefined, frontImageUrl, backImageUrl);
+      const meta = topico.trim() ? { topico: topico.trim() } : undefined;
+      await addCard(targetDeckId, front.trim(), back.trim(), meta, frontImageUrl, backImageUrl);
       toast.success("Flashcard criado com sucesso!");
       setFront("");
       setBack("");
@@ -185,7 +194,7 @@ export function CriarFlashcardAulaModal({ open, onClose, aulaTitulo, aulaDiscipl
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-fade-in">
       <div
-        className="w-full max-w-lg rounded-3xl border border-border bg-surface p-6 shadow-2xl relative"
+        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-3xl border border-border bg-surface p-6 shadow-2xl relative"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-5 pb-3 border-b border-border">
@@ -363,6 +372,18 @@ export function CriarFlashcardAulaModal({ open, onClose, aulaTitulo, aulaDiscipl
               <p className="mt-1 text-[11px] text-foreground/45">Nenhuma coleção ainda. Crie uma em "Nova coleção".</p>
             )}
           </div>
+
+          {topicoInicial !== undefined && (
+            <label className="block text-xs font-semibold uppercase tracking-wider text-foreground/70">
+              Sub-baralho (opcional)
+              <input
+                type="text"
+                value={topico}
+                onChange={(e) => setTopico(e.target.value)}
+                className="mt-1.5 w-full rounded-full border border-border bg-background px-4 py-2.5 text-sm font-normal normal-case tracking-normal text-foreground outline-none focus:border-primary"
+              />
+            </label>
+          )}
 
           <div className="pt-3 flex items-center justify-end gap-3 border-t border-border mt-6">
             <button

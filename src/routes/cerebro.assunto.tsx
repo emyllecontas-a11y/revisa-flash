@@ -8,6 +8,8 @@ import { PaginaDoAssunto, type SecaoDoAssunto, type StatusDoAssunto } from '@/co
 import { PerguntarIaConectado } from '@/components/cerebro/PerguntarIaConectado';
 import { ConceitosDoAssunto } from '@/components/cerebro/conexoes/ConceitosDoAssunto';
 import { useNotasDoDia } from '@/components/cerebro/useNotasDoDia';
+import { NavegacaoDoAssunto } from '@/components/integracoes/NavegacaoDoAssunto';
+import { PainelCardsRelacionados } from '@/components/integracoes/PainelCardsRelacionados';
 import { Button } from '@/components/ui/button';
 import { useAppUser } from '@/contexts/UserContext';
 import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
@@ -202,8 +204,14 @@ function Assunto_({ userId, tipo, id }: { userId: string; tipo: Tipo; id: string
         }
         onAbrirDiario={(dia) => navigate(`/cerebro?dia=${dia}`)}
         conceitos={
-          assunto && <ConceitosDoAssunto userId={userId} assuntoId={assunto.id} notaIds={contaveis.map((n) => n.id)} />
+          assunto && (
+            <>
+              <ConceitosDoAssunto userId={userId} assuntoId={assunto.id} notaIds={contaveis.map((n) => n.id)} />
+              <PainelCardsRelacionados userId={userId} alvo={{ tipo: 'assunto', assuntoTipo: tipo, id }} notas={contaveis} />
+            </>
+          )
         }
+        navegacao={assunto && <NavegacaoDoAssunto assunto={assunto} dicionario={dicionario} />}
         apelidos={
           assunto && (
             <ApelidosDoAssunto

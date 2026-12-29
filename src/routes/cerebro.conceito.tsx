@@ -5,6 +5,8 @@ import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { ChipDeConceito } from '@/components/cerebro/conexoes/ChipDeConceito';
 import { useConexoes } from '@/components/cerebro/conexoes/useConexoes';
+import { LinkDoMapa } from '@/components/integracoes/NavegacaoDoAssunto';
+import { PainelCardsRelacionados } from '@/components/integracoes/PainelCardsRelacionados';
 import { useAppUser } from '@/contexts/UserContext';
 import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
 import { extrairTituloNota } from '@/lib/notas/zettelkasten';
@@ -42,6 +44,14 @@ function Conceito({ userId, chave }: { userId: string; chave: string }) {
     .filter((f) => f.conceitos.some(bate))
     .sort((a, b) => b.nota.dia.localeCompare(a.nota.dia));
   const nome = fichas[0]?.conceitos.find(bate)?.nomeOriginal ?? chave;
+  const doConceito = fichas.flatMap((f) => f.conceitos.filter(bate));
+  const nomes = [nome, ...doConceito.flatMap((c) => [c.nomeOriginal, ...c.sinonimos])];
+  // Tópicos e subtópicos confirmados das anotações deste conceito
+  const assuntos = dados.dicionario.filter(
+    (a) =>
+      a.tipo !== 'disciplina' &&
+      fichas.some((f) => f.nota.vinculos.some((v) => !v.sugestao && v.tipo === a.tipo && v.alvo_id === a.id)),
+  );
   const vizinhos = new Map<string, ConceitoNota>();
   for (const f of fichas) {
     for (const c of f.conceitos) {
@@ -61,6 +71,18 @@ function Conceito({ userId, chave }: { userId: string; chave: string }) {
         <ArrowLeft aria-hidden="true" /> Voltar
       </Button>
       <h1 className="font-display text-2xl font-bold text-foreground">{nome}</h1>
+      <nav aria-label="Assuntos deste conceito" className="flex flex-wrap items-center gap-1.5 text-foreground/70">
+        {assuntos.map((a) => (
+          <Link
+            key={`${a.tipo}:${a.id}`}
+            to={`/cerebro/assunto/${a.tipo}/${a.id}`}
+            className="rounded-full border border-border px-2.5 py-1 text-xs font-medium hover:border-primary/50 hover:text-primary"
+          >
+            {a.nome}
+          </Link>
+        ))}
+        <LinkDoMapa centro={`c:${doConceito[0]?.chave ?? chave}`} />
+      </nav>
 
       {fichas.length === 0 ? (
         <p className="rf-card p-5 text-sm text-foreground/60">Nenhuma anotação com este conceito agora.</p>
@@ -76,6 +98,8 @@ function Conceito({ userId, chave }: { userId: string; chave: string }) {
           ))}
         </ul>
       )}
+
+      <PainelCardsRelacionados userId={userId} alvo={{ tipo: 'conceito', nomes }} notas={fichas.map((f) => f.nota)} />
 
       {vizinhos.size > 0 && (
         <section className="rf-card p-5">

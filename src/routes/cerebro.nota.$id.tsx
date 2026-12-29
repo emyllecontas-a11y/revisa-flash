@@ -7,6 +7,7 @@ import type { StudyNote } from '@/services/notas/tipos';
 import { PainelVizinhanca } from '@/components/cerebro/PainelVizinhanca';
 import { derivarConexoes } from '@/lib/notas/zettelkasten';
 import { PainelConexoesIa } from '@/components/cerebro/conexoes/PainelConexoesIa';
+import { CardsDaFicha } from '@/components/integracoes/CardsDaFicha';
 import { useRecursosDesktop } from '@/hooks/useRecursosDesktop';
 import { ArrowLeft, Save, Calendar } from 'lucide-react';
 
@@ -157,6 +158,7 @@ function Ficha() {
 
           {/* Painel de Vizinhança (1 coluna) */}
           <div className="space-y-4">
+            {user?.id && <CardsDaFicha userId={user.id} nota={nota} texto={textoEditado} />}
             {/* As repetidas aparecem no painel próprio, com as ações */}
             <PainelVizinhanca vizinhanca={vizinhanca} duplicatas={[]} />
             {user?.id && (
