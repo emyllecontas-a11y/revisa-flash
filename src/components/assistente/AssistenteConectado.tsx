@@ -47,7 +47,16 @@ function gravar(chave: string, valor: boolean) {
   }
 }
 
-export function AssistenteConectado({ userId, onFechar }: { userId: string; onFechar: () => void }) {
+export function AssistenteConectado({
+  userId,
+  onFechar,
+  pedidoMicrofone = 0,
+}: {
+  userId: string;
+  onFechar: () => void;
+  /** Muda a cada Alt+M. 0 = aberto pelo botão, sem ligar o microfone. */
+  pedidoMicrofone?: number;
+}) {
   const [estado, setEstado] = useState<EstadoAssistente>('parado');
   const [transcricao, setTranscricao] = useState('');
   const [resposta, setResposta] = useState('');
@@ -244,6 +253,23 @@ export function AssistenteConectado({ userId, onFechar }: { userId: string; onFe
   };
 
   const microfone = () => (voz.ouvindo ? voz.parar() : escutar());
+
+  const microfoneRef = useRef(microfone);
+  useEffect(() => {
+    microfoneRef.current = microfone;
+  });
+  useEffect(() => {
+    if (pedidoMicrofone > 0) microfoneRef.current();
+  }, [pedidoMicrofone]);
+
+  // Teclado: ao abrir, o cursor vai para o campo; ao fechar, volta para onde estava
+  useEffect(() => {
+    const anterior = document.activeElement as HTMLElement | null;
+    document.querySelector<HTMLInputElement>('#painel-assistente input')?.focus();
+    return () => {
+      if (anterior?.isConnected && document.activeElement === document.body) anterior.focus();
+    };
+  }, []);
 
   const cancelarPergunta = () => {
     voz.abortar();

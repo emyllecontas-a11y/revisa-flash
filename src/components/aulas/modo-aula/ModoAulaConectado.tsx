@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AvisoPontuacao } from '@/components/assistente/AvisoPontuacao';
 import { usePontuarComIA } from '@/lib/preferenciaPontuacao';
 import { useDitadoVoz } from '@/hooks/useDitadoVoz';
+import { ehAtalhoDoMicrofone } from '@/lib/assistente/atalhos';
 import { useToast } from '@/hooks/useToast';
 import { mensagemErroDitado } from '@/lib/ditadoVoz';
 import { marcaDaAula, trechoNovo } from '@/lib/modoAula/trechoNovo';
@@ -245,6 +246,20 @@ export function ModoAulaConectado({ userId, aulaId, titulo, pistas, onFechar, ho
       window.removeEventListener('keyup', tecla, true);
     };
   }, [podeUsarEspaco]);
+
+  // Alt+M comanda o microfone da aula. Captura antes do atalho do assistente, para não cortar a gravação
+  const podeUsarRef = useRef(podeUsarEspaco);
+  podeUsarRef.current = podeUsarEspaco;
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (!ehAtalhoDoMicrofone(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (podeUsarRef.current) espacoRef.current();
+    };
+    window.addEventListener('keydown', tecla, true);
+    return () => window.removeEventListener('keydown', tecla, true);
+  }, []);
 
   const alternarAssistente = () => {
     setRecado('');

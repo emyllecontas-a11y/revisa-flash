@@ -18,6 +18,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ARIA_MICROFONE } from "@/lib/assistente/atalhos";
 import { cn } from "@/lib/utils";
 
 export type EstadoAssistente =
@@ -370,7 +371,8 @@ export function PainelAssistente({
             onClick={onMicrofone}
             aria-label={ouvindo ? "Parar de ouvir" : "Usar microfone"}
             aria-pressed={ouvindo}
-            title={ouvindo ? "Parar de ouvir" : "Usar microfone"}
+            aria-keyshortcuts={ARIA_MICROFONE}
+            title={ouvindo ? "Parar de ouvir (Alt+M)" : "Usar microfone (Alt+M)"}
             className={cn(
               "relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               ouvindo

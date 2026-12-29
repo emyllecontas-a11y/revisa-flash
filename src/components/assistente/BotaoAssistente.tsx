@@ -1,6 +1,7 @@
 import { Sparkles } from "lucide-react";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { ARIA_ASSISTENTE } from "@/lib/assistente/atalhos";
 import { cn } from "@/lib/utils";
 
 export interface BotaoAssistenteProps {
@@ -19,6 +20,7 @@ export function BotaoAssistente({ aberto, onClick }: BotaoAssistenteProps) {
             aria-label={aberto ? "Fechar assistente" : "Abrir assistente"}
             aria-expanded={aberto}
             aria-controls="painel-assistente"
+            aria-keyshortcuts={ARIA_ASSISTENTE}
             className={cn(
               "relative inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               aberto
@@ -35,7 +37,7 @@ export function BotaoAssistente({ aberto, onClick }: BotaoAssistenteProps) {
             )}
           </button>
         </TooltipTrigger>
-        <TooltipContent side="bottom">Assistente (Ctrl+Shift+Espaço)</TooltipContent>
+        <TooltipContent side="bottom">Assistente (Ctrl+Shift+Espaço). Microfone: Alt+M</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

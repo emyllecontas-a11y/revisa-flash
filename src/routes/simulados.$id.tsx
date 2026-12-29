@@ -6,6 +6,7 @@ import { gravarPosicaoPlayer, lerPosicaoPlayer, limparPosicaoPlayer } from "@/li
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useAppUser } from "@/contexts/UserContext";
 import { AppShell } from "@/components/app-shell";
+import { useSemAssistente } from "@/contexts/AssistenteContext";
 import { QuestaoComCaneta } from "@/components/QuadroCaneta";
 import {
   getSimuladoCompleto,
@@ -133,6 +134,8 @@ export default function SimuladoPlayerPage() {
 
   const [idx, setIdx] = useState(0);
   const [fase, setFase] = useState<Fase>("resolvendo");
+  // Prova em andamento: sem assistente na tela
+  useSemAssistente(fase === "resolvendo" && !loading && !!simulado?.questoes?.length);
   const [painel, setPainel] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
   const [resultadoSalvo, setResultadoSalvo] = useState<any>(null);
