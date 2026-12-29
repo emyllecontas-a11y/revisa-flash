@@ -41,6 +41,12 @@ export function ultimoEmpurrao(userId: string): Registro | null {
 }
 
 async function achar(db: any, tabela: Tabela, selector: Linha) {
+  // Com id, busca só pela chave primária e confere o dono depois: no RxDB 14.0.0 + Dexie,
+  // juntar o id com outro campo no selector dá DataError do IDBKeyRange.
+  if (selector.id) {
+    const doc = await db[tabela].findOne(selector.id).exec();
+    return doc && doc.toJSON().user_id === selector.user_id ? doc : null;
+  }
   return db[tabela].findOne({ selector }).exec();
 }
 
