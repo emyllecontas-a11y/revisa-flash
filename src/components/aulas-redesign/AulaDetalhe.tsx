@@ -351,7 +351,7 @@ export function AulaDetalhe() {
               </div>
             ) : (
               <AulaPlayer
-                key={aula.id}
+                key={`player-${aula.id}`}
                 teraboxUrl={aula.terabox_url ?? ""}
                 aulaId={aula.id}
                 initialTime={tempos[aula.id]?.current || 0}
@@ -373,7 +373,7 @@ export function AulaDetalhe() {
               />
             )}
             <PainelNotasRelacionadas
-              key={aula.id}
+              key={`notas-${aula.id}`}
               userId={user?.id}
               disciplinaNome={disciplina.nome}
               topicoNome={aula.assunto}
