@@ -89,6 +89,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
   const ref = useRef<SVGSVGElement>(null);
   const pontos = useRef<PontoTraco[]>([]);
   const ponteiro = useRef<number | null>(null);
+  const tipoPonteiro = useRef(''); // mouse, pen ou touch: quem está desenhando agora
   const amostras = useRef<{ x: number; y: number; p: number; v: number; t: number }[]>([]); // mais nova primeiro
   const apagados = useRef(new Set<string>());
   const apagadosInfo = useRef<TracoApagado[]>([]);
@@ -219,8 +220,8 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
     pontos.current.push(ponto);
   };
 
-  const terminar = (e: React.PointerEvent) => {
-    if (e.pointerId !== ponteiro.current) return;
+  // Fecha o gesto atual e salva o que foi feito
+  const encerrar = () => {
     ponteiro.current = null;
     if (efetiva.current === 'borracha') {
       if (apagadosInfo.current.length) onApagados?.(apagadosInfo.current);
@@ -246,6 +247,10 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
     setAtual([]);
   };
 
+  const terminar = (e: React.PointerEvent) => {
+    if (e.pointerId === ponteiro.current) encerrar();
+  };
+
   const corDe = (c: string) => cores[c]?.dot ?? '#FFEB3B';
 
   return (
@@ -262,7 +267,14 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
       onMouseDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => {
-        if (!ferramenta || ponteiro.current !== null) return;
+        if (!ferramenta) return;
+        if (ponteiro.current !== null) {
+          // um dedo ou a palma encostando não interrompe a caneta nem o mouse
+          if (e.pointerType === 'touch') return;
+          // novo toque de mouse/caneta com um gesto ainda aberto: o "soltar" se perdeu
+          if (tipoPonteiro.current !== 'touch') encerrar();
+          else return;
+        }
         // ponta-borracha da caneta ou botão lateral: apaga enquanto estiver apertado
         const borrachaDaCaneta =
           e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0 || e.button === 2 || (e.buttons & 2) !== 0);
@@ -270,6 +282,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
         ponteiro.current = e.pointerId;
+        tipoPonteiro.current = e.pointerType;
         efetiva.current = borrachaDaCaneta ? 'borracha' : ferramenta;
         pontos.current = [];
         apagados.current.clear();
@@ -281,6 +294,8 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
       }}
       onPointerMove={(e) => {
         if (e.pointerId !== ponteiro.current) return;
+        // nenhum botão apertado / caneta fora da tela: o "soltar" não chegou, então encerra aqui
+        if (e.buttons === 0) return encerrar();
         // usa todas as leituras da mesa, não só uma por quadro
         const leituras = e.nativeEvent.getCoalescedEvents?.() ?? [];
         (leituras.length ? leituras : [e.nativeEvent]).forEach(registrar);
@@ -288,6 +303,7 @@ export function CamadaCaneta({ tracos, ferramenta, cor, grossura, endireitar, su
       }}
       onPointerUp={terminar}
       onPointerCancel={terminar}
+      onLostPointerCapture={terminar}
     >
       {tracos.map((t) => (
         <Traco key={t.id} lista={t.rects} cor={corDe(t.color)} w={tam.w} h={sy} opMarca={opacidadeMarca} />
