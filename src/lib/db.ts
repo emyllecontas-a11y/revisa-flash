@@ -1,6 +1,8 @@
 import { buscarTudo } from './buscarTudo';
+import { aplicarArquivos } from './arquivosSync';
 import { studyNoteSchema, studyNoteAliasSchema, studyNoteRefSchema } from '@/services/notas/esquemas';
 import { studyNoteAnaliseSchema, studyNoteLinkSchema } from '@/services/notas/esquemas_zettel';
+import { sincronizarFlashcardsDecks } from '@/services/flashcardSync';
 // src/lib/db.ts
 import { createRxDatabase, RxDatabase } from 'rxdb';
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie';
@@ -1550,6 +1552,23 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       }
     } catch { /* ignore */ }
 
+    // Flashcards e decks primeiro, para aparecerem logo: a fila já foi processada
+    // acima, e aqui o reenvio (se pendente) e o PUSH rodam antes do PULL.
+    try {
+      const flashcardsSync = await sincronizarFlashcardsDecks(userIdStr);
+      if (!flashcardsSync.ok) {
+        houveErro = true;
+        console.error('❌ Sync flashcards/decks falhou:', flashcardsSync.erro);
+      }
+    } catch (flashcardsErr) {
+      houveErro = true;
+      console.error('❌ Erro no sync de flashcards/decks:', flashcardsErr);
+    }
+    // Avisa a tela mesmo com erro: parte dos dados pode ter chegado.
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('revisaflash:flashcards-sincronizados', { detail: userIdStr }));
+    }
+
     const lastSyncGlobal = readLastSync(userId);
     if (lastSyncGlobal === '1970-01-01T00:00:00Z') {
       console.log('🔄 Pull COMPLETO (lastSyncTimestamp zerado).');
@@ -1558,7 +1577,7 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
     }
 
     const collectionsToCheck = [
-      'decks', 'flashcards', 'disciplines', 'topics', 'errors',
+      'disciplines', 'topics', 'errors',
       'revisoes', 'study_records', 'user_settings',
       'listas_pastas', 'listas', 'questoes_lista', 'progresso_lista',
       'progresso_simulado', 'resultados_lista', 'resultados_simulado',
@@ -1592,7 +1611,7 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
     }
 
     const collections = [
-      'decks', 'flashcards', 'disciplines', 'topics', 'errors',
+      'disciplines', 'topics', 'errors',
       'revisoes', 'study_records', 'user_settings',
       'listas_pastas', 'listas', 'listas_questoes', 'questoes_lista',
       'progresso_simulado',
@@ -1636,14 +1655,6 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
         const { data, error: rpcError } = await supabaseClient
           .rpc('buscar_user_settings_usuario', { p_user_id: userIdStr, p_last_sync: pullFrom });
         if (rpcError) { console.error(`❌ RPC user_settings:`, rpcError); houveErro = true; return; }
-        supabaseData = data || [];
-      } else if (name === 'decks') {
-        const { data, error: queryError } = await buscarTudo(() => supabaseClient
-          .from('decks')
-          .select('*')
-          .or(`user_id.eq.${userIdStr},shared_with.cs.{${userIdStr}}`)
-          .gte('updated_at', pullFrom));
-        if (queryError) { console.error(`❌ Pull ${name}:`, queryError); houveErro = true; return; }
         supabaseData = data || [];
       } else if (name === 'listas_questoes') {
         const listasCollection = database.collections.listas;
@@ -1744,35 +1755,23 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       }
     });
     await Promise.all(trabalhadores);
-    try {
-      await sincronizarColecao('listas_questoes');
-    } catch (colErr) {
-      console.error('❌ Erro ao sincronizar listas_questoes:', colErr);
-      houveErro = true;
-    }
 
     {
       const collection = database.collections.files;
       if (collection) {
-        const pullFrom = emptyCollections.has('files') ? '1970-01-01T00:00:00Z' : lastSyncGlobal;
+        // Busca todos os arquivos da conta (são poucos): assim o aparelho também
+        // recebe a troca de endereço de arquivos que já estavam guardados.
         const { data, error } = await buscarTudo(() => supabaseClient
           .from('files')
           .select('*')
-          .eq('user_id', userIdStr)
-          .gte('created_at', pullFrom));
+          .eq('user_id', userIdStr));
         if (error) {
           console.error('❌ Pull files:', error);
           houveErro = true;
         } else if (data) {
-          let added = 0;
-          for (const doc of data) {
-            const existing = await collection.findOne({ selector: { id: doc.id } }).exec();
-            if (!existing) {
-              await collection.insert({ ...doc, updated_at: doc.updated_at || doc.created_at });
-              added++;
-            }
-          }
-          if (added > 0) console.log(`✅ Pull files: ${added} novo(s)`);
+          const { novos, atualizados } = await aplicarArquivos(collection, data);
+          if (novos > 0) console.log(`✅ Pull files: ${novos} novo(s)`);
+          if (atualizados > 0) console.log(`✅ Pull files: ${atualizados} endereço(s) atualizado(s)`);
         }
       }
     }
@@ -1861,7 +1860,9 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       const { data, error } = await buscarTudo(() => supabaseClient
         .from('resultados_lista')
         .select('*')
-        .eq('user_id', userIdStr));
+        .eq('user_id', userIdStr)
+        // Só o que mudou desde o último sync (tudo, se não houver cópia local)
+        .or(`updated_at.gte."${emptyCollections.has('resultados_lista') ? '1970-01-01T00:00:00Z' : lastSyncGlobal}",updated_at.is.null`));
       if (error) { console.error('❌ Pull resultados_lista:', error); houveErro = true; }
       else if (data) {
         let atualizados = 0;
@@ -1896,7 +1897,9 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       const { data, error } = await buscarTudo(() => supabaseClient
         .from('resultados_simulado')
         .select('*')
-        .eq('user_id', userIdStr));
+        .eq('user_id', userIdStr)
+        // Só o que mudou desde o último sync (tudo, se não houver cópia local)
+        .or(`updated_at.gte."${emptyCollections.has('resultados_simulado') ? '1970-01-01T00:00:00Z' : lastSyncGlobal}",updated_at.is.null`));
       if (error) { console.error('❌ Pull resultados_simulado:', error); houveErro = true; }
       else if (data) {
         let atualizados = 0;
@@ -1941,6 +1944,7 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
           return chunks;
         };
         const chunks = chunkArray(cadernoIds, 100);
+        const noServidor = new Map<string, any>();
         for (const chunk of chunks) {
           const { data, error } = await buscarTudo(() => supabaseClient
             .from('caderno_questoes')
@@ -1948,13 +1952,18 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
             .in('caderno_id', chunk));
           if (error) { console.error('❌ Pull caderno_questoes (chunk):', error); houveErro = true; continue; }
           if (!data) continue;
+          for (const doc of data) noServidor.set(doc.id, doc);
           for (const doc of data) {
             const existing = await collection.findOne({ selector: { id: doc.id } }).exec();
             if (!existing) { await collection.insert(doc); }
           }
         }
         const localLinks = await collection.find({ selector: { caderno_id: { $in: cadernoIds } } }).exec();
-        const toPush = localLinks.map(d => d.toJSON());
+        // Envia só vínculos novos ou reordenados (antes reenviava e rebaixava todos)
+        const toPush = localLinks.map(d => d.toJSON()).filter((l: any) => {
+          const remoto = noServidor.get(l.id);
+          return !remoto || remoto.ordem !== l.ordem;
+        });
         if (toPush.length > 0) {
           try {
             const result = await pushWithConflictCheck(supabaseClient, 'caderno_questoes', collection, toPush);
@@ -1984,6 +1993,7 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
           return chunks;
         };
         const chunks = chunkArray(listaIds, 100);
+        const noServidor = new Map<string, any>();
         for (const chunk of chunks) {
           const { data, error } = await buscarTudo(() => supabaseClient
             .from('listas_questoes')
@@ -1991,6 +2001,7 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
             .in('lista_id', chunk));
           if (error) { console.error('❌ Pull listas_questoes (chunk):', error); houveErro = true; continue; }
           if (!data) continue;
+          for (const doc of data) noServidor.set(doc.id, doc);
           for (const doc of data) {
             const existing = await collection.findOne({ selector: { id: doc.id } }).exec();
             if (existing) {
@@ -2001,7 +2012,11 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
           }
         }
         const localLinks = await collection.find({ selector: { lista_id: { $in: listaIds } } }).exec();
-        const toPush = localLinks.map(d => d.toJSON());
+        // Envia só vínculos novos ou reordenados (antes reenviava e rebaixava todos)
+        const toPush = localLinks.map(d => d.toJSON()).filter((l: any) => {
+          const remoto = noServidor.get(l.id);
+          return !remoto || remoto.ordem !== l.ordem;
+        });
         if (toPush.length > 0) {
           try {
             const result = await pushWithConflictCheck(supabaseClient, 'listas_questoes', collection, toPush);
@@ -2035,8 +2050,12 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
           new Set(linkDocs.map((d: any) => d.get('questao_id')).filter(Boolean))
         ) as string[];
 
+        // Só baixa as que faltam. Edições chegam pelo pull geral e pelo de compartilhados.
+        const jaTenho: Map<string, any> = await questoesCollection.findByIds(questaoIds).exec();
+        const faltando = questaoIds.filter((id) => !jaTenho.has(id));
+
         let baixadas = 0;
-        for (const chunk of chunkArray(questaoIds, 100)) {
+        for (const chunk of chunkArray(faltando, 100)) {
           const { data, error } = await supabaseClient
             .from('questoes_lista')
             .select('*')
@@ -2100,13 +2119,26 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
       if (simIds.length > 0) {
         const simIdChunks = chunkArray(simIds, 100);
         for (const chunk of simIdChunks) {
-          const { data: qData, error: qErr } = await buscarTudo(() => supabaseClient
+          // Primeiro só os ids; as linhas inteiras apenas do que falta no aparelho
+          const { data: remotos, error: qErr } = await buscarTudo(() => supabaseClient
             .from('questoes')
-            .select('*')
+            .select('id')
             .in('simulado_id', chunk)
             .eq('isdeleted', false));
           if (qErr) { console.error('❌ Pull questoes (chunk):', qErr); houveErro = true; continue; }
-          if (!qData) continue;
+          if (!remotos) continue;
+          const ids = remotos.map((r: any) => r.id);
+          const jaTenho: Map<string, any> = await questoesCollection.findByIds(ids).exec();
+          const faltando = ids.filter((id: string) => !jaTenho.has(id));
+          const qData: any[] = [];
+          for (let i = 0; i < faltando.length; i += 100) {
+            const { data, error } = await supabaseClient
+              .from('questoes')
+              .select('*')
+              .in('id', faltando.slice(i, i + 100));
+            if (error) { console.error('❌ Pull questoes:', error); houveErro = true; continue; }
+            qData.push(...(data || []));
+          }
           for (const doc of qData) {
             const existing = await questoesCollection.findOne({ selector: { id: doc.id } }).exec();
             if (!existing) { await questoesCollection.insert(doc); }
@@ -2119,13 +2151,26 @@ export async function syncWithSupabase(userId: string, onComplete?: () => void) 
         if (qIds.length > 0) {
           const qIdChunks = chunkArray(qIds, 100);
           for (const chunk of qIdChunks) {
-            const { data: aData, error: aErr } = await buscarTudo(() => supabaseClient
+            // Primeiro só os ids; as linhas inteiras apenas do que falta no aparelho
+          const { data: remotos, error: aErr } = await buscarTudo(() => supabaseClient
+            .from('alternativas')
+            .select('id')
+            .in('questao_id', chunk)
+            .eq('isdeleted', false));
+          if (aErr) { console.error('❌ Pull alternativas (chunk):', aErr); houveErro = true; continue; }
+          if (!remotos) continue;
+          const ids = remotos.map((r: any) => r.id);
+          const jaTenho: Map<string, any> = await altCollection.findByIds(ids).exec();
+          const faltando = ids.filter((id: string) => !jaTenho.has(id));
+          const aData: any[] = [];
+          for (let i = 0; i < faltando.length; i += 100) {
+            const { data, error } = await supabaseClient
               .from('alternativas')
               .select('*')
-              .in('questao_id', chunk)
-              .eq('isdeleted', false));
-            if (aErr) { console.error('❌ Pull alternativas (chunk):', aErr); houveErro = true; continue; }
-            if (!aData) continue;
+              .in('id', faltando.slice(i, i + 100));
+            if (error) { console.error('❌ Pull alternativas:', error); houveErro = true; continue; }
+            aData.push(...(data || []));
+          }
             for (const doc of aData) {
               const existing = await altCollection.findOne({ selector: { id: doc.id } }).exec();
               if (!existing) { await altCollection.insert(doc); }

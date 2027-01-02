@@ -18,13 +18,14 @@
 
 import { getDb } from './db';
 import { getSupabaseWithToken } from './supabaseClient';
+import { enderecoMudou } from './arquivosSync';
 
 type Row = Record<string, any>;
 
 const TAMANHO_PAGINA = 1000;
 const IDS_POR_CONSULTA = 80;
 const IDS_POR_DOWNLOAD = 40;
-const INTERVALO_MIN_MS = 20_000;
+const INTERVALO_MIN_MS = 30 * 60_000; // economiza Egress
 
 let rodando = false;
 let ultimaExecucaoOk = 0;
@@ -206,7 +207,7 @@ async function sincronizarRaiz(
 
   const gravar = vivas.filter((r) => {
     const l = local.get(String(r.id));
-    return !l || (ehDeOutra(l) && maisNovo(r, l));
+    return !l || (ehDeOutra(l) && (maisNovo(r, l) || (tabela === 'files' && enderecoMudou(r, l))));
   });
 
   const ok = await aplicar(tabela, colecao, local, gravar, vivos, ehDeOutra);

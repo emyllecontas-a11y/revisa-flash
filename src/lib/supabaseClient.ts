@@ -3,13 +3,31 @@
 
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://driayoaxyrpfdaqugvmx.supabase.co';
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRyaWF5b2F4eXJwZmRhcXVndm14Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE4MzE3MjIsImV4cCI6MjA5NzQwNzcyMn0.iAZZ2J7sXthYj8UQYEAwuJGbbLt2cudDpp0D2HaxHPI';
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || 'https://wwevxdwinhvltcvjwqbr.supabase.co';
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_64bsjlJ3dsGBGItQZAJBRw_dZcm8bxl';
 
 // ============================================================
 // CLIENTE SUPABASE BASE (ANON) — SINGLETON OK
 // ============================================================
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+// Com sessão do Clerk, os pedidos ao banco, arquivos e funções levam o token do
+// login. Sem sessão, seguem como visitante (anon).
+const fetchComLogin = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+  const url = input instanceof Request ? input.url : String(input);
+  const usaLogin = /\/(rest|storage|functions)\/v1\//.test(url);
+  if (usaLogin && typeof window !== 'undefined' && (window as any).Clerk?.session) {
+    const token = await getClerkToken();
+    if (token) {
+      const headers = new Headers(init.headers);
+      headers.set('Authorization', `Bearer ${token}`);
+      return fetch(input, { ...init, headers });
+    }
+  }
+  return fetch(input, init);
+};
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  global: { fetch: fetchComLogin },
+});
 export const supabaseReady = true;
 
 console.log('✅ Supabase client (anon) inicializado!');
@@ -412,95 +430,6 @@ export const deleteError = async (id: string) => {
     return { success: true };
   } catch (error: any) {
     console.error('Erro ao deletar erro:', error);
-    return { success: false, error: error.message };
-  }
-};
-
-// ============================================================
-// 🃏 FLASHCARDS
-// ============================================================
-export const createFlashcard = async (userId: string, flashcardData: {
-  frente: string;
-  verso: string;
-  deckId?: string | null;
-}) => {
-  try {
-    const id = Math.random().toString(36).slice(2, 10);
-    const now = new Date().toISOString();
-    const nextDate = new Date();
-    nextDate.setDate(nextDate.getDate() + 1);
-
-    const { data, error } = await supabase
-      .from('flashcards')
-      .insert({
-        id,
-        user_id: userId,
-        frente: flashcardData.frente,
-        verso: flashcardData.verso,
-        deck_id: flashcardData.deckId || null,
-        interval_days: 1,
-        repetitions: 0,
-        ease_factor: 2.5,
-        review_level: 1,
-        next_review: nextDate.toISOString(),
-        created_at: now,
-        updated_at: now
-      })
-      .select()
-      .single();
-
-    if (error) throw error;
-    return { success: true, data };
-  } catch (error: any) {
-    console.error('Erro ao criar flashcard:', error);
-    return { success: false, error: error.message };
-  }
-};
-
-export const getFlashcards = async (userId: string) => {
-  try {
-    const { data, error } = await supabase
-      .from('flashcards')
-      .select('*')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    return { success: true, data };
-  } catch (error: any) {
-    console.error('Erro ao buscar flashcards:', error);
-    return { success: false, error: error.message };
-  }
-};
-
-export const updateFlashcard = async (id: string, data: any) => {
-  try {
-    const { data: result, error } = await supabase
-      .from('flashcards')
-      .update({ ...data, updated_at: new Date().toISOString() })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-    return { success: true, data: result };
-  } catch (error: any) {
-    console.error('Erro ao atualizar flashcard:', error);
-    return { success: false, error: error.message };
-  }
-};
-
-export const deleteFlashcard = async (id: string) => {
-  try {
-    const { error } = await supabase
-      .from('flashcards')
-      .delete()
-      .eq('id', id);
-
-    if (error) throw error;
-    return { success: true };
-  } catch (error: any) {
-    console.error('Erro ao deletar flashcard:', error);
     return { success: false, error: error.message };
   }
 };

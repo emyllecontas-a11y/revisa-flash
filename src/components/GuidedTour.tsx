@@ -72,8 +72,7 @@ export const STEPS: Step[] = [
   { path: "/configuracoes", target: nav("ajustes", "/configuracoes"), title: "Aba Ajustes", text: "Deixe o Una Vox do seu jeito." },
   { path: "/configuracoes", target: t("aj-prova"), title: "Prova-alvo", text: "Defina a prova e a data — a contagem do Início vem daqui." },
   { path: "/configuracoes", target: t("aj-limites"), title: "Limites diários", text: "Controle quantas revisões e cards novos aparecem por dia." },
-  { path: "/configuracoes", target: t("aj-anki"), title: "Importar do Anki", text: "Já tem baralhos no Anki? Traga o arquivo .apkg." },
-  { path: "/configuracoes", target: t("aj-backup"), title: "Backup", text: "Baixe uma cópia completa dos seus dados quando quiser." },
+  { path: "/configuracoes", target: t("aj-backup"), title: "Exportar cartões", text: "Baixe uma cópia dos seus flashcards quando quiser." },
   { path: "/", title: "Tudo pronto!", text: "Agora você conhece cada cantinho do Una Vox. Bons estudos — eu fico por aqui torcendo por você!", img: LUMI_COMEMORANDO },
 ];
 

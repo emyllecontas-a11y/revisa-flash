@@ -1,5 +1,7 @@
 import { useSaidaDaConta } from "@/components/cerebro/useSaidaDaConta";
+import { montarExportacao, paraJson, paraCsv } from "@/services/flashcardExport";
 import { apagarNotasDoServidor, apagarNotasLocais, exportarNotas } from "@/services/notas/prepararSaida";
+import { localDateStr } from "@/utils/date";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -68,15 +70,8 @@ export default function ConfigPage() {
   
   const [deletandoConta, setDeletandoConta] = useState(false);
 
-  const [importando, setImportando] = useState(false);
-  const [importPreview, setImportPreview] = useState<any[]>([]);
-  const [showPreview, setShowPreview] = useState(false);
-  const [importStats, setImportStats] = useState({ total: 0, importados: 0, ignorados: 0, erros: 0 });
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const [backupMensagem, setBackupMensagem] = useState("");
-  const [backupMensagemTipo, setBackupMensagemTipo] = useState<'success' | 'error' | 'warning' | 'info'>('info');
-  const backupFileInputRef = useRef<HTMLInputElement>(null);
+  const [backupMensagem, setBackupMensagem] = useState<string>("");
+  const [backupMensagemTipo, setBackupMensagemTipo] = useState<'success' | 'error' | 'warning' | 'info'>("info");
 
   const [flashcardSettings, setFlashcardSettings] = useState({
     daily_limit: 100,
@@ -345,162 +340,7 @@ export default function ConfigPage() {
     handleUpdateName(nomeTemp);
   };
 
-  const importarAnki = useCallback(async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setImportando(true);
-    setMensagem("");
-    setImportPreview([]);
-    setImportStats({ total: 0, importados: 0, ignorados: 0, erros: 0 });
-    try {
-      const text = await file.text();
-      const linhas = text.split('\n').filter(line => line.trim() !== '');
-      let separador = '\t';
-      const primeiraLinha = linhas[0] || '';
-      if (primeiraLinha.includes('\t')) separador = '\t';
-      else if (primeiraLinha.includes(';')) separador = ';';
-      else if (primeiraLinha.includes(',')) separador = ',';
 
-      const cards = linhas.map(line => {
-        const parts = line.split(separador);
-        if (parts.length >= 2) return { front: parts[0].trim(), back: parts.slice(1).join(separador).trim() };
-        return null;
-      }).filter((card): card is { front: string; back: string } => card !== null && card.front !== '' && card.back !== '');
-
-      if (cards.length === 0) {
-        setMensagem("❌ Nenhum flashcard válido encontrado. Verifique o formato (pergunta\tresposta)");
-        setMensagemTipo('error');
-        setImportando(false);
-        return;
-      }
-
-      setImportPreview(cards.slice(0, 10));
-      setShowPreview(true);
-      setImportStats({ total: cards.length, importados: 0, ignorados: 0, erros: 0 });
-
-      const ok = await confirmDialog({
-        title: `Importar ${cards.length} flashcards?`,
-        description: `Primeiro: "${cards[0].front}" → "${cards[0].back}"`,
-        confirmText: "Importar",
-        cancelText: "Cancelar",
-      });
-
-      if (!ok) {
-        setImportando(false);
-        setShowPreview(false);
-        return;
-      }
-
-      if (!userId) {
-        setMensagem("❌ Usuário não autenticado. Faça login para importar.");
-        setMensagemTipo('error');
-        setImportando(false);
-        return;
-      }
-
-      const now = new Date().toISOString();
-      const deckName = `Anki Import ${new Date().toLocaleDateString('pt-BR')}`;
-      const db = await getDb();
-      const deckId = uid();
-      await db.decks.insert({
-        id: deckId, name: deckName,
-        description: `Importado do Anki em ${new Date().toLocaleDateString('pt-BR')}`,
-        user_id: userId, createdAt: now, color: '#FE7802', deletedAt: null
-      });
-
-      let importados = 0;
-      let erros = 0;
-      for (const card of cards) {
-        try {
-          const cardId = uid();
-          await db.flashcards.insert({
-            id: cardId, deck_id: deckId, user_id: userId,
-            front: card.front, back: card.back,
-            difficulty: 5.0, stability: 1.0, retrievability: 0.9,
-            dueDate: now, reps: 0, lapses: 0, lastReview: null,
-            state: 0, elapsed_days: 0, scheduled_days: 1,
-            createdAt: now, updatedAt: now
-          });
-          importados++;
-        } catch (error) { erros++; console.error('Erro ao importar card:', error); }
-      }
-
-      setImportStats({ total: cards.length, importados, ignorados: 0, erros });
-      setMensagem(`✅ Importação concluída! ${importados} importados, ${erros} erros.`);
-      setMensagemTipo('success');
-    } catch (error: any) {
-      console.error('Erro ao importar:', error);
-      setMensagem("❌ Erro ao importar: " + (error.message || 'Erro desconhecido'));
-      setMensagemTipo('error');
-    } finally {
-      setImportando(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  }, [userId, confirmDialog]);
-
-  const exportarBackup = useCallback(async () => {
-    try {
-      const notas = user?.id ? await exportarNotas(user.id) : {};
-      const backup = {
-        version: "1.0.0",
-        data: new Date().toISOString(),
-        dados: {
-          disciplines: JSON.parse(localStorage.getItem('eot_disciplines') || '[]'),
-          errors: JSON.parse(localStorage.getItem('eot_errors') || '[]'),
-          flashcards: JSON.parse(localStorage.getItem('eot_flashcards') || '[]'),
-          revisoes: JSON.parse(localStorage.getItem('eot_revisoes_conteudo') || '[]'),
-          studyHistory: JSON.parse(localStorage.getItem('eot_study_history') || '{}'),
-          decks: JSON.parse(localStorage.getItem('eot_decks') || '[]'),
-          ...notas
-        }
-      };
-      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `backup-${new Date().toISOString().split("T")[0]}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      setBackupMensagem("✅ Backup exportado com sucesso!");
-      setBackupMensagemTipo('success');
-      setTimeout(() => setBackupMensagem(""), 3000);
-    } catch (error: any) {
-      setBackupMensagem("❌ Erro ao exportar: " + (error.message || 'Erro desconhecido'));
-      setBackupMensagemTipo('error');
-    }
-  }, [user?.id]);
-
-  const importarBackup = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const backup = JSON.parse(e.target?.result as string);
-        if (backup.dados) {
-          if (backup.dados.disciplines) localStorage.setItem('eot_disciplines', JSON.stringify(backup.dados.disciplines));
-          if (backup.dados.errors) localStorage.setItem('eot_errors', JSON.stringify(backup.dados.errors));
-          if (backup.dados.flashcards) localStorage.setItem('eot_flashcards', JSON.stringify(backup.dados.flashcards));
-          if (backup.dados.revisoes) localStorage.setItem('eot_revisoes_conteudo', JSON.stringify(backup.dados.revisoes));
-          if (backup.dados.studyHistory) localStorage.setItem('eot_study_history', JSON.stringify(backup.dados.studyHistory));
-          if (backup.dados.decks) localStorage.setItem('eot_decks', JSON.stringify(backup.dados.decks));
-          setBackupMensagem(`✅ Backup restaurado com sucesso! (${backup.dados.flashcards?.length || 0} flashcards)`);
-          setBackupMensagemTipo('success');
-          setTimeout(() => window.location.reload(), 1500);
-        } else {
-          setBackupMensagem("❌ Arquivo de backup inválido");
-          setBackupMensagemTipo('error');
-        }
-      } catch (error: any) {
-        setBackupMensagem("❌ Erro ao ler o arquivo: " + (error.message || 'Formato inválido'));
-        setBackupMensagemTipo('error');
-      }
-    };
-    reader.readAsText(file);
-    event.target.value = "";
-  }, []);
 
   const handleLogout = useCallback(async () => {
     const ok = await confirmDialog({
@@ -1006,71 +846,15 @@ export default function ConfigPage() {
         </Section>
 
         <Section id="dados" title="Dados e sincronização" color={getCardColor(4)}>
-          {/* 🔥 ETIQUETA ADICIONADA AQUI: aj-anki */}
-          <div className="mb-5" data-tour="aj-anki">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-foreground/45 mb-3">Importar flashcards do Anki</h3>
-            <p className="text-xs text-foreground/45 mb-3">Formatos: .txt, .csv, .apkg (tab separado: pergunta → resposta)</p>
-
-            <label className={`block w-full border-2 border-dashed ${
-              importando ? 'border-primary/30 bg-primary/10' : 'border-border hover:border-primary/40'
-            } py-4 text-center rounded-xl cursor-pointer transition-colors`}>
-              <input ref={fileInputRef} type="file" accept=".txt,.apkg,.csv" onChange={importarAnki} className="hidden" disabled={importando} />
-              <div className="flex flex-col items-center gap-2">
-                <Upload className={`w-6 h-6 ${importando ? 'text-primary animate-pulse' : 'text-foreground/45'}`} />
-                <span className="text-sm text-foreground/65">{importando ? '⏳ Importando...' : 'Clique para selecionar arquivo'}</span>
-                <span className="text-xs text-foreground/35">.txt, .csv ou .apkg</span>
-              </div>
-            </label>
-
-            {showPreview && importPreview.length > 0 && (
-              <div className="mt-3">
-                <button onClick={() => setShowPreview(!showPreview)} className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors">
-                  {showPreview ? '▼' : '▶'} Preview dos primeiros cards
-                </button>
-                {showPreview && (
-                  <div className="mt-2 space-y-1 max-h-48 overflow-y-auto">
-                    {importPreview.map((card, index) => (
-                      <div key={index} className="bg-white/5 rounded-lg p-2 text-xs">
-                        <span className="text-primary">Pergunta:</span> {card.front}<br />
-                        <span className="text-accent">Resposta:</span> {card.back}
-                      </div>
-                    ))}
-                    {importStats.total > 10 && (<p className="text-xs text-foreground/35 text-center">+ {importStats.total - 10} cards</p>)}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {importStats.total > 0 && (
-              <div className="mt-3 grid grid-cols-4 gap-2 text-center">
-                <div className="bg-white/5 rounded-lg p-2">
-                  <p className="text-lg font-bold">{importStats.total}</p>
-                  <p className="text-[10px] text-foreground/45">Total</p>
-                </div>
-                <div className="bg-success/10 rounded-lg p-2">
-                  <p className="text-lg font-bold text-success">{importStats.importados}</p>
-                  <p className="text-[10px] text-foreground/45">Importados</p>
-                </div>
-                <div className="bg-warning/10 rounded-lg p-2">
-                  <p className="text-lg font-bold text-warning">{importStats.ignorados}</p>
-                  <p className="text-[10px] text-foreground/45">Ignorados</p>
-                </div>
-                <div className="bg-destructive/10 rounded-lg p-2">
-                  <p className="text-lg font-bold text-destructive">{importStats.erros}</p>
-                  <p className="text-[10px] text-foreground/45">Erros</p>
-                </div>
-              </div>
-            )}
-          </div>
-
           {/* 🔥 ETIQUETA ADICIONADA AQUI: aj-backup */}
-          <div className="pt-5 border-t border-border/40" data-tour="aj-backup">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-foreground/45 mb-3">Backup dos dados</h3>
+          <div className="pt-5" data-tour="aj-backup">
+            <h3 className="text-xs font-bold uppercase tracking-widest text-foreground/45 mb-3">Exportar meus cartões</h3>
+            <p className="text-xs text-foreground/45 mb-3">Baixe uma cópia dos seus flashcards. As imagens vão como endereço (URL), não como arquivo.</p>
 
             {backupMensagem && (
               <div className={`mb-3 p-2 rounded-lg text-sm ${
-                backupMensagemTipo === 'success' ? 'bg-success/20 text-success' : 
-                backupMensagemTipo === 'error' ? 'bg-destructive/20 text-destructive' : 
+                backupMensagemTipo === 'success' ? 'bg-success/20 text-success' :
+                backupMensagemTipo === 'error' ? 'bg-destructive/20 text-destructive' :
                 'bg-warning/20 text-warning'
               }`}>
                 {backupMensagem}
@@ -1079,17 +863,101 @@ export default function ConfigPage() {
 
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={exportarBackup}
+                onClick={async () => {
+                  try {
+                    if (!userId) {
+                      setBackupMensagem("❌ Usuário não autenticado.");
+                      setBackupMensagemTipo('error');
+                      return;
+                    }
+                    const db = await getDb();
+                    const dados = await montarExportacao(userId, db);
+                    const jsonStr = paraJson(dados);
+                    const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `revisaflash-cartoes-${dados.exportadoEm}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    setBackupMensagem(`✅ JSON exportado com sucesso! (${dados.cartoes.length} cartões)`);
+                    setBackupMensagemTipo('success');
+                    setTimeout(() => setBackupMensagem(""), 3000);
+                  } catch (e: any) {
+                    setBackupMensagem("❌ Erro ao exportar JSON: " + (e.message || 'Erro desconhecido'));
+                    setBackupMensagemTipo('error');
+                  }
+                }}
                 className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-medium text-foreground/70 hover:bg-surface-2 transition-colors"
               >
-                <Download className="h-3.5 w-3.5" /> Exportar dados
+                <Download className="h-3.5 w-3.5" /> Baixar JSON
               </button>
-              <label className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-medium text-foreground/70 hover:bg-surface-2 transition-colors cursor-pointer">
-                <Upload className="h-3.5 w-3.5" /> Importar
-                <input ref={backupFileInputRef} type="file" accept=".json" onChange={importarBackup} className="hidden" />
-              </label>
+              <button
+                onClick={async () => {
+                  try {
+                    if (!userId) {
+                      setBackupMensagem("❌ Usuário não autenticado.");
+                      setBackupMensagemTipo('error');
+                      return;
+                    }
+                    const db = await getDb();
+                    const dados = await montarExportacao(userId, db);
+                    const csvStr = paraCsv(dados);
+                    const blob = new Blob([csvStr], { type: "text/csv;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `revisaflash-cartoes-${dados.exportadoEm}.csv`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    setBackupMensagem(`✅ CSV exportado com sucesso! (${dados.cartoes.length} cartões)`);
+                    setBackupMensagemTipo('success');
+                    setTimeout(() => setBackupMensagem(""), 3000);
+                  } catch (e: any) {
+                    setBackupMensagem("❌ Erro ao exportar CSV: " + (e.message || 'Erro desconhecido'));
+                    setBackupMensagemTipo('error');
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-medium text-foreground/70 hover:bg-surface-2 transition-colors"
+              >
+                <Download className="h-3.5 w-3.5" /> Baixar CSV
+              </button>
+              <button
+                onClick={async () => {
+                  try {
+                    if (!userId) {
+                      setBackupMensagem("❌ Usuário não autenticado.");
+                      setBackupMensagemTipo('error');
+                      return;
+                    }
+                    const dados = await exportarNotas(userId);
+                    const jsonStr = JSON.stringify(dados, null, 2);
+                    const blob = new Blob([jsonStr], { type: "application/json;charset=utf-8" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `revisaflash-notas-${localDateStr()}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    setBackupMensagem("✅ Anotações exportadas com sucesso!");
+                    setBackupMensagemTipo('success');
+                    setTimeout(() => setBackupMensagem(""), 3000);
+                  } catch (e: any) {
+                    setBackupMensagem("❌ Erro ao exportar anotações: " + (e.message || 'Erro desconhecido'));
+                    setBackupMensagemTipo('error');
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-medium text-foreground/70 hover:bg-surface-2 transition-colors"
+              >
+                <Download className="h-3.5 w-3.5" /> Baixar minhas anotações (JSON)
+              </button>
             </div>
-            <p className="mt-3 text-[11px] text-foreground/40">Exporta todos os seus dados (disciplinas, flashcards, erros, revisões, estudos)</p>
           </div>
 
           {/* 🔧 Sincronização e Reparo de Listas */}

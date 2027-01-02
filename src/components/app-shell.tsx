@@ -288,8 +288,8 @@ function AppShellInner({
 
   useEffect(() => {
     if (!isLoaded || !user?.id) return;
-    const INTERVALO_MIN_MS = 60_000;
-    const CADA_MS = 5 * 60_000;
+    const INTERVALO_MIN_MS = 5 * 60_000;
+    const CADA_MS = 15 * 60_000;
 
     const podeSincronizar = () =>
       document.visibilityState === 'visible' &&

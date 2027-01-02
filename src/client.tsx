@@ -23,6 +23,7 @@ import { MiniMusicPlayer } from './components/MiniMusicPlayer';
 import { getDb, syncWithSupabase, syncSeDesatualizado, aquecerDb } from './lib/db';
 import { supabase } from './lib/supabaseClient';
 import { processPendingOperations } from '@/services/queueService';
+import { limparCursoresDaConta } from '@/services/flashcardSync';
 import { UnaVoxLogo } from '@/components/UnaVoxLogo';
 import './styles.css';
 import './styles/pdf.css';
@@ -180,14 +181,21 @@ function Root() {
       try {
         console.log('🔄 Inicializando RxDB para usuário:', userId);
         userIdRef.current = userId;
+
+        // Lê o usuário salvo ANTES de sobrescrever, para detectar troca de conta.
+        const savedUserId = localStorage.getItem('revisaflash_user_id');
+        const trocaDeConta = savedUserId !== null && savedUserId !== userId;
+
         localStorage.setItem('revisaflash_user_id', userId);
 
         const storedVersion = localStorage.getItem('revisaflash_schema_version');
+        let bancoFoiDestruido = false;
         if (storedVersion !== SCHEMA_VERSION) {
           console.log(`🔄 Versão do schema mudou (${storedVersion} → ${SCHEMA_VERSION}). Resetando banco local...`);
           try {
             const db = await getDb();
             await db.destroy();
+            bancoFoiDestruido = true;
             console.log('✅ Banco local destruído.');
           } catch (destroyError) {
             console.warn('⚠️ Erro ao destruir banco (pode já estar fechado):', destroyError);
@@ -198,6 +206,13 @@ function Root() {
           console.log('✅ Banco recriado com nova versão do schema.');
         } else {
           await getDb();
+        }
+
+        // Limpa cursores e flags de reenvio apenas na troca de conta ou quando
+        // o banco local foi destruído. Nunca em toda abertura.
+        if (trocaDeConta || bancoFoiDestruido) {
+          limparCursoresDaConta(userId);
+          console.log('🧹 Cursores da conta limpos (troca de conta ou banco recriado).');
         }
 
         console.log('✅ Banco local inicializado.');

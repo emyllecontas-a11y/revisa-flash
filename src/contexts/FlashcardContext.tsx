@@ -2,12 +2,20 @@
 
 import React, { createContext, useContext, useState, useMemo, useCallback, ReactNode, useEffect, useRef } from 'react';
 import { getDb, syncWithSupabase } from '@/lib/db';
-import { supabase, getSupabaseWithToken } from '@/lib/supabaseClient';
+import { getSupabaseWithToken } from '@/lib/supabaseClient';
 import { uid } from '@/utils/helpers';
 import { FSRSScheduler } from '@/lib/fsrs/scheduler';
+import { paraCardState } from '@/lib/fsrs/preview';
 import type { CardState, Rating } from '@/lib/fsrs/types';
-import { enqueueOperation } from '@/services/queueService';
+import {
+  inserirCartoes,
+  atualizarCartoes,
+  excluirCartoes,
+  inserirBaralho,
+  atualizarBaralho,
+} from '@/services/flashcardRepository';
 import { findUserByEmail } from '@/services/clerkService';
+import { toast } from "sonner";
 import { localDateStr } from '@/utils/date';
 
 // ============================================================
@@ -45,7 +53,7 @@ interface Card {
   elapsed_days: number;
   scheduled_days: number;
   createdAt: string;
-  updatedAt: string;
+  updatedAt?: string; // leitura de documentos antigos; gravações usam updated_at
   shared_card_id?: string | null;
   isDeleted?: boolean;
   front_image_url?: string | null;
@@ -152,6 +160,9 @@ const FlashcardContext = createContext<FlashcardContextType | undefined>(undefin
 // PROVIDER
 // ============================================================
 
+// Evita redesenhar a tela quando a sincronização não mudou nada.
+const mesmosDados = (a: unknown[], b: unknown[]) => JSON.stringify(a) === JSON.stringify(b);
+
 export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [userId, setUserId] = useState<string | null>(null);
   const [isLoadingUser, setIsLoadingUser] = useState(true);
@@ -211,30 +222,21 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     return cardMetas[cardId] || {};
   }, [allFlashcards, cardMetas]);
 
-  const setCardMeta = useCallback((cardId: string, meta: CardMeta) => {
+  const setCardMeta = useCallback(async (cardId: string, meta: CardMeta) => {
     setCardMetas(prev => ({ ...prev, [cardId]: { ...prev[cardId], ...meta } }));
 
     if (!meta.topico && meta.topico !== '') return;
 
-    (async () => {
-      try {
-        const db = await getDb();
-        const doc = await db.flashcards.findOne({ selector: { id: cardId } }).exec();
-        if (!doc) return;
-        const now = new Date().toISOString();
-        await doc.patch({ topico: meta.topico, updated_at: now });
+    const now = new Date().toISOString();
+    try {
+      await atualizarCartoes([{ id: cardId, topico: meta.topico, updated_at: now }]);
 
-        setAllFlashcards(prev => prev.map(c =>
-          c.id === cardId ? { ...c, topico: meta.topico } : c
-        ));
-
-        await enqueueOperation('update', 'flashcards', {
-          id: cardId, topico: meta.topico, updated_at: now,
-        });
-      } catch (e) {
-        console.warn('⚠️ Erro ao salvar topico no card:', e);
-      }
-    })();
+      setAllFlashcards(prev => prev.map(c =>
+        c.id === cardId ? { ...c, topico: meta.topico } : c
+      ));
+    } catch (e) {
+      console.warn('⚠️ Erro ao salvar topico no card:', e);
+    }
   }, []);
 
   useEffect(() => {
@@ -269,10 +271,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
             const doc = await db.flashcards.findOne({ selector: { id: cardId } }).exec();
             if (!doc) continue;
             const now = new Date().toISOString();
-            await doc.patch({ topico: meta.topico, updated_at: now });
-            await enqueueOperation('update', 'flashcards', {
-              id: cardId, topico: meta.topico, updated_at: now,
-            });
+            await atualizarCartoes([{ id: cardId, topico: meta.topico, updated_at: now }]);
             migrados++;
           } catch (e) {
             console.warn(`⚠️ [Migração] Falha ao migrar card ${cardId}:`, e);
@@ -346,7 +345,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
 
       const decksData = decksResult.map((doc: any) => doc.toJSON());
       console.log(`📊 [loadLocalData] Encontrados ${decksData.length} decks (próprios + compartilhados).`);
-      setDecksData(decksData);
+      setDecksData(prev => (mesmosDados(prev, decksData) ? prev : decksData));
 
       console.log('📥 [loadLocalData] Buscando flashcards do usuário...');
       const cardsResult = await db.flashcards.find({
@@ -361,7 +360,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       const filteredCards = cardsData.filter(c => deckIds.has(c.deck_id));
 
       console.log(`📊 [loadLocalData] Encontrados ${filteredCards.length} flashcards (dos decks acessíveis).`);
-      setAllFlashcards(filteredCards);
+      setAllFlashcards(prev => (mesmosDados(prev, filteredCards) ? prev : filteredCards));
 
       await loadUserSettings(db, userId);
 
@@ -431,6 +430,17 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     loadUser();
     return () => { isMounted = false; };
   }, [loadLocalData]);
+
+  // Recarrega a tela quando a sincronização traz baralhos e cartões.
+  useEffect(() => {
+    if (!userId) return;
+    const aoSincronizar = async (event: Event) => {
+      if ((event as CustomEvent).detail !== userId) return;
+      await loadLocalData(await getDb(), userId);
+    };
+    window.addEventListener('revisaflash:flashcards-sincronizados', aoSincronizar);
+    return () => window.removeEventListener('revisaflash:flashcards-sincronizados', aoSincronizar);
+  }, [userId, loadLocalData]);
 
   const refreshUserSettings = useCallback(async () => {
     if (!userId) return;
@@ -808,20 +818,16 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       shared_with: isShared ? sharedWith : []
     };
 
-    await db.decks.insert(newDeck);
-    refreshFlashcards();
-    console.log('📚 [FlashcardContext] Deck criado localmente:', deckId, 'compartilhado:', isShared);
-
     try {
-      const supabaseClient = await getSupabaseWithToken();
-      const { error } = await supabaseClient
-        .from('decks')
-        .insert(newDeck);
-      if (error) throw error;
+      await inserirBaralho(newDeck);
+      refreshFlashcards();
+      console.log('📚 [FlashcardContext] Deck criado localmente:', deckId, 'compartilhado:', isShared);
       console.log('✅ [FlashcardContext] Deck sincronizado com Supabase.');
     } catch (supabaseError) {
-      console.warn('⚠️ [FlashcardContext] Falha ao sincronizar (offline?), enfileirando.');
-      await enqueueOperation('create', 'decks', newDeck);
+      toast.error('Falha ao criar baralho', {
+        description: supabaseError instanceof Error ? supabaseError.message : String(supabaseError),
+      });
+      throw supabaseError;
     }
   }, [userId, refreshFlashcards]);
 
@@ -857,19 +863,16 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       shared_with: []
     };
 
-    await db.decks.insert(newDeck);
-    refreshFlashcards();
-
     try {
-      const supabaseClient = await getSupabaseWithToken();
-      const { error } = await supabaseClient
-        .from('decks')
-        .insert(newDeck);
-      if (error) throw error;
+      await inserirBaralho(newDeck);
+      refreshFlashcards();
+      console.log('📚 [FlashcardContext] Deck "Erros" criado localmente.');
       console.log('✅ [FlashcardContext] Deck "Erros" sincronizado.');
     } catch (supabaseError) {
-      console.warn('⚠️ [FlashcardContext] Falha ao sincronizar deck "Erros", enfileirando.');
-      await enqueueOperation('create', 'decks', newDeck);
+      toast.error('Falha ao criar deck "Erros"', {
+        description: supabaseError instanceof Error ? supabaseError.message : String(supabaseError),
+      });
+      throw supabaseError;
     }
 
     return newDeck;
@@ -914,6 +917,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
 
     const sharedCardId = deck.is_shared ? uid() : null;
     const createdCardIds: string[] = [];
+    const cardsInseridos: any[] = [];
     const topico = meta?.topico?.trim() || undefined;
 
     for (const targetUserId of targetUserIds) {
@@ -945,7 +949,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
         back_image_url: backImageUrl
       };
 
-      await db.flashcards.insert(newCard);
+      cardsInseridos.push(newCard);
 
       if (topico) {
         setCardMetas(prev => ({ ...prev, [cardId]: { ...prev[cardId], topico } }));
@@ -959,27 +963,13 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     console.log(`📇 [FlashcardContext] Criados ${createdCardIds.length} cards (deck compartilhado: ${deck.is_shared})`);
 
     try {
-      const supabaseClient = await getSupabaseWithToken();
-      const cardsToInsert = [];
-      for (const cid of createdCardIds) {
-        const doc = await db.flashcards.findOne({ selector: { id: cid } }).exec();
-        if (doc) cardsToInsert.push(doc.toJSON());
-      }
-      if (cardsToInsert.length > 0) {
-        const { error } = await supabaseClient
-          .from('flashcards')
-          .insert(cardsToInsert);
-        if (error) throw error;
-        console.log('✅ [FlashcardContext] Cards sincronizados com Supabase.');
-      }
+      await inserirCartoes(cardsInseridos);
+      console.log('✅ [FlashcardContext] Cards sincronizados com Supabase.');
     } catch (supabaseError) {
-      console.warn('⚠️ [FlashcardContext] Falha ao sincronizar cards, enfileirando.');
-      for (const cid of createdCardIds) {
-        const doc = await db.flashcards.findOne({ selector: { id: cid } }).exec();
-        if (doc) {
-          await enqueueOperation('create', 'flashcards', doc.toJSON());
-        }
-      }
+      toast.error('Falha ao sincronizar cards', {
+        description: supabaseError instanceof Error ? supabaseError.message : String(supabaseError),
+      });
+      throw supabaseError;
     }
 
     const userCard = await db.flashcards.findOne({
@@ -1008,23 +998,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
         throw new Error('Você não tem permissão para revisar este card');
       }
 
-      const fsrsCard: CardState = {
-        id: cardData.id,
-        deck_id: cardData.deck_id,
-        front: cardData.front,
-        back: cardData.back,
-        due: cardData.dueDate,
-        stability: cardData.stability || 1.0,
-        difficulty: cardData.difficulty || 5.0,
-        elapsed_days: cardData.elapsed_days || 0,
-        scheduled_days: cardData.scheduled_days || 1,
-        reps: cardData.reps || 0,
-        lapses: cardData.lapses || 0,
-        state: cardData.state || 0,
-        lastReview: cardData.lastReview || null,
-        created_at: cardData.createdAt,
-        updated_at: cardData.updatedAt
-      };
+      const fsrsCard = paraCardState(cardData);
 
       const { card: updatedCard, log } = scheduler.review(fsrsCard, rating);
 
@@ -1038,7 +1012,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
         elapsed_days: updatedCard.elapsed_days,
         scheduled_days: updatedCard.scheduled_days,
         lastReview: updatedCard.lastReview,
-        updatedAt: new Date().toISOString()
+        updated_at: new Date().toISOString()
       };
 
       await doc.incrementalPatch(updatedData);
@@ -1050,16 +1024,13 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       console.log(`✅ Card revisado: ${cardId} (rating: ${rating})`);
 
       try {
-        const supabaseClient = await getSupabaseWithToken();
-        const { error } = await supabaseClient
-          .from('flashcards')
-          .update(updatedData)
-          .eq('id', cardId);
-        if (error) throw error;
+        await atualizarCartoes([{ id: cardId, ...updatedData }]);
         console.log('✅ [FlashcardContext] Card revisado sincronizado.');
       } catch (supabaseError) {
-        console.warn('⚠️ [FlashcardContext] Falha ao sincronizar revisão, enfileirando.');
-        await enqueueOperation('update', 'flashcards', { id: cardId, ...updatedData });
+        toast.error('Falha ao sincronizar revisão', {
+          description: supabaseError instanceof Error ? supabaseError.message : String(supabaseError),
+        });
+        throw supabaseError;
       }
 
       console.log('📝 Review log:', log);
@@ -1097,14 +1068,11 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
 
       const now = new Date().toISOString();
 
-      await deck.incrementalPatch({ isDeleted: true, updated_at: now });
-
       const allCards = await db.flashcards.find({
         selector: { deck_id: deckId }
       }).exec();
 
       for (const doc of allCards) {
-        await doc.incrementalPatch({ isDeleted: true, updatedAt: now });
         setCardMetas(prev => {
           const newMetas = { ...prev };
           delete newMetas[doc.toJSON().id];
@@ -1112,24 +1080,12 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
         });
       }
 
+      const cardIds = allCards.map((doc: any) => doc.toJSON().id);
+      await excluirCartoes(cardIds);
+      await atualizarBaralho({ id: deckId, isDeleted: true, updated_at: now });
+
       refreshFlashcards();
-      console.log(`🗑️ Deck e ${allCards.length} cards marcados como deletados.`);
-
-      await enqueueOperation('update', 'decks', { id: deckId, isDeleted: true, updated_at: now });
-      for (const doc of allCards) {
-        await enqueueOperation('update', 'flashcards', { id: doc.toJSON().id, isDeleted: true, updatedAt: now });
-      }
-
-      try {
-        const supabaseClient = await getSupabaseWithToken();
-        await supabaseClient.from('decks').update({ isDeleted: true, updated_at: now }).eq('id', deckId);
-        for (const doc of allCards) {
-          await supabaseClient.from('flashcards').update({ isDeleted: true, updatedAt: now }).eq('id', doc.toJSON().id);
-        }
-        console.log('✅ [FlashcardContext] Deck e cards deletados no Supabase.');
-      } catch (supabaseError) {
-        console.warn('⚠️ [FlashcardContext] Falha ao sincronizar soft delete, enfileirado.');
-      }
+      console.log(`🗑️ Deck e ${cardIds.length} cards marcados como deletados.`);
     } catch (error) {
       console.error('❌ Erro ao deletar deck:', error);
       throw error;
@@ -1177,10 +1133,6 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     for (const id of cardIdsToDelete) {
       const doc = await db.flashcards.findOne({ selector: { id } }).exec();
       if (doc) {
-        await doc.incrementalPatch({
-          isDeleted: true,
-          updatedAt: now
-        });
         setCardMetas(prev => {
           const newMetas = { ...prev };
           delete newMetas[id];
@@ -1190,21 +1142,10 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       }
     }
 
+    await excluirCartoes(cardIdsToDelete);
+
     refreshFlashcards();
-
-    for (const id of cardIdsToDelete) {
-      await enqueueOperation('update', 'flashcards', { id, isDeleted: true, updatedAt: now });
-    }
-
-    try {
-      const supabaseClient = await getSupabaseWithToken();
-      for (const id of cardIdsToDelete) {
-        await supabaseClient.from('flashcards').update({ isDeleted: true, updatedAt: now }).eq('id', id);
-      }
-      console.log(`✅ [FlashcardContext] ${cardIdsToDelete.length} cards marcados como deletados no Supabase.`);
-    } catch (supabaseError) {
-      console.warn('⚠️ [FlashcardContext] Falha ao sincronizar soft delete, enfileirado.');
-    }
+    console.log(`🗑️ [FlashcardContext] ${cardIdsToDelete.length} cards marcados como deletados.`);
   }, [userId, refreshFlashcards, setCardMetas]);
 
   const renameDeck = useCallback(async (deckId: string, name: string, description: string, color?: string) => {
@@ -1243,12 +1184,13 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     console.log('✏️ [FlashcardContext] Deck renomeado localmente:', deckId);
 
     try {
-      const supabaseClient = await getSupabaseWithToken();
-      await supabaseClient.from('decks').update(updatedData).eq('id', deckId);
+      await atualizarBaralho({ id: deckId, ...updatedData });
       console.log('✅ [FlashcardContext] Deck renomeado no Supabase.');
     } catch (supabaseError) {
-      console.warn('⚠️ [FlashcardContext] Falha ao renomear deck no Supabase, enfileirando.');
-      await enqueueOperation('update', 'decks', { id: deckId, ...updatedData });
+      toast.error('Falha ao renomear deck', {
+        description: supabaseError instanceof Error ? supabaseError.message : String(supabaseError),
+      });
+      throw supabaseError;
     }
   }, [userId, refreshFlashcards]);
 
@@ -1309,7 +1251,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     const updatedData: any = {
       front: front.trim(),
       back: back.trim(),
-      updatedAt: new Date().toISOString()
+      updated_at: new Date().toISOString()
     };
 
     // Adicionar URLs das imagens se fornecidas (null significa remover a imagem)
@@ -1325,13 +1267,12 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       : undefined;
     if (topicoNormalizado !== undefined) {
       updatedData.topico = topicoNormalizado;
-      updatedData.updated_at = updatedData.updatedAt;
     }
 
     for (const id of cardIdsToUpdate) {
       const doc = await db.flashcards.findOne({ selector: { id } }).exec();
       if (doc) {
-        await doc.patch(updatedData);
+        await doc.incrementalPatch(updatedData);
         console.log(`✏️ [FlashcardContext] Card editado: ${id}`);
       }
     }
@@ -1350,16 +1291,13 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     refreshFlashcards();
 
     try {
-      const supabaseClient = await getSupabaseWithToken();
-      for (const id of cardIdsToUpdate) {
-        await supabaseClient.from('flashcards').update(updatedData).eq('id', id);
-      }
+      await atualizarCartoes(cardIdsToUpdate.map((id) => ({ id, ...updatedData })));
       console.log(`✅ [FlashcardContext] ${cardIdsToUpdate.length} cards editados no Supabase.`);
     } catch (supabaseError) {
-      console.warn('⚠️ [FlashcardContext] Falha ao editar cards no Supabase, enfileirando.');
-      for (const id of cardIdsToUpdate) {
-        await enqueueOperation('update', 'flashcards', { id, ...updatedData });
-      }
+      toast.error('Falha ao editar cards', {
+        description: supabaseError instanceof Error ? supabaseError.message : String(supabaseError),
+      });
+      throw supabaseError;
     }
   }, [userId, refreshFlashcards, setCardMetas]);
 
@@ -1511,23 +1449,8 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
           }
 
           if (cardsToInsert.length > 0) {
-            await db.flashcards.bulkInsert(cardsToInsert);
-            console.log(`✅ ${cardsToInsert.length} cards inseridos localmente em lote.`);
-
-            try {
-              const supabaseClient = await getSupabaseWithToken();
-              const batchSize = 50;
-              for (let i = 0; i < cardsToInsert.length; i += batchSize) {
-                const batch = cardsToInsert.slice(i, i + batchSize);
-                await supabaseClient.from('flashcards').insert(batch);
-              }
-              console.log(`✅ ${cardsToInsert.length} cards sincronizados com Supabase em lote.`);
-            } catch (supabaseError) {
-              console.warn('⚠️ Falha ao sincronizar em lote, enfileirando.');
-              for (const card of cardsToInsert) {
-                await enqueueOperation('create', 'flashcards', card);
-              }
-            }
+            await inserirCartoes(cardsToInsert);
+            console.log(`✅ ${cardsToInsert.length} cards inseridos localmente e enfileirados em lote.`);
           }
         }
       }
@@ -1538,19 +1461,17 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     refreshFlashcards();
 
     try {
-      const supabaseClient = await getSupabaseWithToken();
-      await supabaseClient.from('decks').update({
-        shared_with: updatedSharedWith,
-        is_shared: patchData.is_shared ?? deckData.is_shared,
-        owner_id: patchData.owner_id ?? deckData.owner_id
-      }).eq('id', deckId);
-    } catch (supabaseError) {
-      await enqueueOperation('update', 'decks', {
+      await atualizarBaralho({
         id: deckId,
         shared_with: updatedSharedWith,
         is_shared: patchData.is_shared ?? deckData.is_shared,
         owner_id: patchData.owner_id ?? deckData.owner_id
       });
+    } catch (supabaseError) {
+      toast.error('Falha ao sincronizar deck', {
+        description: supabaseError instanceof Error ? supabaseError.message : String(supabaseError),
+      });
+      throw supabaseError;
     }
   }, [userId, refreshFlashcards, scheduler]);
 
@@ -1587,12 +1508,13 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     refreshFlashcards();
 
     try {
-      const supabaseClient = await getSupabaseWithToken();
-      await supabaseClient.from('decks').update({ shared_with: updatedSharedWith }).eq('id', deckId);
+      await atualizarBaralho({ id: deckId, shared_with: updatedSharedWith });
       console.log(`✅ [FlashcardContext] Membro ${userIdToRemove} removido do deck ${deckId}`);
     } catch (supabaseError) {
-      console.warn('⚠️ [FlashcardContext] Falha ao sincronizar remoção de membro, enfileirando.');
-      await enqueueOperation('update', 'decks', { id: deckId, shared_with: updatedSharedWith });
+      toast.error('Falha ao sincronizar remoção de membro', {
+        description: supabaseError instanceof Error ? supabaseError.message : String(supabaseError),
+      });
+      throw supabaseError;
     }
   }, [userId, refreshFlashcards]);
 

@@ -171,6 +171,78 @@ export async function enqueueOperation(
 }
 
 /**
+ * Enfileira VÁRIAS atualizações lendo a fila UMA única vez.
+ * Mesmas regras de mesclagem do enqueueOperation: create continua create,
+ * delete continua delete, update se junta ao update.
+ */
+export async function enqueueUpdatesEmLote(tableName: string, items: any[]): Promise<void> {
+  if (items.length === 0) return;
+  try {
+    const currentUserId = getCurrentUserId();
+    if (!currentUserId) {
+      console.warn('⚠️ enqueueUpdatesEmLote chamado sem usuário logado. Operações ignoradas.');
+      return;
+    }
+    const db = await getDb();
+    if (!db.collections || !db.collections.pending_operations) {
+      console.warn('⚠️ Coleção pending_operations não encontrada.');
+      return;
+    }
+
+    const pendentes = await db.pending_operations.find({
+      selector: { table_name: tableName, user_id: currentUserId },
+    }).exec();
+    const porId = new Map<string, any>();
+    for (const doc of pendentes) {
+      const id = doc.get('data')?.id;
+      if (id && !porId.has(id)) porId.set(id, doc);
+    }
+
+    const now = new Date().toISOString();
+    const novas = new Map<string, any>();
+
+    for (const item of items) {
+      const data = JSON.parse(JSON.stringify(item));
+      const existente = porId.get(data.id);
+      if (!existente) {
+        novas.set(data.id, { ...novas.get(data.id), ...data });
+        continue;
+      }
+      const tipo = existente.get('op_type') as OperationType;
+      if (tipo === 'delete') continue;
+      const falhou = existente.get('failed') === true;
+      await existente.incrementalPatch({
+        op_type: tipo,
+        data: { ...(existente.toMutableJSON().data || {}), ...data },
+        updated_at: now,
+        failed: false,
+        failed_at: null,
+        retries: falhou ? 0 : existente.get('retries'),
+      });
+    }
+
+    const ops: PendingOperation[] = [...novas.values()].map((data) => ({
+      id: uid(),
+      user_id: currentUserId,
+      op_type: 'update',
+      table_name: tableName,
+      data,
+      timestamp: now,
+      retries: 0,
+      updated_at: now,
+      failed: false,
+      failed_at: null,
+    }));
+    const LOTE = 200;
+    for (let i = 0; i < ops.length; i += LOTE) {
+      await db.pending_operations.bulkInsert(ops.slice(i, i + LOTE));
+    }
+  } catch (error) {
+    console.error('❌ Erro ao adicionar atualizações em lote à fila:', error);
+  }
+}
+
+/**
  * Enfileira VÁRIAS operações "create" de uma vez (bulkInsert).
  *
  * Use apenas para registros NOVOS, com ids que nunca existiram (links de
@@ -323,6 +395,14 @@ export async function processPendingOperations(): Promise<void> {
           }
         } else if (op.op_type === 'update') {
           const { id, ...updateData } = op.data;
+          // flashcards/decks: update sem updated_at recebe o timestamp da operação
+          // (data de criação da operação), nunca a hora do envio.
+          if (
+            (op.table_name === 'flashcards' || op.table_name === 'decks') &&
+            !updateData.updated_at
+          ) {
+            updateData.updated_at = op.timestamp;
+          }
           const { error } = await supabaseClient
             .from(op.table_name)
             .update(updateData)

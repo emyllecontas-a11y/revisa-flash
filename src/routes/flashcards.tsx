@@ -10,6 +10,10 @@ import {
 } from "lucide-react";
 import { useFlashcardContext } from "@/contexts/FlashcardContext";
 import type { Rating } from "@/lib/fsrs/types";
+import { FSRSScheduler } from "@/lib/fsrs/scheduler";
+import { preverIntervalos, textoData, textoDias } from "@/lib/fsrs/preview";
+
+const schedulerPrevia = new FSRSScheduler();
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { findUserByEmail, findUsersByIds } from "@/services/clerkService";
 import { useNavigate } from "react-router-dom";
@@ -23,6 +27,7 @@ import { useAppUser } from "@/contexts/UserContext";
 import { CaixaDeCards } from "@/components/CaixaDeCards";
 import { NotasDoCard } from "@/components/integracoes/NotasDoCard";
 import { useToast } from "@/hooks/useToast";
+import { countFailedOperations, retryFailedOperations, processPendingOperations } from "@/services/queueService";
 
 // ============================================================
 // 🔥 FUNÇÃO PARA RENDERIZAR TEXTO COM FORMATAÇÃO
@@ -128,6 +133,30 @@ export default function FlashcardsPage() {
   // User ID from Clerk
   const { userId } = useAppUser();
   const toast = useToast();
+
+  // Aviso discreto de alterações pendentes na fila (enviadas ao recuperar a conexão)
+  const [alteracoesNaoEnviadas, setAlteracoesNaoEnviadas] = useState<boolean>(false);
+
+  useEffect(() => {
+    let cancelado = false;
+    (async () => {
+      try {
+        const n = await countFailedOperations();
+        if (!cancelado) setAlteracoesNaoEnviadas(n > 0);
+      } catch { /* ignora falha na leitura da fila */ }
+    })();
+    return () => { cancelado = true; };
+  }, [decks, dueCards, settings]);
+
+  const tentarNovamente = useCallback(async () => {
+    const reativadas = await retryFailedOperations();
+    if (reativadas > 0) {
+      await processPendingOperations();
+    }
+    try {
+      setAlteracoesNaoEnviadas(await countFailedOperations() > 0);
+    } catch { /* ignora */ }
+  }, []);
 
   // Deck form
   const [deckName, setDeckName] = useState("");
@@ -975,9 +1004,12 @@ export default function FlashcardsPage() {
 
     if (currentCard) {
       const isLeech = getIsLeech(currentCard);
-      const nextReviewTime = settings?.show_next_review_time 
-        ? new Date(currentCard.dueDate).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' })
-        : null;
+      // Prazos verdadeiros de cada botão (só prévia, não grava nada)
+      const previsao = preverIntervalos(currentCard, schedulerPrevia);
+      const dica = (rating: Rating) =>
+        settings?.show_next_review_time
+          ? `${textoDias(previsao[rating].dias)} · ${textoData(previsao[rating].data)}`
+          : textoDias(previsao[rating].dias);
 
       conteudo = (
         <AppShell breadcrumb="Flashcards · Estudo">
@@ -1027,16 +1059,7 @@ export default function FlashcardsPage() {
             </div>
             <StudyCard
               front={<FormattedText text={currentCard.front} />}
-              back={
-                <>
-                  <FormattedText text={currentCard.back} />
-                  {nextReviewTime && (
-                    <p className="mt-4 text-xs text-muted-foreground">
-                      ⏳ Próxima revisão: {nextReviewTime}
-                    </p>
-                  )}
-                </>
-              }
+              back={<FormattedText text={currentCard.back} />}
               flipped={virado}
               onFlip={() => setVirado((v) => !v)}
               deckName={selectedDeckId ? deck?.name || "Estudo" : "Estudo de Hoje"}
@@ -1048,10 +1071,10 @@ export default function FlashcardsPage() {
             {virado && (
               // 🔥 ETIQUETA ADICIONADA AQUI: flash-botoes
               <div className="mt-6 grid grid-cols-4 gap-2 rf-fade-in" data-tour="flash-botoes">
-                <FsrsButton label="Errei" hint="10 min" variant="again" onClick={() => handleRating("again")} disabled={isRating} />
-                <FsrsButton label="Difícil" hint="2 dias" variant="hard" onClick={() => handleRating("hard")} disabled={isRating} />
-                <FsrsButton label="Bom" hint="4 dias" variant="good" onClick={() => handleRating("good")} disabled={isRating} />
-                <FsrsButton label="Fácil" hint="12 dias" variant="easy" onClick={() => handleRating("easy")} disabled={isRating} />
+                <FsrsButton label="Errei" hint={dica("again")} variant="again" onClick={() => handleRating("again")} disabled={isRating} />
+                <FsrsButton label="Difícil" hint={dica("hard")} variant="hard" onClick={() => handleRating("hard")} disabled={isRating} />
+                <FsrsButton label="Bom" hint={dica("good")} variant="good" onClick={() => handleRating("good")} disabled={isRating} />
+                <FsrsButton label="Fácil" hint={dica("easy")} variant="easy" onClick={() => handleRating("easy")} disabled={isRating} />
               </div>
             )}
             {!virado && (
@@ -1520,6 +1543,22 @@ export default function FlashcardsPage() {
         {errorMessage && (
           <div className={`mb-4 rounded-xl border p-3 text-sm ${errorMessage.includes("🎉") || errorMessage.includes("✅") ? "border-success/20 bg-success/20 text-success" : "border-destructive/20 bg-destructive/20 text-destructive"}`}>
             {errorMessage}
+          </div>
+        )}
+        {alteracoesNaoEnviadas && (
+          <div className="mb-4 rounded-xl border border-amber/30 bg-amber/10 p-3 text-sm text-amber-900">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="text-xs font-medium">Há alterações que não foram enviadas</span>
+              <button
+                onClick={tentarNovamente}
+                className="text-xs underline text-primary hover:text-primary/80"
+              >
+                Tentar de novo
+              </button>
+            </div>
+            <p className="text-xs text-amber-800/80">
+              Elas serão enviadas ao servidor quando a conexão estiver restabelecida.
+            </p>
           </div>
         )}
         {userId && <CaixaDeCards userId={userId} />}

@@ -33,3 +33,8 @@ dist-ssr
 *.sw?
 .vercel
 .env*
+
+# Nunca enviar ao GitHub (repositorio publico)
+chaves*
+supabase/.temp/
+planejamento/diagnostico-supabase.json
