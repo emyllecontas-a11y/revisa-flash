@@ -162,6 +162,28 @@ export async function atualizarCartoes(
 }
 
 /**
+ * Grava a resposta de um cartão: primeiro o cartão, depois a linha do histórico.
+ * Se só o histórico falhar, a resposta continua valendo e aparece um aviso.
+ */
+export async function registrarResposta(
+  cartao: CartaoParaAtualizar,
+  revisao: { id: string; [campo: string]: any },
+): Promise<{ local: boolean }> {
+  await atualizarCartoes([cartao]);
+  try {
+    const db = await getDb();
+    await db.flashcard_reviews.insert(revisao);
+    await enqueueCreatesEmLote('flashcard_reviews', [revisao]);
+    void processPendingOperations();
+    return { local: true };
+  } catch (e) {
+    console.error('❌ Histórico da resposta:', e);
+    toast.error('A resposta foi salva, mas o histórico dela não.');
+    return { local: false };
+  }
+}
+
+/**
  * Exclusão lógica (soft delete) de vários cartões.
  */
 export async function excluirCartoes(

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useFlashcardContext } from "@/contexts/FlashcardContext";
 import type { Rating } from "@/lib/fsrs/types";
+import { uid } from "@/utils/helpers";
 import { FSRSScheduler } from "@/lib/fsrs/scheduler";
 import { preverIntervalos, textoData, textoDias } from "@/lib/fsrs/preview";
 
@@ -91,6 +92,10 @@ export default function FlashcardsPage() {
   // ============================================================
   const [modo, setModo] = useState<"decks" | "estudo" | "concluido">("decks");
   const [virado, setVirado] = useState(false);
+  // Histórico de respostas: sessão de estudo e hora em que a frente apareceu.
+  const sessaoIdRef = useRef("");
+  const inicioCartaoRef = useRef(0);
+  const [historico, setHistorico] = useState<any[]>([]);
   const [selectedDeckId, setSelectedDeckId] = useState<string | null>(null);
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
   const [sessaoCards, setSessaoCards] = useState<any[]>([]);
@@ -866,6 +871,7 @@ export default function FlashcardsPage() {
         return;
       }
 
+      sessaoIdRef.current = uid();
       setSessaoCards(cards);
       setSessionStats({
         again: 0,
@@ -893,6 +899,20 @@ export default function FlashcardsPage() {
     }
   }, [getDailyStudyCards, getCardsReviewedToday, settings, isStarting]);
 
+  useEffect(() => {
+    inicioCartaoRef.current = Date.now();
+  }, [modo, currentCardIndex, sessaoCards]);
+
+  useEffect(() => {
+    setHistorico([]);
+    if (!editCardId) return;
+    let ativo = true;
+    getCardHistory(editCardId)
+      .then((h) => { if (ativo) setHistorico(h); })
+      .catch((e) => console.error("Erro ao ler histórico:", e));
+    return () => { ativo = false; };
+  }, [editCardId, getCardHistory]);
+
   // ============================================================
   // AVALIAÇÃO
   // ============================================================
@@ -903,7 +923,10 @@ export default function FlashcardsPage() {
     
     setIsRating(true);
     try {
-      const result = await reviewCard(currentCard.id, rating);
+      const result = await reviewCard(currentCard.id, rating, {
+        sessionId: sessaoIdRef.current,
+        durationMs: Date.now() - inicioCartaoRef.current,
+      });
       if (result) {
         setSessionStats(prev => {
           if (!prev) return prev;
@@ -2245,8 +2268,8 @@ export default function FlashcardsPage() {
               </header>
               <ul className="space-y-2 text-xs">
                 {(() => {
-                  const history = getCardHistory(editCardId);
-                  if (history.length === 0 || history[0]?.message === 'Nenhuma revisão ainda') {
+                  const history = historico;
+                  if (history.length === 0) {
                     return <li className="text-foreground/45 italic">Nenhuma revisão ainda</li>;
                   }
                   return history.map((h, i) => (

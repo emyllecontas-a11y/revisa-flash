@@ -518,6 +518,12 @@ export async function sincronizarFlashcardsDecks(
   try {
     await pullTabela(supabaseClient, 'flashcards', userId, cursorF);
     await pullTabela(supabaseClient, 'decks', userId, cursorD);
+
+    // Histórico por último: se falhar, cartões e baralhos já chegaram.
+    const pushR = await pushTabela(
+      supabaseClient, 'flashcard_reviews', userId, lerPushCursor('flashcard_reviews', userId));
+    if (pushR) salvarPushCursor('flashcard_reviews', userId, pushR);
+    await pullTabela(supabaseClient, 'flashcard_reviews', userId, lerCursor('flashcard_reviews', userId));
   } catch (e: any) {
     return { ok: false, erro: e };
   }

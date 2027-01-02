@@ -1,5 +1,6 @@
 // src/contexts/FlashcardContext.tsx
 
+import { montarRevisao, formatarHistorico, type ExtrasDaResposta } from '@/services/flashcardReview';
 import React, { createContext, useContext, useState, useMemo, useCallback, ReactNode, useEffect, useRef } from 'react';
 import { getDb, syncWithSupabase } from '@/lib/db';
 import { getSupabaseWithToken } from '@/lib/supabaseClient';
@@ -10,6 +11,7 @@ import type { CardState, Rating } from '@/lib/fsrs/types';
 import {
   inserirCartoes,
   atualizarCartoes,
+  registrarResposta,
   excluirCartoes,
   listarCopiasCompartilhadas,
   inserirBaralho,
@@ -121,7 +123,7 @@ interface FlashcardContextType {
     averageRetrievability: number;
   };
   loading: boolean;
-  reviewCard: (cardId: string, rating: Rating) => Promise<any>;
+  reviewCard: (cardId: string, rating: Rating, extras?: ExtrasDaResposta) => Promise<any>;
   createDeck: (name: string, description: string, color?: string, isShared?: boolean, sharedWith?: string[]) => Promise<void>;
   getOrCreateErrorDeck: () => Promise<Deck>;
   addCard: (deckId: string, front: string, back: string, meta?: Partial<CardMeta>, frontImageUrl?: string | null, backImageUrl?: string | null) => Promise<string>;
@@ -134,7 +136,7 @@ interface FlashcardContextType {
   setDeckMeta: (deckId: string, meta: DeckMeta) => void;
   getCardMeta: (cardId: string) => CardMeta;
   setCardMeta: (cardId: string, meta: CardMeta) => void;
-  getCardHistory: (cardId: string) => any[];
+  getCardHistory: (cardId: string) => Promise<any[]>;
   getAllCardsByDeck: (deckId: string) => Promise<any[]>;
   getAllFlashcards: () => Card[];
   addMemberToDeck: (deckId: string, newUserId: string, onProgress?: (current: number, total: number) => void) => Promise<void>;
@@ -979,7 +981,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     return userCard ? userCard.toJSON().id : createdCardIds[0];
   }, [userId, refreshFlashcards, scheduler]);
 
-  const reviewCard = useCallback(async (cardId: string, rating: Rating) => {
+  const reviewCard = useCallback(async (cardId: string, rating: Rating, extras?: ExtrasDaResposta) => {
     if (!userId) throw new Error('Usuário não autenticado');
 
     try {
@@ -1001,7 +1003,7 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
 
       const fsrsCard = paraCardState(cardData);
 
-      const { card: updatedCard, log } = scheduler.review(fsrsCard, rating);
+      const { card: updatedCard } = scheduler.review(fsrsCard, rating);
 
       const updatedData = {
         difficulty: updatedCard.difficulty,
@@ -1025,7 +1027,10 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       console.log(`✅ Card revisado: ${cardId} (rating: ${rating})`);
 
       try {
-        await atualizarCartoes([{ id: cardId, ...updatedData }]);
+        await registrarResposta(
+          { id: cardId, ...updatedData },
+          montarRevisao(cardData, updatedCard, rating, extras),
+        );
         console.log('✅ [FlashcardContext] Card revisado sincronizado.');
       } catch (supabaseError) {
         toast.error('Falha ao sincronizar revisão', {
@@ -1034,7 +1039,6 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
         throw supabaseError;
       }
 
-      console.log('📝 Review log:', log);
       return { success: true, card: updatedCard };
     } catch (error) {
       console.error('❌ Erro ao revisar card:', error);
@@ -1315,9 +1319,14 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     setCardMeta(cardId, meta);
   }, [setCardMeta]);
 
-  const getCardHistory = useCallback((cardId: string) => {
-    return [{ message: 'Histórico de revisões não disponível', type: 'info' }];
-  }, []);
+  const getCardHistory = useCallback(async (cardId: string) => {
+    if (!userId) return [];
+    const db = await getDb();
+    const docs = await db.flashcard_reviews.find({
+      selector: { user_id: userId, card_id: cardId }
+    }).exec();
+    return formatarHistorico(docs.map((d: any) => d.toJSON()));
+  }, [userId]);
 
   const addMemberToDeck = useCallback(async (
     deckId: string,

@@ -3,6 +3,7 @@ import { aplicarArquivos } from './arquivosSync';
 import { studyNoteSchema, studyNoteAliasSchema, studyNoteRefSchema } from '@/services/notas/esquemas';
 import { studyNoteAnaliseSchema, studyNoteLinkSchema } from '@/services/notas/esquemas_zettel';
 import { sincronizarFlashcardsDecks } from '@/services/flashcardSync';
+import { flashcardReviewSchema } from '@/services/flashcardReview';
 // src/lib/db.ts
 import { createRxDatabase, RxDatabase } from 'rxdb';
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie';
@@ -1422,6 +1423,7 @@ async function criarDb(): Promise<RxDatabase> {
     await db.addCollections({
       decks: { schema: deckSchema },
       flashcards: { schema: flashcardSchema },
+      flashcard_reviews: { schema: flashcardReviewSchema },
       disciplines: { schema: disciplineSchema },
       topics: { schema: topicSchema },
       errors: { schema: errorSchema },
