@@ -11,6 +11,7 @@ import {
   inserirCartoes,
   atualizarCartoes,
   excluirCartoes,
+  listarCopiasCompartilhadas,
   inserirBaralho,
   atualizarBaralho,
 } from '@/services/flashcardRepository';
@@ -1124,6 +1125,10 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
         selector: { shared_card_id: sharedCardId }
       }).exec();
       cardIdsToDelete = allCards.map((doc: any) => doc.toJSON().id);
+      if (isOwner) {
+        const noServidor = await listarCopiasCompartilhadas(cardData.deck_id, sharedCardId);
+        cardIdsToDelete = [...new Set([...cardIdsToDelete, ...noServidor])];
+      }
     } else {
       cardIdsToDelete = [cardId];
     }
@@ -1142,7 +1147,9 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       }
     }
 
-    await excluirCartoes(cardIdsToDelete);
+    await excluirCartoes(cardIdsToDelete, {
+      incluirRemotos: Boolean(isOwner && deckData?.is_shared),
+    });
 
     refreshFlashcards();
     console.log(`🗑️ [FlashcardContext] ${cardIdsToDelete.length} cards marcados como deletados.`);
@@ -1243,7 +1250,8 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
       const allCards = await db.flashcards.find({
         selector: { shared_card_id: cardData.shared_card_id }
       }).exec();
-      cardIdsToUpdate = allCards.map((doc: any) => doc.toJSON().id);
+      const noServidor = await listarCopiasCompartilhadas(cardData.deck_id, cardData.shared_card_id);
+      cardIdsToUpdate = [...new Set<string>([...allCards.map((doc: any) => doc.toJSON().id), ...noServidor])];
     } else {
       cardIdsToUpdate = [cardId];
     }
@@ -1291,7 +1299,9 @@ export const FlashcardProvider: React.FC<{ children: ReactNode }> = ({ children 
     refreshFlashcards();
 
     try {
-      await atualizarCartoes(cardIdsToUpdate.map((id) => ({ id, ...updatedData })));
+      await atualizarCartoes(cardIdsToUpdate.map((id) => ({ id, ...updatedData })), {
+        incluirRemotos: Boolean(isOwner && deckData?.is_shared),
+      });
       console.log(`✅ [FlashcardContext] ${cardIdsToUpdate.length} cards editados no Supabase.`);
     } catch (supabaseError) {
       toast.error('Falha ao editar cards', {

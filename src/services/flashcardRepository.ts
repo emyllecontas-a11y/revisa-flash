@@ -11,6 +11,7 @@ import {
   processPendingOperations,
 } from '@/services/queueService';
 import { toast } from "sonner";
+import { getSupabaseWithToken } from '@/lib/supabaseClient';
 
 type CartaoParaInserir = {
   id: string;
@@ -66,6 +67,38 @@ const agora = (): string => new Date().toISOString();
 // CARTÕES
 // ============================================================
 
+const AVISO_SEM_CONEXAO =
+  'Não foi possível consultar as cópias dos membros. Confira a internet e tente de novo. Nada foi alterado.';
+
+/**
+ * Ids de TODAS as cópias de um cartão compartilhado, consultados no servidor.
+ * O aparelho da dona não baixa os cartões dos membros, então a busca local não basta.
+ * Lança erro se a consulta falhar, para nada ser alterado pela metade.
+ */
+export async function listarCopiasCompartilhadas(
+  deckId: string,
+  sharedCardId: string,
+): Promise<string[]> {
+  try {
+    const supabase = await getSupabaseWithToken();
+    const { data, error } = await supabase
+      .from('flashcards')
+      .select('id')
+      .eq('deck_id', deckId)
+      .eq('shared_card_id', sharedCardId);
+    if (error) throw error;
+    return (data || []).map((linha: { id: string }) => linha.id);
+  } catch (e) {
+    console.error('❌ Cópias compartilhadas:', e);
+    throw new Error(AVISO_SEM_CONEXAO);
+  }
+}
+
+type OpcoesDeGravacao = {
+  /** Enfileira também os ids que não existem neste aparelho (cópias dos membros). */
+  incluirRemotos?: boolean;
+};
+
 /**
  * Insere vários cartões de uma vez.
  * Grava no RxDB em lote (bulkInsert) e enfileira criações em lote
@@ -105,6 +138,7 @@ export async function inserirCartoes(
  */
 export async function atualizarCartoes(
   atualizacoes: CartaoParaAtualizar[],
+  opcoes: OpcoesDeGravacao = {},
 ): Promise<{ local: boolean }> {
   if (atualizacoes.length === 0) return { local: true };
 
@@ -115,8 +149,8 @@ export async function atualizarCartoes(
   for (const att of atualizacoes) {
     const { id, ...dados } = att;
     const doc = await db.flashcards.findOne({ selector: { id } }).exec();
-    if (!doc) continue;
-    await doc.incrementalPatch({ ...dados, updated_at: now });
+    if (!doc && !opcoes.incluirRemotos) continue;
+    if (doc) await doc.incrementalPatch({ ...dados, updated_at: now });
 
     paraFila.push({ id, ...dados, updated_at: now });
   }
@@ -130,7 +164,10 @@ export async function atualizarCartoes(
 /**
  * Exclusão lógica (soft delete) de vários cartões.
  */
-export async function excluirCartoes(ids: string[]): Promise<{ local: boolean }> {
+export async function excluirCartoes(
+  ids: string[],
+  opcoes: OpcoesDeGravacao = {},
+): Promise<{ local: boolean }> {
   if (ids.length === 0) return { local: true };
 
   const now = agora();
@@ -139,8 +176,8 @@ export async function excluirCartoes(ids: string[]): Promise<{ local: boolean }>
   const paraFila: CartaoParaAtualizar[] = [];
   for (const id of ids) {
     const doc = await db.flashcards.findOne({ selector: { id } }).exec();
-    if (!doc) continue;
-    await doc.incrementalPatch({ isDeleted: true, updated_at: now });
+    if (!doc && !opcoes.incluirRemotos) continue;
+    if (doc) await doc.incrementalPatch({ isDeleted: true, updated_at: now });
 
     paraFila.push({ id, isDeleted: true, updated_at: now });
   }

@@ -12,6 +12,13 @@ const hoisted = vi.hoisted(() => ({
   enqueueCreatesEmLote: vi.fn(),
   enqueueUpdatesEmLote: vi.fn(),
   processPendingOperations: vi.fn(),
+  consultaCopias: vi.fn(),
+}));
+
+vi.mock('@/lib/supabaseClient', () => ({
+  getSupabaseWithToken: async () => ({
+    from: () => ({ select: () => ({ eq: () => ({ eq: hoisted.consultaCopias }) }) }),
+  }),
 }));
 
 vi.mock('@/lib/db', () => ({
@@ -43,6 +50,7 @@ import {
   excluirCartoes,
   inserirBaralho,
   atualizarBaralho,
+  listarCopiasCompartilhadas,
 } from './flashcardRepository';
 
 const docFlashcard = (overrides = {}) => ({
@@ -224,5 +232,31 @@ describe('flashcardRepository', () => {
     await expect(atualizarBaralho({ id: 'inexistente', name: 'X' })).rejects.toThrow(
       'Baralho não encontrado',
     );
+  });
+});
+
+describe('cartão compartilhado', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('lista as cópias que estão no servidor', async () => {
+    hoisted.consultaCopias.mockResolvedValue({ data: [{ id: 'a' }, { id: 'b' }], error: null });
+    await expect(listarCopiasCompartilhadas('deck-1', 's1')).resolves.toEqual(['a', 'b']);
+  });
+
+  it('falha com aviso quando a consulta não responde', async () => {
+    hoisted.consultaCopias.mockResolvedValue({ data: null, error: new Error('offline') });
+    await expect(listarCopiasCompartilhadas('deck-1', 's1')).rejects.toThrow('Nada foi alterado');
+  });
+
+  it('edita e exclui cópia que não existe no aparelho', async () => {
+    hoisted.findOne.mockResolvedValue(null);
+    await atualizarCartoes([{ id: 'remota', front: 'Novo' }], { incluirRemotos: true });
+    await excluirCartoes(['remota'], { incluirRemotos: true });
+    expect(hoisted.enqueueUpdatesEmLote).toHaveBeenNthCalledWith(1, 'flashcards', [
+      expect.objectContaining({ id: 'remota', front: 'Novo' }),
+    ]);
+    expect(hoisted.enqueueUpdatesEmLote).toHaveBeenNthCalledWith(2, 'flashcards', [
+      expect.objectContaining({ id: 'remota', isDeleted: true }),
+    ]);
   });
 });
